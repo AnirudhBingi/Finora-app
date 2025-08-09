@@ -1,0 +1,275 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // ===== EXISTING RULES =====
+    
+    // Users can read/write their own data
+    match /users/{userId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+    
+    // Groups - members can read, creators can write
+    match /groups/{groupId} {
+      allow read: if request.auth != null && 
+        (resource.data.members[request.auth.uid] != null || 
+         resource.data.createdBy == request.auth.uid);
+      allow write: if request.auth != null && 
+        resource.data.createdBy == request.auth.uid;
+    }
+    
+    // Expenses - group members can read, expense creator can write
+    match /expenses/{expenseId} {
+      allow read: if request.auth != null && 
+        exists(/databases/$(database)/documents/groups/$(resource.data.groupId)) &&
+        get(/databases/$(database)/documents/groups/$(resource.data.groupId)).data.members[request.auth.uid] != null;
+      allow write: if request.auth != null && 
+        resource.data.createdBy == request.auth.uid;
+    }
+    
+    // ===== PERSONAL FINANCES (PRIVATE) =====
+    
+    // Personal Expenses - users can only read/write their own
+    match /personalExpenses/{expenseId} {
+      allow read, write: if request.auth != null && 
+        resource.data.userId == request.auth.uid;
+    }
+    
+    // Budgets - users can only read/write their own
+    match /budgets/{budgetId} {
+      allow read, write: if request.auth != null && 
+        resource.data.userId == request.auth.uid;
+    }
+    
+    // Financial Goals - users can only read/write their own
+    match /financialGoals/{goalId} {
+      allow read, write: if request.auth != null && 
+        resource.data.userId == request.auth.uid;
+    }
+    
+    // Spending Insights - users can only read/write their own
+    match /spendingInsights/{insightId} {
+      allow read, write: if request.auth != null && 
+        resource.data.userId == request.auth.uid;
+    }
+    
+    // Analytics - users can only read/write their own
+    match /analytics/{analyticsId} {
+      allow read, write: if request.auth != null && 
+        resource.data.userId == request.auth.uid;
+    }
+    
+    // Predictions - users can only read/write their own
+    match /predictions/{predictionId} {
+      allow read, write: if request.auth != null && 
+        resource.data.userId == request.auth.uid;
+    }
+    
+    // ===== RIDESHARE COLLECTIONS =====
+    
+    // Rides - users can read/write their own rides
+    match /rides/{rideId} {
+      allow read, write: if request.auth != null && 
+        (resource.data.driverId == request.auth.uid || 
+         resource.data.passengers[request.auth.uid] != null);
+    }
+    
+    // Favorite Riders - users can only read/write their own
+    match /favoriteRiders/{riderId} {
+      allow read, write: if request.auth != null && 
+        resource.data.userId == request.auth.uid;
+    }
+    
+    // Active Rides - users can read/write their own
+    match /activeRides/{rideId} {
+      allow read, write: if request.auth != null && 
+        resource.data.riderId == request.auth.uid;
+    }
+    
+    // Ride History - users can only read/write their own
+    match /rideHistory/{historyId} {
+      allow read, write: if request.auth != null && 
+        resource.data.userId == request.auth.uid;
+    }
+    
+    // ===== SETTLEMENTS =====
+    
+    // Settlements - users can read/write their own settlements
+    match /settlements/{settlementId} {
+      allow read, write: if request.auth != null && 
+        (resource.data.fromUserId == request.auth.uid || 
+         resource.data.toUserId == request.auth.uid);
+    }
+    
+    // ===== CHORES =====
+    
+    // Chores - group members can read, assigned user can write
+    match /chores/{choreId} {
+      allow read: if request.auth != null && 
+        exists(/databases/$(database)/documents/groups/$(resource.data.groupId)) &&
+        get(/databases/$(database)/documents/groups/$(resource.data.groupId)).data.members[request.auth.uid] != null;
+      allow write: if request.auth != null && 
+        (resource.data.assignedTo == request.auth.uid || 
+         resource.data.createdBy == request.auth.uid);
+    }
+    
+    // ===== CHAT & NOTIFICATIONS =====
+    
+    // Chat Messages - users can read/write messages in their chats
+    match /chatMessages/{messageId} {
+      allow read, write: if request.auth != null && 
+        (resource.data.senderId == request.auth.uid || 
+         resource.data.chatId in get(/databases/$(database)/documents/users/$(request.auth.uid)).data.chatIds);
+    }
+    
+    // Notifications - users can read/write their own
+    match /notifications/{notificationId} {
+      allow read, write: if request.auth != null && 
+        resource.data.userId == request.auth.uid;
+    }
+    
+    // ===== COMMUNITY FEATURES RULES =====
+    
+    // Reliability Scores - users can read their own, write their own
+    match /reliability_scores/{userId} {
+      allow read: if request.auth != null && 
+        (request.auth.uid == userId || 
+         // Allow reading for community features (public scores)
+         request.auth != null);
+      allow write: if request.auth != null && 
+        request.auth.uid == userId;
+    }
+    
+    // Community Badges - users can read all, write their own
+    match /community_badges/{badgeId} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && 
+        (resource.data.userId == request.auth.uid || 
+         // System can award badges
+         request.auth.token.admin == true);
+    }
+    
+    // Vibe Tags - users can read all, write their own
+    match /vibe_tags/{tagId} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && 
+        (resource.data.userId == request.auth.uid || 
+         // Allow verification by other users
+         request.auth.uid != resource.data.userId);
+    }
+    
+    // Room Listings - users can read all, write their own
+    match /room_listings/{listingId} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && 
+        resource.data.userId == request.auth.uid;
+    }
+    
+    // Marketplace Items - users can read all, write their own
+    match /marketplace_items/{itemId} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && 
+        resource.data.userId == request.auth.uid;
+    }
+    
+    // Marketplace Transactions - users can read their own, write their own
+    match /marketplace_transactions/{transactionId} {
+      allow read: if request.auth != null && 
+        (resource.data.buyerId == request.auth.uid || 
+         resource.data.sellerId == request.auth.uid);
+      allow write: if request.auth != null && 
+        (resource.data.buyerId == request.auth.uid || 
+         resource.data.sellerId == request.auth.uid);
+    }
+    
+    // Community Leaderboards - users can read all, system can write
+    match /community_leaderboards/{leaderboardId} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && 
+        request.auth.token.admin == true;
+    }
+    
+    // Friend Requests - users can read their own, write their own
+    match /friendRequests/{requestId} {
+      allow read: if request.auth != null && 
+        (resource.data.fromUserId == request.auth.uid || 
+         resource.data.toUserId == request.auth.uid);
+      allow write: if request.auth != null && 
+        resource.data.fromUserId == request.auth.uid;
+    }
+    
+    // Friendships - users can read their own, write their own
+    match /friendships/{friendshipId} {
+      allow read: if request.auth != null && 
+        (resource.data.user1Id == request.auth.uid || 
+         resource.data.user2Id == request.auth.uid);
+      allow write: if request.auth != null && 
+        (resource.data.user1Id == request.auth.uid || 
+         resource.data.user2Id == request.auth.uid);
+    }
+    
+    // Friends - users can read their own, write their own
+    match /friends/{friendshipId} {
+      allow read: if request.auth != null && 
+        (resource.data.userId == request.auth.uid || 
+         resource.data.friendId == request.auth.uid);
+      allow write: if request.auth != null && 
+        (resource.data.userId == request.auth.uid || 
+         resource.data.friendId == request.auth.uid);
+    }
+    
+    // Community Members - users can read all, write their own
+    match /community_members/{memberId} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && 
+        resource.data.userId == request.auth.uid;
+    }
+    
+    // Chat Messages - users can read/write messages in their chats
+    match /chat_messages/{messageId} {
+      allow read, write: if request.auth != null && 
+        (resource.data.senderId == request.auth.uid || 
+         resource.data.chatId in get(/databases/$(database)/documents/users/$(request.auth.uid)).data.chatIds);
+    }
+    
+    // Chat Rooms - users can read/write their own chats
+    match /chat_rooms/{chatId} {
+      allow read, write: if request.auth != null && 
+        (resource.data.participants[request.auth.uid] != null || 
+         resource.data.createdBy == request.auth.uid);
+    }
+    
+    // Notifications - users can read/write their own
+    match /notifications/{notificationId} {
+      allow read, write: if request.auth != null && 
+        resource.data.userId == request.auth.uid;
+    }
+    
+    // Onboarding Checklists - users can read/write their own
+    match /onboarding_checklists/{checklistId} {
+      allow read, write: if request.auth != null && 
+        resource.data.userId == request.auth.uid;
+    }
+    
+    // Dependency Scores - users can read their own, write their own
+    match /dependency_scores/{scoreId} {
+      allow read, write: if request.auth != null && 
+        resource.data.userId == request.auth.uid;
+    }
+    
+    // Community Insights - users can read all, write their own
+    match /community_insights/{insightId} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && 
+        resource.data.userId == request.auth.uid;
+    }
+    
+    // ===== ADMIN RULES =====
+    
+    // Admin can read/write all documents
+    match /{document=**} {
+      allow read, write: if request.auth != null && 
+        request.auth.token.admin == true;
+    }
+  }
+} 
