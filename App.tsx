@@ -3,11 +3,7 @@ import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { NavigationContainer } from "@react-navigation/native";
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import RootNavigator from "./src/navigation/RootNavigator";
-import AppNavigator from "./src/navigation/AppNavigator";
-import { useUserStore } from "./src/state/useUserStore";
-import { calendarService } from "./src/services/calendarService";
-import * as Notifications from 'expo-notifications';
+import SimpleRootNavigator from "./src/navigation/SimpleRootNavigator";
 import { useEffect } from 'react';
 import { ThemeProvider } from './src/context/ThemeContext';
 import { NotificationService } from './src/services/notificationService';
@@ -35,52 +31,17 @@ const openai_api_key = Constants.expoConfig.extra.apikey;
 */
 
 export default function App() {
-  // Emergency bypass for development - uncomment if navigation issues persist
-  const { setCurrentUser, currentUser } = useUserStore();
-  React.useEffect(() => {
-    if (__DEV__) {
-      const { hasManuallySignedOut } = useUserStore.getState();
-      // Only set emergency user if no user is already persisted (dev only) and not after manual sign-out
-      if (!currentUser && !hasManuallySignedOut) {
-        setCurrentUser({
-          id: 'emergency-user',
-          name: 'Emergency User',
-          email: 'emergency@example.com',
-          createdAt: new Date(),
-          isActive: true,
-          joinedAt: new Date(),
-          preferences: { currency: 'USD', language: 'en', notifications: true }
-        });
-      }
-    }
-  }, [currentUser, setCurrentUser]);
-
-  // Setup notification handling
+  // Simple notification setup
   useEffect(() => {
-    calendarService.setupNotificationHandler();
-
-    // Initialize OS-specific notification channels and register for push tokens
-    NotificationService.setupNotificationChannels();
-    NotificationService.initialize().catch(() => {});
-
-    // Handle notification responses
-    const notificationListener = Notifications.addNotificationResponseReceivedListener(response => {
-      const data = response.notification.request.content.data;
-      if (data?.type === 'chore_due' || data?.type === 'chore_reminder') {
-        // Navigate to chore detail or mark as completed
-        console.log('Chore notification tapped:', data);
-      }
-    });
-
-    // Handle notifications received while app is in foreground
-    const foregroundListener = Notifications.addNotificationReceivedListener(notification => {
-      console.log('Notification received:', notification);
-    });
-
-    return () => {
-      Notifications.removeNotificationSubscription(notificationListener);
-      Notifications.removeNotificationSubscription(foregroundListener);
-    };
+    // Simple notification initialization without complex dependencies
+    try {
+      NotificationService.setupNotificationChannels();
+      NotificationService.initialize().catch(error => {
+        console.log('Notification service not available:', error);
+      });
+    } catch (error) {
+      console.log('Notification setup failed:', error);
+    }
   }, []);
 
   return (
@@ -88,7 +49,7 @@ export default function App() {
       <SafeAreaProvider>
         <ThemeProvider>
           <NavigationContainer>
-            <RootNavigator />
+            <SimpleRootNavigator />
           </NavigationContainer>
           <StatusBar style="auto" />
         </ThemeProvider>

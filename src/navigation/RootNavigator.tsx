@@ -10,8 +10,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export default function RootNavigator() {
   const [isLoading, setIsLoading] = useState(true);
-  const [showOnboarding, setShowOnboarding] = useState(false);
-  const { currentUser, setCurrentUser, hasManuallySignedOut, setHasManuallySignedOut } = useUserStore();
+  const { currentUser, setCurrentUser, hasManuallySignedOut } = useUserStore();
   
   // Dev-only auto-login to streamline testing
   const AUTO_LOGIN = __DEV__;
@@ -19,61 +18,42 @@ export default function RootNavigator() {
   useEffect(() => {
     const initializeApp = async () => {
       try {
-        const authService = SimpleAuthService.getInstance();
+        console.log('Initializing app...');
         
-        // Set up auth state listener
-        const unsubscribe = authService.onAuthStateChanged(async (user) => {
-          if (user) {
-            setCurrentUser(user);
-            await AnalyticsService.getInstance().initialize(user.id);
-            
-            // Check if user needs onboarding
-            const onboardingCompleted = await AsyncStorage.getItem('onboarding_completed');
-            if (!onboardingCompleted) {
-              setShowOnboarding(true);
-            }
-          } else {
-            setCurrentUser(null);
-            setShowOnboarding(false);
-          }
-        });
-
-        if (AUTO_LOGIN && !hasManuallySignedOut) {
-          // Development bypass - only if no user is already persisted
-          if (!currentUser) {
-            const user = {
-              id: 'billchop-user',
-              name: 'BillChop User',
-              email: 'user@billchop.com',
-              createdAt: new Date(),
-              isActive: true,
-              joinedAt: new Date(),
-              preferences: { 
-                currency: 'USD', 
-                language: 'en', 
-                notifications: true,
-                privacySettings: {
-                  showInCommunity: true,
-                  showDependencyScore: true,
-                  showActivityLevel: true,
-                  showInCommunityDirectory: true,
-                  allowSearchByEmailName: true
-                }
+        if (AUTO_LOGIN && !hasManuallySignedOut && !currentUser) {
+          console.log('Setting up dev user...');
+          // Development bypass - create a simple user
+          const user = {
+            id: 'billchop-user',
+            name: 'BillChop User',
+            email: 'user@billchop.com',
+            createdAt: new Date(),
+            isActive: true,
+            joinedAt: new Date(),
+            preferences: { 
+              currency: 'USD', 
+              language: 'en', 
+              notifications: true,
+              privacySettings: {
+                showInCommunity: true,
+                showDependencyScore: true,
+                showActivityLevel: true,
+                showInCommunityDirectory: true,
+                allowSearchByEmailName: true
               }
-            };
-            setCurrentUser(user);
+            }
+          };
+          setCurrentUser(user);
+          
+          // Initialize analytics safely
+          try {
             await AnalyticsService.getInstance().initialize(user.id);
-            
-            // Skip onboarding for dev user
-            await AsyncStorage.setItem('onboarding_completed', 'true');
-          } else {
-            // User is already persisted, just initialize analytics
-            await AnalyticsService.getInstance().initialize(currentUser.id);
+          } catch (analyticsError) {
+            console.log('Analytics service not available:', analyticsError);
           }
         }
-
-        // Cleanup function will be called on component unmount
-        return unsubscribe;
+        
+        console.log('App initialization complete');
       } catch (error) {
         console.error('App initialization error:', error);
       } finally {
@@ -92,15 +72,14 @@ export default function RootNavigator() {
     );
   }
 
-  // Show onboarding for new users
-  if (currentUser && showOnboarding && !hasManuallySignedOut) {
-    return (
-      <WelcomeOnboardingScreen 
-        onComplete={() => setShowOnboarding(false)} 
-      />
-    );
-  }
+  // Simple navigation logic
+  const shouldShowApp = currentUser && !hasManuallySignedOut;
+  
+  console.log('Navigation decision:', {
+    currentUser: !!currentUser,
+    hasManuallySignedOut,
+    shouldShowApp
+  });
 
-  // If user explicitly signed out, ensure we show Auth stack even in dev
-  return currentUser && !hasManuallySignedOut ? <AppNavigator /> : <AuthNavigator />;
+  return shouldShowApp ? <AppNavigator /> : <AuthNavigator />;
 } 

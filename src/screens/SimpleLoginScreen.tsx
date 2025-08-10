@@ -12,19 +12,21 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useUserStore } from '../state/useUserStore';
-import AuthenticationService from '../services/AuthenticationService';
+import SimpleAuthService from '../services/simpleAuthService';
 import AnalyticsService from '../services/AnalyticsService';
 
 export default function SimpleLoginScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [name, setName] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [isSignUp, setIsSignUp] = useState(false);
 
   const { setCurrentUser } = useUserStore();
 
-  const handleLogin = async () => {
-    if (!email || !password) {
+  const handleAuth = async () => {
+    if (!email || !password || (isSignUp && !name)) {
       Alert.alert('Error', 'Please fill in all fields');
       return;
     }
@@ -32,34 +34,83 @@ export default function SimpleLoginScreen() {
     setIsLoading(true);
     
     try {
-      const authService = AuthenticationService.getInstance();
-      const result = await authService.signIn({ email, password });
+      const authService = SimpleAuthService.getInstance();
+      let result;
+      
+      if (isSignUp) {
+        result = await authService.signUpWithEmail({
+          email,
+          password,
+          name
+        });
+      } else {
+        result = await authService.signInWithEmail(email, password);
+      }
       
       if (result.success && result.user) {
         setCurrentUser(result.user);
-        await AnalyticsService.getInstance().initialize(result.user.id);
-        await AnalyticsService.getInstance().trackEvent('user_login', { method: 'email' });
+        try {
+          await AnalyticsService.getInstance().initialize(result.user.id);
+          await AnalyticsService.getInstance().trackEvent(isSignUp ? 'user_signup' : 'user_login', { method: 'email' });
+        } catch (analyticsError) {
+          console.log('Analytics service not available:', analyticsError);
+        }
       } else {
-        Alert.alert('Login Failed', result.error || 'Invalid credentials');
+        Alert.alert(isSignUp ? 'Signup Failed' : 'Login Failed', result.error?.userFriendlyMessage || 'Invalid credentials');
       }
     } catch (error) {
-      Alert.alert('Error', 'Login failed. Please try again.');
+      Alert.alert('Error', isSignUp ? 'Signup failed. Please try again.' : 'Login failed. Please try again.');
     } finally {
       setIsLoading(false);
     }
   };
 
-  const handleQuickLogin = () => {
-    const user = {
-      id: 'billchop-demo-user',
-      name: 'Demo User',
-      email: 'demo@billchop.com',
-      createdAt: new Date(),
-      isActive: true,
-      joinedAt: new Date(),
-      preferences: { currency: 'USD', language: 'en', notifications: true }
-    };
-    setCurrentUser(user);
+  const handleQuickLogin = async () => {
+    setIsLoading(true);
+    try {
+      const authService = SimpleAuthService.getInstance();
+      const result = await authService.signUpWithEmail({
+        email: 'demo@billchop.com',
+        password: 'demo123',
+        name: 'Demo User'
+      });
+      
+      if (result.success && result.user) {
+        setCurrentUser(result.user);
+      } else {
+        // If user already exists, try to sign in
+        const signInResult = await authService.signInWithEmail('demo@billchop.com', 'demo123');
+        if (signInResult.success && signInResult.user) {
+          setCurrentUser(signInResult.user);
+        }
+      }
+    } catch (error) {
+      console.error('Quick login error:', error);
+      // Fallback to direct user creation
+      const user = {
+        id: 'billchop-demo-user',
+        name: 'Demo User',
+        email: 'demo@billchop.com',
+        createdAt: new Date(),
+        isActive: true,
+        joinedAt: new Date(),
+        preferences: { 
+          currency: 'USD', 
+          language: 'en', 
+          notifications: true,
+          privacySettings: {
+            showInCommunity: true,
+            showDependencyScore: true,
+            showActivityLevel: true,
+            showInCommunityDirectory: true,
+            allowSearchByEmailName: true
+          }
+        }
+      };
+      setCurrentUser(user);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -100,6 +151,15 @@ export default function SimpleLoginScreen() {
             }}>
               Smart expense splitting for students
             </Text>
+            <Text style={{ 
+              fontSize: 14, 
+              color: '#3B82F6',
+              textAlign: 'center',
+              marginTop: 8,
+              fontWeight: '500'
+            }}>
+              {isSignUp ? 'Create your account' : 'Welcome back!'}
+            </Text>
           </View>
 
           {/* Quick Demo Button */}
@@ -129,6 +189,37 @@ export default function SimpleLoginScreen() {
             <Text style={{ marginHorizontal: 16, color: '#6B7280' }}>or sign in</Text>
             <View style={{ flex: 1, height: 1, backgroundColor: '#E5E7EB' }} />
           </View>
+
+          {/* Name Input (Sign Up only) */}
+          {isSignUp && (
+            <View style={{ marginBottom: 16 }}>
+              <Text style={{ 
+                fontSize: 14, 
+                fontWeight: '500', 
+                color: '#374151',
+                marginBottom: 8
+              }}>
+                Full Name
+              </Text>
+              <TextInput
+                style={{
+                  backgroundColor: 'white',
+                  borderWidth: 1,
+                  borderColor: '#D1D5DB',
+                  borderRadius: 12,
+                  paddingHorizontal: 16,
+                  paddingVertical: 12,
+                  fontSize: 16,
+                  color: '#111827'
+                }}
+                placeholder="Enter your full name"
+                placeholderTextColor="#9CA3AF"
+                value={name}
+                onChangeText={setName}
+                autoCapitalize="words"
+              />
+            </View>
+          )}
 
           {/* Email Input */}
           <View style={{ marginBottom: 16 }}>
@@ -209,9 +300,9 @@ export default function SimpleLoginScreen() {
             </View>
           </View>
 
-          {/* Sign In Button */}
+          {/* Auth Button */}
           <TouchableOpacity
-            onPress={handleLogin}
+            onPress={handleAuth}
             disabled={isLoading}
             style={{
               backgroundColor: '#3B82F6',
@@ -229,9 +320,26 @@ export default function SimpleLoginScreen() {
                 fontSize: 16, 
                 fontWeight: '600'
               }}>
-                Sign In
+                {isSignUp ? 'Create Account' : 'Sign In'}
               </Text>
             )}
+          </TouchableOpacity>
+
+          {/* Toggle Auth Mode */}
+          <TouchableOpacity
+            onPress={() => setIsSignUp(!isSignUp)}
+            style={{
+              alignItems: 'center',
+              marginBottom: 16
+            }}
+          >
+            <Text style={{ 
+              color: '#3B82F6', 
+              fontSize: 14, 
+              fontWeight: '500'
+            }}>
+              {isSignUp ? 'Already have an account? Sign In' : "Don't have an account? Sign Up"}
+            </Text>
           </TouchableOpacity>
 
           {/* Test Credentials Info */}
