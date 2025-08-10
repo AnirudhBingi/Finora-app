@@ -1,7 +1,9 @@
 import { initializeApp } from 'firebase/app';
+import { getAuth, initializeAuth, getReactNativePersistence } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import { getFunctions } from 'firebase/functions';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 // Firebase configuration
 export const firebaseConfig = {
@@ -17,14 +19,29 @@ export const firebaseConfig = {
 // Initialize Firebase
 const app = initializeApp(firebaseConfig);
 
-// Initialize services that don't require auth
+// Initialize Auth with React Native persistence
+let auth;
+try {
+  // Try to initialize auth with persistence
+  auth = initializeAuth(app, {
+    persistence: getReactNativePersistence(AsyncStorage)
+  });
+} catch (error: any) {
+  // If auth is already initialized, get the existing instance
+  if (error.code === 'auth/already-initialized') {
+    auth = getAuth(app);
+  } else {
+    console.warn('Firebase Auth initialization failed:', error);
+    auth = getAuth(app);
+  }
+}
+
+// Initialize other services
 const db = getFirestore(app);
 const storage = getStorage(app);
 const functions = getFunctions(app);
 
-// Don't initialize auth or messaging since we're not using them
-// This prevents the "Component auth has not been registered yet" error
-let auth = null;
+// Messaging will be initialized separately if needed
 let messaging = null;
 
 export { auth, db, storage, functions, messaging };

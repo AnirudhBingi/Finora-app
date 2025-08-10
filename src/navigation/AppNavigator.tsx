@@ -54,6 +54,7 @@ import MyListingsScreen from '../screens/MyListingsScreen';
 import MyPostsScreen from '../screens/MyPostsScreen';
 import ListingDetailScreen from '../screens/ListingDetailScreen';
 import SearchScreen from '../screens/SearchScreen';
+import UserAccountScreen from '../screens/UserAccountScreen';
 import { PersonalExpense, Budget, FinancialGoal, Expense } from '../types';
 
 export type RootStackParamList = {
@@ -102,6 +103,7 @@ export type RootStackParamList = {
   CommunityGuidelines: undefined;
   MyListings: undefined;
   MyPosts: undefined;
+  UserAccount: undefined;
   
   // Add missing routes
   PersonalFinance: { initialType?: 'expense' | 'income'; selectedMode?: 'local' | 'home' };
@@ -478,6 +480,14 @@ export default function AppNavigator() {
         options={{ 
           title: 'Search',
           headerShown: true
+        }}
+      />
+      <Stack.Screen 
+        name="UserAccount" 
+        component={UserAccountScreen}
+        options={{ 
+          title: 'Account Settings',
+          headerShown: false
         }}
       />
     </Stack.Navigator>

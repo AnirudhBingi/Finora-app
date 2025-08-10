@@ -1725,6 +1725,73 @@ class DataSyncService {
       return [];
     }
   }
+
+  // Community member location queries
+  async getCommunityMembersByLocation(city: string, country: string): Promise<CommunityMember[]> {
+    try {
+      const membersRef = collection(db, 'communityMembers');
+      const q = query(
+        membersRef,
+        where('location.city', '==', city),
+        where('location.country', '==', country),
+        where('isVisible', '==', true)
+      );
+      const querySnapshot = await getDocs(q);
+      
+      return querySnapshot.docs.map(doc => {
+        const data = doc.data();
+        return {
+          ...data,
+          id: doc.id,
+          lastActiveAt: data.lastActiveAt?.toDate() || new Date()
+        } as CommunityMember;
+      });
+    } catch (error) {
+      console.error('Error fetching community members by location:', error);
+      return [];
+    }
+  }
+
+  // Delete user completely
+  async deleteUser(userId: string): Promise<void> {
+    try {
+      const batch = writeBatch(db);
+      
+      // Delete from all collections
+      const collections = [
+        'users',
+        'communityMembers',
+        'dependencyScores',
+        'reliabilityScores',
+        'personalExpenses',
+        'budgets',
+        'financialGoals',
+        'spendingInsights',
+        'analytics',
+        'predictions'
+      ];
+      
+      for (const collectionName of collections) {
+        const docRef = doc(db, collectionName, userId);
+        batch.delete(docRef);
+      }
+      
+      // Delete related documents where user is referenced
+      const expensesRef = collection(db, 'expenses');
+      const userExpensesQuery = query(expensesRef, where('paidBy', '==', userId));
+      const userExpensesSnapshot = await getDocs(userExpensesQuery);
+      
+      userExpensesSnapshot.docs.forEach(doc => {
+        batch.delete(doc.ref);
+      });
+      
+      await batch.commit();
+      console.log(`Successfully deleted all data for user: ${userId}`);
+    } catch (error) {
+      console.error('Error deleting user data:', error);
+      throw error;
+    }
+  }
 }
 
 export const dataSyncService = new DataSyncService();

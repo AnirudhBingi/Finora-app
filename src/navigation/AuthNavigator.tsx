@@ -1,26 +1,24 @@
-import React from 'react';
-import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import LoginScreen from '../screens/LoginScreen';
-import SignupScreen from '../screens/SignupScreen';
-
-export type AuthStackParamList = {
-  Login: undefined;
-  Signup: undefined;
-};
-
-const Stack = createNativeStackNavigator<AuthStackParamList>();
+import React, { useState } from 'react';
+import NewLoginScreen from '../screens/NewLoginScreen';
+import WelcomeOnboardingScreen from '../screens/WelcomeOnboardingScreen';
 
 export default function AuthNavigator() {
+  const [showOnboarding, setShowOnboarding] = useState(false);
+
+  if (showOnboarding) {
+    return (
+      <WelcomeOnboardingScreen 
+        onComplete={() => {
+          // This will be handled by RootNavigator when user is set
+          setShowOnboarding(false);
+        }} 
+      />
+    );
+  }
+
   return (
-    <Stack.Navigator
-      screenOptions={{
-        headerShown: false,
-        gestureEnabled: true,
-        animation: 'slide_from_right',
-      }}
-    >
-      <Stack.Screen name="Login" component={LoginScreen} />
-      <Stack.Screen name="Signup" component={SignupScreen} />
-    </Stack.Navigator>
+    <NewLoginScreen 
+      onAuthSuccess={() => setShowOnboarding(true)} 
+    />
   );
 }

@@ -14,7 +14,7 @@ import PrivacySettingsModal from '../components/PrivacySettingsModal';
 import CurrencySelectionModal from '../components/CurrencySelectionModal';
 import LanguageSelectionModal from '../components/LanguageSelectionModal';
 import { settingsService } from '../services/SettingsService';
-import authService from '../services/authService';
+import FirebaseAuthService from '../services/firebaseAuthService';
 import { ScreenTopBar } from '../components/TopBar';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
@@ -513,10 +513,16 @@ export default function SettingsScreen() {
         {/* Account */}
         <SettingsSection
           title="Account"
-          icon="log-out"
+          icon="person-circle"
           sectionKey="account"
           color={colors.error}
         >
+          <SettingsItem
+            title="Account Settings"
+            description="Manage your account, password, and security"
+            type="button"
+            onPress={() => navigation.navigate('UserAccount' as any)}
+          />
           <Pressable
             onPress={() => {
               Alert.alert(
@@ -529,6 +535,7 @@ export default function SettingsScreen() {
                     style: 'destructive',
                     onPress: async () => {
                       try {
+                        const authService = FirebaseAuthService.getInstance();
                         await authService.signOut();
                         setCurrentUser(null);
                         setHasManuallySignedOut(true);
