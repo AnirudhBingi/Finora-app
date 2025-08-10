@@ -15,7 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { useUserStore } from '../state/useUserStore';
 import { useTheme } from '../context/ThemeContext';
-import FirebaseAuthService from '../services/firebaseAuthService';
+import SimpleAuthService from '../services/simpleAuthService';
 import Animated, { FadeInUp } from 'react-native-reanimated';
 import { BlurView } from 'expo-blur';
 import { cn } from '../utils/cn';
@@ -24,7 +24,7 @@ export default function UserAccountScreen() {
   const navigation = useNavigation();
   const { colors, isDark } = useTheme();
   const { currentUser, setCurrentUser, setHasManuallySignedOut } = useUserStore();
-  const authService = FirebaseAuthService.getInstance();
+  const authService = SimpleAuthService.getInstance();
 
   const [loading, setLoading] = useState(false);
   const [showChangePasswordModal, setShowChangePasswordModal] = useState(false);

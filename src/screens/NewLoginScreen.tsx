@@ -27,7 +27,7 @@ import Animated, {
   withDelay
 } from 'react-native-reanimated';
 import { BlurView } from 'expo-blur';
-import FirebaseAuthService from '../services/firebaseAuthService';
+import SimpleAuthService from '../services/simpleAuthService';
 import { useUserStore } from '../state/useUserStore';
 import PhoneAuthModal from '../components/PhoneAuthModal';
 import { cn } from '../utils/cn';
@@ -53,7 +53,7 @@ export default function NewLoginScreen({ onAuthSuccess }: LoginScreenProps) {
   const [showPhoneAuth, setShowPhoneAuth] = useState(false);
   
   const { setCurrentUser } = useUserStore();
-  const authService = FirebaseAuthService.getInstance();
+  const authService = SimpleAuthService.getInstance();
 
   // Animation values
   const formOpacity = useSharedValue(0);

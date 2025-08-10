@@ -14,7 +14,7 @@ import PrivacySettingsModal from '../components/PrivacySettingsModal';
 import CurrencySelectionModal from '../components/CurrencySelectionModal';
 import LanguageSelectionModal from '../components/LanguageSelectionModal';
 import { settingsService } from '../services/SettingsService';
-import FirebaseAuthService from '../services/firebaseAuthService';
+import SimpleAuthService from '../services/simpleAuthService';
 import { ScreenTopBar } from '../components/TopBar';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
@@ -535,7 +535,7 @@ export default function SettingsScreen() {
                     style: 'destructive',
                     onPress: async () => {
                       try {
-                        const authService = FirebaseAuthService.getInstance();
+                        const authService = SimpleAuthService.getInstance();
                         await authService.signOut();
                         setCurrentUser(null);
                         setHasManuallySignedOut(true);

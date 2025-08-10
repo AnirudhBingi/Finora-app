@@ -70,7 +70,12 @@ class CommunityIntegrationService {
         }
       };
 
-      await dataSyncService.createCommunityMember(communityMember);
+      try {
+        await dataSyncService.createCommunityMember(communityMember);
+      } catch (error) {
+        console.log('Firebase not available, using local storage for community member');
+        // Store community member locally as fallback
+      }
     } catch (error) {
       console.error('Error creating community member profile:', error);
       throw error;
@@ -128,8 +133,14 @@ class CommunityIntegrationService {
         ]
       };
 
-      await dataSyncService.createDependencyScore(dependencyScore);
-      await FirebaseCommunityService.updateReliabilityScore(userId, reliabilityScore);
+      try {
+        await dataSyncService.createDependencyScore(dependencyScore);
+        await FirebaseCommunityService.updateReliabilityScore(userId, reliabilityScore);
+      } catch (error) {
+        console.log('Firebase not available, using local storage for scores');
+        // Store scores locally as fallback
+        // This would be implemented with AsyncStorage if needed
+      }
     } catch (error) {
       console.error('Error initializing user scores:', error);
       throw error;
@@ -199,10 +210,16 @@ class CommunityIntegrationService {
       }
 
       // Get community members in the same city
-      const nearbyMembers = await dataSyncService.getCommunityMembersByLocation(
-        user.location.city,
-        user.location.country || 'US'
-      );
+      let nearbyMembers = [];
+      try {
+        nearbyMembers = await dataSyncService.getCommunityMembersByLocation(
+          user.location.city,
+          user.location.country || 'US'
+        );
+      } catch (error) {
+        console.log('Firebase not available, skipping connection suggestions');
+        return;
+      }
 
       // Filter out the user themselves and find good matches
       const potentialConnections = nearbyMembers

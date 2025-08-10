@@ -4,7 +4,7 @@ import { useUserStore } from '../state/useUserStore';
 import AppNavigator from './AppNavigator';
 import AuthNavigator from './AuthNavigator';
 import WelcomeOnboardingScreen from '../screens/WelcomeOnboardingScreen';
-import FirebaseAuthService from '../services/firebaseAuthService';
+import SimpleAuthService from '../services/simpleAuthService';
 import AnalyticsService from '../services/AnalyticsService';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -19,7 +19,7 @@ export default function RootNavigator() {
   useEffect(() => {
     const initializeApp = async () => {
       try {
-        const authService = FirebaseAuthService.getInstance();
+        const authService = SimpleAuthService.getInstance();
         
         // Set up auth state listener
         const unsubscribe = authService.onAuthStateChanged(async (user) => {
