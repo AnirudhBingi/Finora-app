@@ -1,7 +1,9 @@
 import { initializeApp } from 'firebase/app';
-import { getFirestore } from 'firebase/firestore';
+import { getAuth, initializeAuth, getReactNativePersistence, connectAuthEmulator } from 'firebase/auth';
+import { getFirestore, connectFirestoreEmulator } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
-import { getFunctions } from 'firebase/functions';
+import { getFunctions, connectFunctionsEmulator } from 'firebase/functions';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 // Firebase configuration
 export const firebaseConfig = {
@@ -17,13 +19,44 @@ export const firebaseConfig = {
 // Initialize Firebase
 const app = initializeApp(firebaseConfig);
 
-// Initialize services (excluding Auth for now to prevent the error)
+// Initialize Firestore
 const db = getFirestore(app);
+
+// Initialize other services
 const storage = getStorage(app);
 const functions = getFunctions(app);
 
-// Auth will be initialized lazily when needed
-let auth = null;
+// Initialize Auth with proper error handling
+let auth;
+try {
+  auth = initializeAuth(app, {
+    persistence: getReactNativePersistence(AsyncStorage)
+  });
+  console.log('✅ Firebase Auth initialized successfully');
+} catch (error: any) {
+  if (error.code === 'auth/already-initialized') {
+    auth = getAuth(app);
+    console.log('✅ Firebase Auth already initialized, using existing instance');
+  } else {
+    console.error('❌ Firebase Auth initialization failed:', error);
+    // Create a fallback auth object to prevent null errors
+    auth = getAuth(app);
+  }
+}
+
+// Setup emulators for development (if needed)
+if (__DEV__) {
+  try {
+    // Uncomment these lines if you want to use Firebase emulators in development
+    // connectAuthEmulator(auth, 'http://localhost:9099');
+    // connectFirestoreEmulator(db, 'localhost', 8080);
+    // connectFunctionsEmulator(functions, 'localhost', 5001);
+    console.log('🚀 Development mode - Firebase emulators available but not connected');
+  } catch (error) {
+    console.log('⚠️ Firebase emulators not available:', error);
+  }
+}
+
 let messaging = null;
 
 export { auth, db, storage, functions, messaging };

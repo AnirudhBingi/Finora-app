@@ -1,6 +1,21 @@
-import React from 'react';
-import SimpleLoginScreen from '../screens/SimpleLoginScreen';
+import React, { useState } from 'react';
+import UnifiedLoginScreen from '../screens/UnifiedLoginScreen';
+import WelcomeOnboardingScreen from '../screens/WelcomeOnboardingScreen';
 
 export default function AuthNavigator() {
-  return <SimpleLoginScreen />;
+  const [showOnboarding, setShowOnboarding] = useState(false);
+
+  if (showOnboarding) {
+    return (
+      <WelcomeOnboardingScreen 
+        onComplete={() => setShowOnboarding(false)} 
+      />
+    );
+  }
+
+  return (
+    <UnifiedLoginScreen 
+      onAuthSuccess={() => setShowOnboarding(true)} 
+    />
+  );
 }

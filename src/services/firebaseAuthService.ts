@@ -25,8 +25,7 @@ import {
   getDocs,
   serverTimestamp
 } from 'firebase/firestore';
-import { db } from './firebase';
-import AuthInitializationService from './authInitializationService';
+import { auth, db } from './firebase';
 import { User } from '../types';
 import dataSyncService from './dataSyncService';
 import CommunityIntegrationService from './communityIntegrationService';
@@ -56,8 +55,6 @@ export interface SignUpData {
 class FirebaseAuthService {
   private static instance: FirebaseAuthService;
   private authStateListeners: ((user: User | null) => void)[] = [];
-  private authInitService = AuthInitializationService.getInstance();
-  private auth: any = null;
 
   static getInstance(): FirebaseAuthService {
     if (!FirebaseAuthService.instance) {
@@ -67,32 +64,23 @@ class FirebaseAuthService {
   }
 
   constructor() {
-    this.initializeAuth();
-  }
-
-  private async initializeAuth() {
-    try {
-      this.auth = await this.authInitService.initializeAuth();
-      this.initializeAuthStateListener();
-    } catch (error) {
-      console.error('Failed to initialize Firebase Auth:', error);
-    }
+    this.initializeAuthStateListener();
   }
 
   private initializeAuthStateListener() {
-    if (!this.auth) {
-      console.warn('Auth not initialized, cannot set up auth state listener');
-      return;
+    try {
+      onAuthStateChanged(auth, async (firebaseUser) => {
+        console.log('🔄 Auth state changed:', firebaseUser ? 'User signed in' : 'User signed out');
+        if (firebaseUser) {
+          const user = await this.getOrCreateUserDocument(firebaseUser);
+          this.notifyAuthStateListeners(user);
+        } else {
+          this.notifyAuthStateListeners(null);
+        }
+      });
+    } catch (error) {
+      console.error('❌ Failed to set up auth state listener:', error);
     }
-
-    onAuthStateChanged(this.auth, async (firebaseUser) => {
-      if (firebaseUser) {
-        const user = await this.getOrCreateUserDocument(firebaseUser);
-        this.notifyAuthStateListeners(user);
-      } else {
-        this.notifyAuthStateListeners(null);
-      }
-    });
   }
 
   private notifyAuthStateListeners(user: User | null) {
@@ -111,18 +99,19 @@ class FirebaseAuthService {
   }
 
   getCurrentUser(): User | null {
-    if (!this.auth) return null;
-    const firebaseUser = this.auth.currentUser;
-    return firebaseUser ? this.convertFirebaseUserToUser(firebaseUser) : null;
+    try {
+      const firebaseUser = auth.currentUser;
+      return firebaseUser ? this.convertFirebaseUserToUser(firebaseUser) : null;
+    } catch (error) {
+      console.error('❌ Error getting current user:', error);
+      return null;
+    }
   }
 
   // Email/Password Authentication
   async signUpWithEmail(data: SignUpData): Promise<AuthResult> {
     try {
-      // Ensure auth is initialized
-      if (!this.auth) {
-        this.auth = await this.authInitService.initializeAuth();
-      }
+      console.log('🚀 Starting signup with email:', data.email);
 
       // Validate input
       if (!this.validateEmail(data.email)) {
@@ -148,8 +137,10 @@ class FirebaseAuthService {
       }
 
       // Create Firebase user
-      const userCredential = await createUserWithEmailAndPassword(this.auth, data.email, data.password);
+      console.log('🔥 Creating Firebase user...');
+      const userCredential = await createUserWithEmailAndPassword(auth, data.email, data.password);
       const firebaseUser = userCredential.user;
+      console.log('✅ Firebase user created:', firebaseUser.uid);
 
       // Update profile with display name
       await updateProfile(firebaseUser, { 
@@ -204,13 +195,11 @@ class FirebaseAuthService {
 
   async signInWithEmail(email: string, password: string): Promise<AuthResult> {
     try {
-      // Ensure auth is initialized
-      if (!this.auth) {
-        this.auth = await this.authInitService.initializeAuth();
-      }
+      console.log('🚀 Starting signin with email:', email);
 
-      const userCredential = await signInWithEmailAndPassword(this.auth, email, password);
+      const userCredential = await signInWithEmailAndPassword(auth, email, password);
       const firebaseUser = userCredential.user;
+      console.log('✅ Firebase user signed in:', firebaseUser.uid);
       
       // Get user data from Firestore
       const user = await this.getOrCreateUserDocument(firebaseUser);
@@ -265,12 +254,7 @@ class FirebaseAuthService {
         };
       }
 
-      // Ensure auth is initialized
-      if (!this.auth) {
-        this.auth = await this.authInitService.initializeAuth();
-      }
-
-      await sendPasswordResetEmail(this.auth, email);
+      await sendPasswordResetEmail(auth, email);
       
       return {
         success: true
@@ -286,12 +270,7 @@ class FirebaseAuthService {
   // Change Password
   async changePassword(currentPassword: string, newPassword: string): Promise<AuthResult> {
     try {
-      // Ensure auth is initialized
-      if (!this.auth) {
-        this.auth = await this.authInitService.initializeAuth();
-      }
-
-      const user = this.auth.currentUser;
+      const user = auth.currentUser;
       if (!user || !user.email) {
         return {
           success: false,
@@ -324,12 +303,7 @@ class FirebaseAuthService {
   // Sign Out
   async signOut(): Promise<void> {
     try {
-      // Ensure auth is initialized
-      if (!this.auth) {
-        this.auth = await this.authInitService.initializeAuth();
-      }
-
-      await signOut(this.auth);
+      await signOut(auth);
       // Clear any cached data
       await AsyncStorage.removeItem('onboarding_completed');
     } catch (error) {
@@ -341,12 +315,7 @@ class FirebaseAuthService {
   // Delete Account
   async deleteAccount(password: string): Promise<AuthResult> {
     try {
-      // Ensure auth is initialized
-      if (!this.auth) {
-        this.auth = await this.authInitService.initializeAuth();
-      }
-
-      const user = this.auth.currentUser;
+      const user = auth.currentUser;
       if (!user || !user.email) {
         return {
           success: false,

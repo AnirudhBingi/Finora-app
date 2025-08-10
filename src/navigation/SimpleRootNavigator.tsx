@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { View, ActivityIndicator, Text } from 'react-native';
 import { useUserStore } from '../state/useUserStore';
+import FirebaseAuthService from '../services/firebaseAuthService';
 import AppNavigator from './AppNavigator';
 import AuthNavigator from './AuthNavigator';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export default function SimpleRootNavigator() {
   const [isLoading, setIsLoading] = useState(true);
@@ -11,11 +13,31 @@ export default function SimpleRootNavigator() {
   useEffect(() => {
     const initializeApp = async () => {
       try {
-        console.log('Simple app initialization...');
+        console.log('🚀 App initialization starting...');
         
-        // In development, auto-create a user for easier testing
-        if (__DEV__ && !hasManuallySignedOut && !currentUser) {
-          console.log('Creating dev user...');
+        // Set up Firebase Auth state listener
+        const firebaseAuth = FirebaseAuthService.getInstance();
+        const unsubscribe = firebaseAuth.onAuthStateChanged(async (user) => {
+          console.log('🔄 Firebase auth state changed:', user ? `User: ${user.email}` : 'No user');
+          
+          if (user) {
+            setCurrentUser(user);
+            
+            // Check if user needs onboarding
+            const onboardingCompleted = await AsyncStorage.getItem('onboarding_completed');
+            if (!onboardingCompleted) {
+              console.log('📚 User needs onboarding');
+            }
+          } else if (!hasManuallySignedOut) {
+            // Only clear user if they didn't manually sign out
+            setCurrentUser(null);
+          }
+        });
+
+        // Development auto-login (optional)
+        const AUTO_DEV_LOGIN = false; // Set to true if you want auto-login in dev
+        if (__DEV__ && AUTO_DEV_LOGIN && !hasManuallySignedOut && !currentUser) {
+          console.log('🛠️ Creating dev user...');
           const devUser = {
             id: 'dev-user-' + Date.now(),
             name: 'Dev User',
@@ -39,15 +61,25 @@ export default function SimpleRootNavigator() {
           setCurrentUser(devUser);
         }
         
-        console.log('Simple app initialization complete');
+        console.log('✅ App initialization complete');
+        
+        // Return cleanup function
+        return unsubscribe;
       } catch (error) {
-        console.error('Simple app initialization error:', error);
+        console.error('❌ App initialization error:', error);
       } finally {
         setIsLoading(false);
       }
     };
 
-    initializeApp();
+    const cleanup = initializeApp();
+    
+    // Cleanup on unmount
+    return () => {
+      cleanup.then(unsubscribe => {
+        if (unsubscribe) unsubscribe();
+      });
+    };
   }, []);
 
   if (isLoading) {
