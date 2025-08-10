@@ -26,23 +26,8 @@ const db = getFirestore(app);
 const storage = getStorage(app);
 const functions = getFunctions(app);
 
-// Initialize Auth with proper error handling
-let auth;
-try {
-  auth = initializeAuth(app, {
-    persistence: getReactNativePersistence(AsyncStorage)
-  });
-  console.log('✅ Firebase Auth initialized successfully');
-} catch (error: any) {
-  if (error.code === 'auth/already-initialized') {
-    auth = getAuth(app);
-    console.log('✅ Firebase Auth already initialized, using existing instance');
-  } else {
-    console.error('❌ Firebase Auth initialization failed:', error);
-    // Create a fallback auth object to prevent null errors
-    auth = getAuth(app);
-  }
-}
+// Don't initialize Auth at module level - it will be initialized when needed
+let auth: any = null;
 
 // Setup emulators for development (if needed)
 if (__DEV__) {
@@ -58,6 +43,28 @@ if (__DEV__) {
 }
 
 let messaging = null;
+
+// Export a function to initialize auth when needed
+export function getAuthInstance() {
+  if (!auth) {
+    try {
+      console.log('🔄 Initializing Firebase Auth on demand...');
+      auth = initializeAuth(app, {
+        persistence: getReactNativePersistence(AsyncStorage)
+      });
+      console.log('✅ Firebase Auth initialized successfully');
+    } catch (error: any) {
+      if (error.code === 'auth/already-initialized') {
+        auth = getAuth(app);
+        console.log('✅ Firebase Auth already initialized, using existing instance');
+      } else {
+        console.error('❌ Firebase Auth initialization failed:', error);
+        auth = getAuth(app);
+      }
+    }
+  }
+  return auth;
+}
 
 export { auth, db, storage, functions, messaging };
 export default app; 

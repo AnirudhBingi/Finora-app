@@ -16,7 +16,12 @@ import {
   writeBatch,
   Timestamp
 } from 'firebase/firestore';
-import { db } from './firebase';
+
+// Lazy load Firebase db instance to prevent module-level initialization
+function getFirestoreDb() {
+  const { db } = require('./firebase');
+  return db;
+}
 import { 
   User, 
   Group, 
@@ -40,7 +45,7 @@ class DataSyncService {
   // User Management
   async createUser(user: User): Promise<void> {
     try {
-      const userRef = doc(db, 'users', user.id);
+      const userRef = doc(getFirestoreDb(), 'users', user.id);
       await setDoc(userRef, sanitizeForFirestore({
         ...user,
         createdAt: serverTimestamp(),
@@ -97,7 +102,7 @@ class DataSyncService {
 
   async getUser(userId: string): Promise<User | null> {
     try {
-      const userRef = doc(db, 'users', userId);
+      const userRef = doc(getFirestoreDb(), 'users', userId);
       const userSnap = await getDoc(userRef);
       
       if (userSnap.exists()) {
@@ -118,7 +123,7 @@ class DataSyncService {
 
   async updateUser(userId: string, updates: Partial<User>): Promise<void> {
     try {
-      const userRef = doc(db, 'users', userId);
+      const userRef = doc(getFirestoreDb(), 'users', userId);
       await updateDoc(userRef, updates);
     } catch (error) {
       console.error('Error updating user:', error);
@@ -138,7 +143,7 @@ class DataSyncService {
     expenseId?: string;
   }): Promise<string> {
     try {
-      const settlementsRef = collection(db, 'settlements');
+      const settlementsRef = collection(getFirestoreDb(), 'settlements');
       const docRef = await addDoc(settlementsRef, sanitizeForFirestore({
         ...settlement,
         status: 'pending',
@@ -158,7 +163,7 @@ class DataSyncService {
     notes?: string;
   }): Promise<void> {
     try {
-      const settlementRef = doc(db, 'settlements', settlementId);
+      const settlementRef = doc(getFirestoreDb(), 'settlements', settlementId);
       await updateDoc(settlementRef, sanitizeForFirestore({
         ...updates,
         updatedAt: serverTimestamp()
@@ -171,7 +176,7 @@ class DataSyncService {
 
   async getSettlements(userId: string): Promise<any[]> {
     try {
-      const settlementsRef = collection(db, 'settlements');
+      const settlementsRef = collection(getFirestoreDb(), 'settlements');
       const q = query(
         settlementsRef,
         where('fromUserId', '==', userId),
@@ -208,7 +213,7 @@ class DataSyncService {
   }> {
     try {
       // Get all expenses where user is involved
-      const expensesRef = collection(db, 'expenses');
+      const expensesRef = collection(getFirestoreDb(), 'expenses');
       const userExpensesQuery = query(
         expensesRef,
         where('splitBetween', 'array-contains', userId)
@@ -308,7 +313,7 @@ class DataSyncService {
   }> {
     try {
       // Get group details
-      const groupRef = doc(db, 'groups', groupId);
+      const groupRef = doc(getFirestoreDb(), 'groups', groupId);
       const groupSnap = await getDoc(groupRef);
       if (!groupSnap.exists()) {
         throw new Error('Group not found');
@@ -316,7 +321,7 @@ class DataSyncService {
       const groupData = groupSnap.data();
 
       // Get all expenses for this group
-      const expensesRef = collection(db, 'expenses');
+      const expensesRef = collection(getFirestoreDb(), 'expenses');
       const groupExpensesQuery = query(
         expensesRef,
         where('groupId', '==', groupId),
@@ -390,7 +395,7 @@ class DataSyncService {
   // Enhanced Chores with Firebase
   async createChore(chore: Chore): Promise<string> {
     try {
-      const choresRef = collection(db, 'chores');
+      const choresRef = collection(getFirestoreDb(), 'chores');
       const choreData = {
         title: chore.title,
         description: chore.description,
@@ -417,7 +422,7 @@ class DataSyncService {
 
   async getChores(groupId: string): Promise<Chore[]> {
     try {
-      const choresRef = collection(db, 'chores');
+      const choresRef = collection(getFirestoreDb(), 'chores');
       const q = query(
         choresRef,
         where('groupId', '==', groupId),
@@ -443,7 +448,7 @@ class DataSyncService {
 
   async updateChore(choreId: string, updates: Partial<Chore>): Promise<void> {
     try {
-      const choreRef = doc(db, 'chores', choreId);
+      const choreRef = doc(getFirestoreDb(), 'chores', choreId);
       const updateData = { ...updates };
       
       // Handle date fields
@@ -476,7 +481,7 @@ class DataSyncService {
 
   async deleteChore(choreId: string): Promise<void> {
     try {
-      const choreRef = doc(db, 'chores', choreId);
+      const choreRef = doc(getFirestoreDb(), 'chores', choreId);
       await deleteDoc(choreRef);
     } catch (error) {
       console.error('Error deleting chore:', error);
@@ -487,7 +492,7 @@ class DataSyncService {
   // Enhanced Groups with Firebase
   async createGroup(group: Group): Promise<string> {
     try {
-      const groupsRef = collection(db, 'groups');
+      const groupsRef = collection(getFirestoreDb(), 'groups');
       const docRef = await addDoc(groupsRef, sanitizeForFirestore({
         ...group,
         createdAt: serverTimestamp()
@@ -501,7 +506,7 @@ class DataSyncService {
 
   async getGroups(userId: string): Promise<Group[]> {
     try {
-      const groupsRef = collection(db, 'groups');
+      const groupsRef = collection(getFirestoreDb(), 'groups');
       const q = query(
         groupsRef,
         where('members', 'array-contains', userId),
@@ -525,7 +530,7 @@ class DataSyncService {
 
   async updateGroup(groupId: string, updates: Partial<Group>): Promise<void> {
     try {
-      const groupRef = doc(db, 'groups', groupId);
+      const groupRef = doc(getFirestoreDb(), 'groups', groupId);
       await updateDoc(groupRef, sanitizeForFirestore(updates));
     } catch (error) {
       console.error('Error updating group:', error);
@@ -535,7 +540,7 @@ class DataSyncService {
 
   async deleteGroup(groupId: string): Promise<void> {
     try {
-      const groupRef = doc(db, 'groups', groupId);
+      const groupRef = doc(getFirestoreDb(), 'groups', groupId);
       await deleteDoc(groupRef);
     } catch (error) {
       console.error('Error deleting group:', error);
@@ -546,7 +551,7 @@ class DataSyncService {
   // Enhanced Expenses with Firebase
   async createExpense(expense: Expense): Promise<string> {
     try {
-      const expensesRef = collection(db, 'expenses');
+      const expensesRef = collection(getFirestoreDb(), 'expenses');
       const expenseData = {
         title: expense.title,
         description: expense.description,
@@ -578,7 +583,7 @@ class DataSyncService {
 
   async getExpenses(userId: string, groupId?: string): Promise<Expense[]> {
     try {
-      const expensesRef = collection(db, 'expenses');
+      const expensesRef = collection(getFirestoreDb(), 'expenses');
       let q;
       
       if (groupId) {
@@ -614,7 +619,7 @@ class DataSyncService {
 
   async updateExpense(expenseId: string, updates: Partial<Expense>): Promise<void> {
     try {
-      const expenseRef = doc(db, 'expenses', expenseId);
+      const expenseRef = doc(getFirestoreDb(), 'expenses', expenseId);
       const updateData = { ...updates };
       
       // Handle date fields
@@ -631,7 +636,7 @@ class DataSyncService {
 
   async deleteExpense(expenseId: string): Promise<void> {
     try {
-      const expenseRef = doc(db, 'expenses', expenseId);
+      const expenseRef = doc(getFirestoreDb(), 'expenses', expenseId);
       await deleteDoc(expenseRef);
     } catch (error) {
       console.error('Error deleting expense:', error);
@@ -642,7 +647,7 @@ class DataSyncService {
   // Enhanced Ride Share Management
   async createRideShare(ride: RideShare): Promise<string> {
     try {
-      const ridesRef = collection(db, 'rides');
+      const ridesRef = collection(getFirestoreDb(), 'rides');
       const docRef = await addDoc(ridesRef, sanitizeForFirestore({
         ...ride,
         createdAt: serverTimestamp(),
@@ -657,7 +662,7 @@ class DataSyncService {
 
   async getRideShares(userId: string): Promise<RideShare[]> {
     try {
-      const ridesRef = collection(db, 'rides');
+      const ridesRef = collection(getFirestoreDb(), 'rides');
       const q = query(
         ridesRef,
         where('passengers', 'array-contains', userId),
@@ -685,7 +690,7 @@ class DataSyncService {
   // Enhanced Budget Management
   async createBudget(budget: Budget): Promise<string> {
     try {
-      const budgetsRef = collection(db, 'budgets');
+      const budgetsRef = collection(getFirestoreDb(), 'budgets');
       const docRef = await addDoc(budgetsRef, sanitizeForFirestore({
         ...budget,
         createdAt: serverTimestamp()
@@ -699,7 +704,7 @@ class DataSyncService {
 
   async getBudgets(userId: string): Promise<Budget[]> {
     try {
-      const budgetsRef = collection(db, 'budgets');
+      const budgetsRef = collection(getFirestoreDb(), 'budgets');
       const q = query(
         budgetsRef,
         where('userId', '==', userId),
@@ -725,7 +730,7 @@ class DataSyncService {
   // Enhanced Financial Goals Management
   async createFinancialGoal(goal: FinancialGoal): Promise<string> {
     try {
-      const goalsRef = collection(db, 'financialGoals');
+      const goalsRef = collection(getFirestoreDb(), 'financialGoals');
       const docRef = await addDoc(goalsRef, sanitizeForFirestore({
         ...goal,
         createdAt: serverTimestamp(),
@@ -740,7 +745,7 @@ class DataSyncService {
 
   async getFinancialGoals(userId: string): Promise<FinancialGoal[]> {
     try {
-      const goalsRef = collection(db, 'financialGoals');
+      const goalsRef = collection(getFirestoreDb(), 'financialGoals');
       const q = query(
         goalsRef,
         where('userId', '==', userId),
@@ -766,7 +771,7 @@ class DataSyncService {
   // Enhanced Chat Messages Management
   async createChatMessage(message: ChatMessage): Promise<string> {
     try {
-      const messagesRef = collection(db, 'chatMessages');
+      const messagesRef = collection(getFirestoreDb(), 'chatMessages');
       const docRef = await addDoc(messagesRef, sanitizeForFirestore({
         ...message,
         timestamp: serverTimestamp()
@@ -780,7 +785,7 @@ class DataSyncService {
 
   async getChatMessages(limitCount: number = 50): Promise<ChatMessage[]> {
     try {
-      const messagesRef = collection(db, 'chatMessages');
+      const messagesRef = collection(getFirestoreDb(), 'chatMessages');
       const q = query(
         messagesRef,
         orderBy('timestamp', 'desc'),
@@ -805,7 +810,7 @@ class DataSyncService {
   // Enhanced Notification Management
   async createNotification(notification: any): Promise<void> {
     try {
-      const notificationsRef = collection(db, 'notifications');
+      const notificationsRef = collection(getFirestoreDb(), 'notifications');
       await setDoc(doc(notificationsRef, notification.id), sanitizeForFirestore(notification));
     } catch (error) {
       console.error('Error creating notification:', error);
@@ -815,7 +820,7 @@ class DataSyncService {
 
   async deleteNotification(notificationId: string): Promise<void> {
     try {
-      const notificationRef = doc(db, 'notifications', notificationId);
+      const notificationRef = doc(getFirestoreDb(), 'notifications', notificationId);
       await deleteDoc(notificationRef);
     } catch (error) {
       console.error('Error deleting notification:', error);
@@ -825,10 +830,10 @@ class DataSyncService {
 
   async clearUserNotifications(userId: string): Promise<void> {
     try {
-      const notificationsRef = collection(db, 'notifications');
+      const notificationsRef = collection(getFirestoreDb(), 'notifications');
       const q = query(notificationsRef, where('userId', '==', userId));
       const querySnapshot = await getDocs(q);
-      const batch = writeBatch(db);
+      const batch = writeBatch(getFirestoreDb());
       querySnapshot.forEach((docSnap) => {
         batch.delete(docSnap.ref);
       });
@@ -842,7 +847,7 @@ class DataSyncService {
   // Enhanced Community Management
   async createCommunityMember(member: CommunityMember): Promise<string> {
     try {
-      const membersRef = collection(db, 'community_members');
+      const membersRef = collection(getFirestoreDb(), 'community_members');
       const sanitizedData = sanitizeForFirestore({
         ...member,
         createdAt: serverTimestamp()
@@ -857,7 +862,7 @@ class DataSyncService {
 
   async getCommunityMembers(limitCount: number = 50): Promise<CommunityMember[]> {
     try {
-      const membersRef = collection(db, 'community_members');
+      const membersRef = collection(getFirestoreDb(), 'community_members');
       // Simplified query to avoid composite index requirement
       const q = query(
         membersRef,
@@ -884,7 +889,7 @@ class DataSyncService {
 
   async updateCommunityMember(memberId: string, updates: Partial<CommunityMember>): Promise<void> {
     try {
-      const memberRef = doc(db, 'community_members', memberId);
+      const memberRef = doc(getFirestoreDb(), 'community_members', memberId);
       await updateDoc(memberRef, sanitizeForFirestore(updates));
     } catch (error) {
       console.error('Error updating community member:', error);
@@ -894,7 +899,7 @@ class DataSyncService {
 
   async updateCommunityMemberByUserId(userId: string, updates: Partial<CommunityMember>): Promise<void> {
     try {
-      const membersRef = collection(db, 'community_members');
+      const membersRef = collection(getFirestoreDb(), 'community_members');
       const q = query(membersRef, where('userId', '==', userId));
       const snap = await getDocs(q);
       if (snap.empty) return;
@@ -908,7 +913,7 @@ class DataSyncService {
 
   async createDependencyScore(score: DependencyScore): Promise<string> {
     try {
-      const scoresRef = collection(db, 'dependency_scores');
+      const scoresRef = collection(getFirestoreDb(), 'dependency_scores');
       const sanitizedData = sanitizeForFirestore({
         ...score,
         lastUpdated: serverTimestamp(),
@@ -924,7 +929,7 @@ class DataSyncService {
 
   async getDependencyScore(userId: string): Promise<DependencyScore | null> {
     try {
-      const scoresRef = collection(db, 'dependency_scores');
+      const scoresRef = collection(getFirestoreDb(), 'dependency_scores');
       const q = query(scoresRef, where('userId', '==', userId));
       const querySnapshot = await getDocs(q);
       
@@ -946,7 +951,7 @@ class DataSyncService {
 
   async updateDependencyScore(scoreId: string, updates: Partial<DependencyScore>): Promise<void> {
     try {
-      const scoreRef = doc(db, 'dependency_scores', scoreId);
+      const scoreRef = doc(getFirestoreDb(), 'dependency_scores', scoreId);
       await updateDoc(scoreRef, sanitizeForFirestore(updates));
     } catch (error) {
       console.error('Error updating dependency score:', error);
@@ -956,7 +961,7 @@ class DataSyncService {
 
   async createFriendship(friendship: Friendship): Promise<string> {
     try {
-      const friendshipsRef = collection(db, 'friendships');
+      const friendshipsRef = collection(getFirestoreDb(), 'friendships');
       const sanitizedData = sanitizeForFirestore({
         ...friendship,
         createdAt: serverTimestamp(),
@@ -972,7 +977,7 @@ class DataSyncService {
 
   async getFriendships(userId: string): Promise<Friendship[]> {
     try {
-      const friendshipsRef = collection(db, 'friendships');
+      const friendshipsRef = collection(getFirestoreDb(), 'friendships');
       const q = query(
         friendshipsRef,
         where('user1Id', '==', userId),
@@ -1017,7 +1022,7 @@ class DataSyncService {
 
   async updateFriendship(friendshipId: string, updates: Partial<Friendship>): Promise<void> {
     try {
-      const friendshipRef = doc(db, 'friendships', friendshipId);
+      const friendshipRef = doc(getFirestoreDb(), 'friendships', friendshipId);
       await updateDoc(friendshipRef, sanitizeForFirestore(updates));
     } catch (error) {
       console.error('Error updating friendship:', error);
@@ -1027,7 +1032,7 @@ class DataSyncService {
 
   async createCommunityInsight(insight: CommunityInsight): Promise<string> {
     try {
-      const insightsRef = collection(db, 'community_insights');
+      const insightsRef = collection(getFirestoreDb(), 'community_insights');
       const sanitizedData = sanitizeForFirestore({
         ...insight,
         createdAt: serverTimestamp(),
@@ -1043,7 +1048,7 @@ class DataSyncService {
 
   async getCommunityInsights(limitCount: number = 10): Promise<CommunityInsight[]> {
     try {
-      const insightsRef = collection(db, 'community_insights');
+      const insightsRef = collection(getFirestoreDb(), 'community_insights');
       // Simplified query to avoid composite index requirement
       const q = query(
         insightsRef,
@@ -1073,7 +1078,7 @@ class DataSyncService {
   // Enhanced Friend Request Management
   async createFriendRequest(request: any): Promise<string> {
     try {
-      const requestsRef = collection(db, 'friendRequests');
+      const requestsRef = collection(getFirestoreDb(), 'friendRequests');
       const docRef = await addDoc(requestsRef, sanitizeForFirestore({
         ...request,
         createdAt: serverTimestamp()
@@ -1085,9 +1090,9 @@ class DataSyncService {
     }
   }
 
-  async getFriendRequests(userId: string): Promise<any[]> {
+  async getAllFriendRequests(userId: string): Promise<any[]> {
     try {
-      const requestsRef = collection(db, 'friendRequests');
+      const requestsRef = collection(getFirestoreDb(), 'friendRequests');
       const q = query(
         requestsRef,
         where('toUserId', '==', userId),
@@ -1111,7 +1116,7 @@ class DataSyncService {
 
   async updateFriendRequest(requestId: string, updates: any): Promise<void> {
     try {
-      const requestRef = doc(db, 'friendRequests', requestId);
+      const requestRef = doc(getFirestoreDb(), 'friendRequests', requestId);
       await updateDoc(requestRef, updates);
     } catch (error) {
       console.error('Error updating friend request:', error);
@@ -1121,7 +1126,7 @@ class DataSyncService {
 
   async deleteFriendRequest(requestId: string): Promise<void> {
     try {
-      const requestRef = doc(db, 'friendRequests', requestId);
+      const requestRef = doc(getFirestoreDb(), 'friendRequests', requestId);
       await deleteDoc(requestRef);
     } catch (error) {
       console.error('Error deleting friend request:', error);
@@ -1132,7 +1137,7 @@ class DataSyncService {
   // Enhanced Ride Logger Management
   async createFavoriteRider(rider: any): Promise<string> {
     try {
-      const ridersRef = collection(db, 'favoriteRiders');
+      const ridersRef = collection(getFirestoreDb(), 'favoriteRiders');
       const docRef = await addDoc(ridersRef, sanitizeForFirestore({
         ...rider,
         createdAt: serverTimestamp()
@@ -1146,7 +1151,7 @@ class DataSyncService {
 
   async getFavoriteRiders(userId: string): Promise<any[]> {
     try {
-      const ridersRef = collection(db, 'favoriteRiders');
+      const ridersRef = collection(getFirestoreDb(), 'favoriteRiders');
       const q = query(
         ridersRef,
         where('userId', '==', userId),
@@ -1170,7 +1175,7 @@ class DataSyncService {
 
   async updateFavoriteRider(riderId: string, updates: any): Promise<void> {
     try {
-      const riderRef = doc(db, 'favoriteRiders', riderId);
+      const riderRef = doc(getFirestoreDb(), 'favoriteRiders', riderId);
       await updateDoc(riderRef, updates);
     } catch (error) {
       console.error('Error updating favorite rider:', error);
@@ -1180,7 +1185,7 @@ class DataSyncService {
 
   async deleteFavoriteRider(riderId: string): Promise<void> {
     try {
-      const riderRef = doc(db, 'favoriteRiders', riderId);
+      const riderRef = doc(getFirestoreDb(), 'favoriteRiders', riderId);
       await deleteDoc(riderRef);
     } catch (error) {
       console.error('Error deleting favorite rider:', error);
@@ -1190,7 +1195,7 @@ class DataSyncService {
 
   async createActiveRide(ride: any): Promise<string> {
     try {
-      const ridesRef = collection(db, 'activeRides');
+      const ridesRef = collection(getFirestoreDb(), 'activeRides');
       const docRef = await addDoc(ridesRef, sanitizeForFirestore({
         ...ride,
         createdAt: serverTimestamp(),
@@ -1205,7 +1210,7 @@ class DataSyncService {
 
   async getActiveRides(userId: string): Promise<any[]> {
     try {
-      const ridesRef = collection(db, 'activeRides');
+      const ridesRef = collection(getFirestoreDb(), 'activeRides');
       const q = query(
         ridesRef,
         where('userId', '==', userId),
@@ -1230,7 +1235,7 @@ class DataSyncService {
 
   async updateActiveRide(rideId: string, updates: any): Promise<void> {
     try {
-      const rideRef = doc(db, 'activeRides', rideId);
+      const rideRef = doc(getFirestoreDb(), 'activeRides', rideId);
       const updateData: any = { ...updates };
       
       if (updates.startTime) {
@@ -1246,7 +1251,7 @@ class DataSyncService {
 
   async deleteActiveRide(rideId: string): Promise<void> {
     try {
-      const rideRef = doc(db, 'activeRides', rideId);
+      const rideRef = doc(getFirestoreDb(), 'activeRides', rideId);
       await deleteDoc(rideRef);
     } catch (error) {
       console.error('Error deleting active ride:', error);
@@ -1256,7 +1261,7 @@ class DataSyncService {
 
   async createRideHistory(history: any): Promise<string> {
     try {
-      const historyRef = collection(db, 'rideHistory');
+      const historyRef = collection(getFirestoreDb(), 'rideHistory');
       const docRef = await addDoc(historyRef, sanitizeForFirestore({
         ...history,
         createdAt: serverTimestamp(),
@@ -1273,7 +1278,7 @@ class DataSyncService {
 
   async getRideHistory(userId: string): Promise<any[]> {
     try {
-      const historyRef = collection(db, 'rideHistory');
+      const historyRef = collection(getFirestoreDb(), 'rideHistory');
       const q = query(
         historyRef,
         where('userId', '==', userId),
@@ -1300,7 +1305,7 @@ class DataSyncService {
 
   async updateRideHistory(historyId: string, updates: any): Promise<void> {
     try {
-      const historyRef = doc(db, 'rideHistory', historyId);
+      const historyRef = doc(getFirestoreDb(), 'rideHistory', historyId);
       const updateData: any = { ...updates };
       
       if (updates.startTime) {
@@ -1322,7 +1327,7 @@ class DataSyncService {
 
   async deleteRideHistory(historyId: string): Promise<void> {
     try {
-      const historyRef = doc(db, 'rideHistory', historyId);
+      const historyRef = doc(getFirestoreDb(), 'rideHistory', historyId);
       await deleteDoc(historyRef);
     } catch (error) {
       console.error('Error deleting ride history:', error);
@@ -1332,7 +1337,7 @@ class DataSyncService {
 
   // Real-time Listeners
   onExpensesChange(userId: string, callback: (expenses: Expense[]) => void) {
-    const expensesRef = collection(db, 'expenses');
+    const expensesRef = collection(getFirestoreDb(), 'expenses');
     const q = query(
       expensesRef,
       where('splitBetween', 'array-contains', userId),
@@ -1354,7 +1359,7 @@ class DataSyncService {
   }
 
   onGroupsChange(userId: string, callback: (groups: Group[]) => void) {
-    const groupsRef = collection(db, 'groups');
+    const groupsRef = collection(getFirestoreDb(), 'groups');
     const q = query(
       groupsRef,
       where('members', 'array-contains', userId),
@@ -1377,10 +1382,10 @@ class DataSyncService {
   // Enhanced Batch Operations
   async batchCreateExpenses(expenses: Expense[]): Promise<void> {
     try {
-      const batch = writeBatch(db);
+      const batch = writeBatch(getFirestoreDb());
       
       expenses.forEach(expense => {
-        const expenseRef = doc(collection(db, 'expenses'));
+        const expenseRef = doc(collection(getFirestoreDb(), 'expenses'));
         batch.set(expenseRef, sanitizeForFirestore({
           ...expense,
           createdAt: serverTimestamp(),
@@ -1397,10 +1402,10 @@ class DataSyncService {
 
   async batchUpdateExpenses(expenseUpdates: { id: string; updates: Partial<Expense> }[]): Promise<void> {
     try {
-      const batch = writeBatch(db);
+      const batch = writeBatch(getFirestoreDb());
       
       expenseUpdates.forEach(({ id, updates }) => {
-        const expenseRef = doc(db, 'expenses', id);
+        const expenseRef = doc(getFirestoreDb(), 'expenses', id);
         const updateData: any = { ...updates };
         
         if (updates.date) {
@@ -1421,7 +1426,7 @@ class DataSyncService {
   async ensureChoreExists(chore: Chore): Promise<string> {
     try {
       // First try to get the chore to see if it exists
-      const choreRef = doc(db, 'chores', chore.id);
+      const choreRef = doc(getFirestoreDb(), 'chores', chore.id);
       const choreSnap = await getDoc(choreRef);
       
       if (choreSnap.exists()) {
@@ -1440,9 +1445,9 @@ class DataSyncService {
   }
 
   // Enhanced Friends System Management
-  async createFriendship(userId: string, friendId: string, status: 'pending' | 'accepted' | 'blocked' = 'pending'): Promise<string> {
+  async createSimpleFriendship(userId: string, friendId: string, status: 'pending' | 'accepted' | 'blocked' = 'pending'): Promise<string> {
     try {
-      const friendsRef = collection(db, 'friends');
+      const friendsRef = collection(getFirestoreDb(), 'friends');
       const docRef = await addDoc(friendsRef, sanitizeForFirestore({
         userId,
         friendId,
@@ -1459,7 +1464,7 @@ class DataSyncService {
 
   async getFriendsList(userId: string): Promise<User[]> {
     try {
-      const friendsRef = collection(db, 'friends');
+      const friendsRef = collection(getFirestoreDb(), 'friends');
       const q = query(
         friendsRef,
         where('userId', '==', userId),
@@ -1491,7 +1496,7 @@ class DataSyncService {
 
   async validateFriendship(userId: string, friendId: string): Promise<boolean> {
     try {
-      const friendsRef = collection(db, 'friends');
+      const friendsRef = collection(getFirestoreDb(), 'friends');
       const q = query(
         friendsRef,
         where('userId', '==', userId),
@@ -1506,9 +1511,9 @@ class DataSyncService {
     }
   }
 
-  async updateFriendship(friendshipId: string, updates: any): Promise<void> {
+  async updateSimpleFriendship(friendshipId: string, updates: any): Promise<void> {
     try {
-      const friendshipRef = doc(db, 'friends', friendshipId);
+      const friendshipRef = doc(getFirestoreDb(), 'friends', friendshipId);
       await updateDoc(friendshipRef, sanitizeForFirestore(updates));
     } catch (error) {
       console.error('Error updating friendship:', error);
@@ -1516,9 +1521,9 @@ class DataSyncService {
     }
   }
 
-  async deleteFriendship(friendshipId: string): Promise<void> {
+  async deleteSimpleFriendship(friendshipId: string): Promise<void> {
     try {
-      const friendshipRef = doc(db, 'friends', friendshipId);
+      const friendshipRef = doc(getFirestoreDb(), 'friends', friendshipId);
       await deleteDoc(friendshipRef);
     } catch (error) {
       console.error('Error deleting friendship:', error);
@@ -1528,7 +1533,7 @@ class DataSyncService {
 
   async getFriendRequests(userId: string): Promise<FriendRequest[]> {
     try {
-      const requestsRef = collection(db, 'friendRequests');
+      const requestsRef = collection(getFirestoreDb(), 'friendRequests');
       const q = query(
         requestsRef,
         where('toUserId', '==', userId),
@@ -1554,7 +1559,7 @@ class DataSyncService {
   // Enhanced Personal Expenses with Firebase
   async createPersonalExpense(expense: PersonalExpense): Promise<string> {
     try {
-      const personalExpensesRef = collection(db, 'personalExpenses');
+      const personalExpensesRef = collection(getFirestoreDb(), 'personalExpenses');
       const docRef = await addDoc(personalExpensesRef, sanitizeForFirestore({
         ...expense,
         createdAt: serverTimestamp()
@@ -1568,7 +1573,7 @@ class DataSyncService {
 
   async getPersonalExpenses(userId: string): Promise<PersonalExpense[]> {
     try {
-      const personalExpensesRef = collection(db, 'personalExpenses');
+      const personalExpensesRef = collection(getFirestoreDb(), 'personalExpenses');
       const q = query(
         personalExpensesRef,
         where('userId', '==', userId),
@@ -1593,7 +1598,7 @@ class DataSyncService {
 
   async updatePersonalExpense(expenseId: string, updates: Partial<PersonalExpense>): Promise<void> {
     try {
-      const expenseRef = doc(db, 'personalExpenses', expenseId);
+      const expenseRef = doc(getFirestoreDb(), 'personalExpenses', expenseId);
       await updateDoc(expenseRef, sanitizeForFirestore(updates));
     } catch (error) {
       console.error('Error updating personal expense:', error);
@@ -1603,7 +1608,7 @@ class DataSyncService {
 
   async deletePersonalExpense(expenseId: string): Promise<void> {
     try {
-      const expenseRef = doc(db, 'personalExpenses', expenseId);
+      const expenseRef = doc(getFirestoreDb(), 'personalExpenses', expenseId);
       await deleteDoc(expenseRef);
     } catch (error) {
       console.error('Error deleting personal expense:', error);
@@ -1614,7 +1619,7 @@ class DataSyncService {
   // Enhanced Analytics and Insights
   async createSpendingInsight(insight: any): Promise<string> {
     try {
-      const insightsRef = collection(db, 'spendingInsights');
+      const insightsRef = collection(getFirestoreDb(), 'spendingInsights');
       const docRef = await addDoc(insightsRef, sanitizeForFirestore({
         ...insight,
         createdAt: serverTimestamp()
@@ -1628,7 +1633,7 @@ class DataSyncService {
 
   async getSpendingInsights(userId: string): Promise<any[]> {
     try {
-      const insightsRef = collection(db, 'spendingInsights');
+      const insightsRef = collection(getFirestoreDb(), 'spendingInsights');
       const q = query(
         insightsRef,
         where('userId', '==', userId),
@@ -1652,7 +1657,7 @@ class DataSyncService {
 
   async createAnalytics(analytics: any): Promise<string> {
     try {
-      const analyticsRef = collection(db, 'analytics');
+      const analyticsRef = collection(getFirestoreDb(), 'analytics');
       const docRef = await addDoc(analyticsRef, sanitizeForFirestore({
         ...analytics,
         createdAt: serverTimestamp()
@@ -1666,7 +1671,7 @@ class DataSyncService {
 
   async getAnalytics(userId: string): Promise<any[]> {
     try {
-      const analyticsRef = collection(db, 'analytics');
+      const analyticsRef = collection(getFirestoreDb(), 'analytics');
       const q = query(
         analyticsRef,
         where('userId', '==', userId),
@@ -1690,7 +1695,7 @@ class DataSyncService {
 
   async createPrediction(prediction: any): Promise<string> {
     try {
-      const predictionsRef = collection(db, 'predictions');
+      const predictionsRef = collection(getFirestoreDb(), 'predictions');
       const docRef = await addDoc(predictionsRef, sanitizeForFirestore({
         ...prediction,
         createdAt: serverTimestamp()
@@ -1704,7 +1709,7 @@ class DataSyncService {
 
   async getPredictions(userId: string): Promise<any[]> {
     try {
-      const predictionsRef = collection(db, 'predictions');
+      const predictionsRef = collection(getFirestoreDb(), 'predictions');
       const q = query(
         predictionsRef,
         where('userId', '==', userId),
@@ -1729,7 +1734,7 @@ class DataSyncService {
   // Community member location queries
   async getCommunityMembersByLocation(city: string, country: string): Promise<CommunityMember[]> {
     try {
-      const membersRef = collection(db, 'communityMembers');
+      const membersRef = collection(getFirestoreDb(), 'communityMembers');
       const q = query(
         membersRef,
         where('location.city', '==', city),
@@ -1755,7 +1760,7 @@ class DataSyncService {
   // Delete user completely
   async deleteUser(userId: string): Promise<void> {
     try {
-      const batch = writeBatch(db);
+      const batch = writeBatch(getFirestoreDb());
       
       // Delete from all collections
       const collections = [
@@ -1772,12 +1777,12 @@ class DataSyncService {
       ];
       
       for (const collectionName of collections) {
-        const docRef = doc(db, collectionName, userId);
+        const docRef = doc(getFirestoreDb(), collectionName, userId);
         batch.delete(docRef);
       }
       
       // Delete related documents where user is referenced
-      const expensesRef = collection(db, 'expenses');
+      const expensesRef = collection(getFirestoreDb(), 'expenses');
       const userExpensesQuery = query(expensesRef, where('paidBy', '==', userId));
       const userExpensesSnapshot = await getDocs(userExpensesQuery);
       

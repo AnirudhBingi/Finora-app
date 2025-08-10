@@ -6,7 +6,11 @@ import { ReliabilityScoreService } from '../services/reliabilityScoreService';
 import { BadgeService } from '../services/badgeService';
 import { MarketplaceService } from '../services/marketplaceService';
 import { FirebaseCommunityService } from '../services/firebaseCommunityService';
-import dataSyncService from '../services/dataSyncService';
+// Lazy load dataSyncService to prevent module-level Firebase initialization
+function getDataSyncService() {
+  const dataSyncService = require('../services/dataSyncService').default;
+  return dataSyncService;
+}
 
 interface UserState {
   // Existing state
@@ -271,7 +275,7 @@ export const useUserStore = create<UserState>()(
         }));
 
         try {
-          const firebaseId = await dataSyncService.createFriendRequest(tempRequest);
+          const firebaseId = await getDataSyncService().createFriendRequest(tempRequest);
           
           // Update the request with the Firebase-generated ID
           set((state) => ({
@@ -307,14 +311,14 @@ export const useUserStore = create<UserState>()(
         }));
 
         try {
-          await dataSyncService.updateFriendRequest(requestId, {
+          await getDataSyncService().updateFriendRequest(requestId, {
             status: 'accepted',
             respondedAt: new Date()
           });
           
       // Create friendship in Firebase
-          await dataSyncService.createFriendship(currentUser.id, request.fromUserId, 'accepted');
-          await dataSyncService.createFriendship(request.fromUserId, currentUser.id, 'accepted');
+          await getDataSyncService().createSimpleFriendship(currentUser.id, request.fromUserId, 'accepted');
+          await getDataSyncService().createSimpleFriendship(request.fromUserId, currentUser.id, 'accepted');
           
           // Reload friends from Firebase
           await get().loadFriendsFromFirebase();
@@ -344,7 +348,7 @@ export const useUserStore = create<UserState>()(
         }));
 
         try {
-          await dataSyncService.updateFriendRequest(requestId, {
+          await getDataSyncService().updateFriendRequest(requestId, {
             status: 'declined',
             respondedAt: new Date()
           });
@@ -368,7 +372,7 @@ export const useUserStore = create<UserState>()(
         }));
 
         try {
-          await dataSyncService.updateFriendRequest(requestId, {
+          await getDataSyncService().updateFriendRequest(requestId, {
             status: 'cancelled'
           });
       set({ isLoading: false });
@@ -444,7 +448,7 @@ export const useUserStore = create<UserState>()(
 
     set({ isLoadingFriends: true });
         try {
-          const friends = await dataSyncService.getFriendsList(currentUser.id);
+          const friends = await getDataSyncService().getFriendsList(currentUser.id);
       set({ friends, isLoadingFriends: false });
         } catch (error) {
           console.error('Error loading friends from Firebase:', error);
@@ -457,7 +461,7 @@ export const useUserStore = create<UserState>()(
         if (!currentUser) return false;
 
         try {
-          return await dataSyncService.validateFriendship(currentUser.id, friendId);
+          return await getDataSyncService().validateFriendship(currentUser.id, friendId);
         } catch (error) {
           console.error('Error validating friend:', error);
           return false;
@@ -474,7 +478,7 @@ export const useUserStore = create<UserState>()(
       await get().ensureCurrentUserInCommunity();
 
       // Load community members from Firebase
-      const members = await dataSyncService.getCommunityMembers(50);
+      const members = await getDataSyncService().getCommunityMembers(50);
       
       // Create current user as a community member if not already included
       const currentUserMember: CommunityMember = {
@@ -572,7 +576,7 @@ export const useUserStore = create<UserState>()(
       if (!currentUser) return;
 
       // Check if current user already exists in community members
-      const existingMembers = await dataSyncService.getCommunityMembers(1000); // Get all members
+      const existingMembers = await getDataSyncService().getCommunityMembers(1000); // Get all members
       const existingMember = existingMembers.find(member => member.userId === currentUser.id);
 
       if (!existingMember) {
@@ -607,7 +611,7 @@ export const useUserStore = create<UserState>()(
         };
 
         // Add to Firebase
-        await dataSyncService.createCommunityMember(newMember);
+        await getDataSyncService().createCommunityMember(newMember);
         console.log('Added current user to community members');
       }
     } catch (error) {
@@ -624,7 +628,7 @@ export const useUserStore = create<UserState>()(
       // Load dependency scores for all users
       const scores: DependencyScore[] = [];
       for (const user of users) {
-        const score = await dataSyncService.getDependencyScore(user.id);
+        const score = await getDataSyncService().getDependencyScore(user.id);
         if (score) {
           scores.push(score);
         }
@@ -645,7 +649,7 @@ export const useUserStore = create<UserState>()(
       if (!currentUser) return;
 
       // Load community insights from Firebase
-      const insights = await dataSyncService.getCommunityInsights(10);
+      const insights = await getDataSyncService().getCommunityInsights(10);
       set({ communityInsights: insights });
     } catch (error) {
       console.error('Error loading community insights:', error);

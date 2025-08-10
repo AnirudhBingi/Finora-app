@@ -1,4 +1,4 @@
-import { auth, db } from '../services/firebase';
+import { getAuthInstance, db } from '../services/firebase';
 import { collection, addDoc, getDocs, deleteDoc, doc } from 'firebase/firestore';
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, deleteUser } from 'firebase/auth';
 
@@ -45,6 +45,7 @@ export async function checkFirebaseStatus(): Promise<FirebaseStatus> {
 
   // Test Firebase Auth
   try {
+    const auth = getAuthInstance();
     status.auth.initialized = !!auth;
     status.auth.currentUser = auth.currentUser?.email || null;
     
@@ -95,6 +96,7 @@ export async function checkFirebaseStatus(): Promise<FirebaseStatus> {
     }
     
     // Test write (requires auth)
+    const auth = getAuthInstance();
     if (auth.currentUser) {
       try {
         const testDoc = await addDoc(collection(db, 'test'), {

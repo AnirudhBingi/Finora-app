@@ -1,10 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { View, ActivityIndicator, Text } from 'react-native';
 import { useUserStore } from '../state/useUserStore';
-import FirebaseAuthService from '../services/firebaseAuthService';
 import AppNavigator from './AppNavigator';
 import AuthNavigator from './AuthNavigator';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+
+// Lazy load Firebase Auth to prevent module-level initialization
+function getFirebaseAuthService() {
+  const FirebaseAuthService = require('../services/firebaseAuthService').default;
+  return FirebaseAuthService;
+}
 
 export default function SimpleRootNavigator() {
   const [isLoading, setIsLoading] = useState(true);
@@ -15,72 +20,75 @@ export default function SimpleRootNavigator() {
       try {
         console.log('🚀 App initialization starting...');
         
-        // Set up Firebase Auth state listener
-        const firebaseAuth = FirebaseAuthService.getInstance();
-        const unsubscribe = firebaseAuth.onAuthStateChanged(async (user) => {
-          console.log('🔄 Firebase auth state changed:', user ? `User: ${user.email}` : 'No user');
-          
-          if (user) {
-            setCurrentUser(user);
-            
-            // Check if user needs onboarding
-            const onboardingCompleted = await AsyncStorage.getItem('onboarding_completed');
-            if (!onboardingCompleted) {
-              console.log('📚 User needs onboarding');
-            }
-          } else if (!hasManuallySignedOut) {
-            // Only clear user if they didn't manually sign out
-            setCurrentUser(null);
-          }
-        });
-
-        // Development auto-login (optional)
-        const AUTO_DEV_LOGIN = false; // Set to true if you want auto-login in dev
-        if (__DEV__ && AUTO_DEV_LOGIN && !hasManuallySignedOut && !currentUser) {
-          console.log('🛠️ Creating dev user...');
-          const devUser = {
-            id: 'dev-user-' + Date.now(),
-            name: 'Dev User',
-            email: 'dev@billchop.com',
-            createdAt: new Date(),
-            isActive: true,
-            joinedAt: new Date(),
-            preferences: { 
-              currency: 'USD', 
-              language: 'en', 
-              notifications: true,
-              privacySettings: {
-                showInCommunity: true,
-                showDependencyScore: true,
-                showActivityLevel: true,
-                showInCommunityDirectory: true,
-                allowSearchByEmailName: true
-              }
-            }
-          };
-          setCurrentUser(devUser);
+        // Wait a bit to ensure Firebase is ready before setting up auth listener
+        await new Promise(resolve => setTimeout(resolve, 100));
+        
+        // Check for manual signout flag
+        if (hasManuallySignedOut) {
+          console.log('🚫 User manually signed out, skipping Firebase auth check');
+          setIsLoading(false);
+          return null;
         }
         
-        console.log('✅ App initialization complete');
+        // Setup Firebase auth listener (lazy loaded to prevent module-level initialization)
+        console.log('🔐 Setting up Firebase auth listener...');
+        const authService = getFirebaseAuthService();
         
-        // Return cleanup function
+        const unsubscribe = authService.onAuthStateChanged((user) => {
+          console.log('🔐 Firebase auth state changed:', user ? 'User found' : 'No user');
+          if (user) {
+            const userData = {
+              id: user.uid,
+              name: user.displayName || user.email?.split('@')[0] || 'User',
+              email: user.email || '',
+              profilePicture: user.photoURL,
+              createdAt: user.metadata?.creationTime ? new Date(user.metadata.creationTime) : new Date(),
+              isActive: true,
+              joinedAt: user.metadata?.creationTime ? new Date(user.metadata.creationTime) : new Date(),
+              preferences: { 
+                currency: 'USD', 
+                language: 'en', 
+                notifications: true,
+                privacySettings: {
+                  showInCommunity: true,
+                  showDependencyScore: true,
+                  showActivityLevel: true,
+                  showInCommunityDirectory: true,
+                  allowSearchByEmailName: true
+                }
+              }
+            };
+            setCurrentUser(userData);
+          } else {
+            setCurrentUser(null);
+          }
+          setIsLoading(false);
+        });
+
+        console.log('✅ Firebase auth listener set up');
         return unsubscribe;
       } catch (error) {
-        console.error('❌ App initialization error:', error);
-      } finally {
+        console.error('❌ Firebase auth setup error:', error);
+        console.log('📱 Falling back to local auth only');
         setIsLoading(false);
+        return null;
       }
     };
 
     const cleanup = initializeApp();
     
-    // Cleanup on unmount
     return () => {
-      cleanup.then(unsubscribe => {
-        if (unsubscribe) unsubscribe();
-      });
+      if (cleanup && typeof cleanup.then === 'function') {
+        cleanup.then((unsubscribe) => {
+          if (unsubscribe && typeof unsubscribe === 'function') {
+            unsubscribe();
+          }
+        });
+      } else if (cleanup && typeof cleanup === 'function') {
+        cleanup();
+      }
     };
-  }, []);
+  }, [hasManuallySignedOut]);
 
   if (isLoading) {
     return (

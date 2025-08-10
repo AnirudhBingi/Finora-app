@@ -25,7 +25,7 @@ import {
   getDocs,
   serverTimestamp
 } from 'firebase/firestore';
-import { auth, db } from './firebase';
+import { getAuthInstance, db } from './firebase';
 import { User } from '../types';
 import dataSyncService from './dataSyncService';
 import CommunityIntegrationService from './communityIntegrationService';
@@ -69,6 +69,7 @@ class FirebaseAuthService {
 
   private initializeAuthStateListener() {
     try {
+      const auth = getAuthInstance();
       onAuthStateChanged(auth, async (firebaseUser) => {
         console.log('🔄 Auth state changed:', firebaseUser ? 'User signed in' : 'User signed out');
         if (firebaseUser) {
@@ -100,6 +101,7 @@ class FirebaseAuthService {
 
   getCurrentUser(): User | null {
     try {
+      const auth = getAuthInstance();
       const firebaseUser = auth.currentUser;
       return firebaseUser ? this.convertFirebaseUserToUser(firebaseUser) : null;
     } catch (error) {
@@ -138,6 +140,7 @@ class FirebaseAuthService {
 
       // Create Firebase user
       console.log('🔥 Creating Firebase user...');
+      const auth = getAuthInstance();
       const userCredential = await createUserWithEmailAndPassword(auth, data.email, data.password);
       const firebaseUser = userCredential.user;
       console.log('✅ Firebase user created:', firebaseUser.uid);
@@ -197,6 +200,7 @@ class FirebaseAuthService {
     try {
       console.log('🚀 Starting signin with email:', email);
 
+      const auth = getAuthInstance();
       const userCredential = await signInWithEmailAndPassword(auth, email, password);
       const firebaseUser = userCredential.user;
       console.log('✅ Firebase user signed in:', firebaseUser.uid);
@@ -254,6 +258,7 @@ class FirebaseAuthService {
         };
       }
 
+      const auth = getAuthInstance();
       await sendPasswordResetEmail(auth, email);
       
       return {
@@ -270,6 +275,7 @@ class FirebaseAuthService {
   // Change Password
   async changePassword(currentPassword: string, newPassword: string): Promise<AuthResult> {
     try {
+      const auth = getAuthInstance();
       const user = auth.currentUser;
       if (!user || !user.email) {
         return {
@@ -303,6 +309,7 @@ class FirebaseAuthService {
   // Sign Out
   async signOut(): Promise<void> {
     try {
+      const auth = getAuthInstance();
       await signOut(auth);
       // Clear any cached data
       await AsyncStorage.removeItem('onboarding_completed');
@@ -315,6 +322,7 @@ class FirebaseAuthService {
   // Delete Account
   async deleteAccount(password: string): Promise<AuthResult> {
     try {
+      const auth = getAuthInstance();
       const user = auth.currentUser;
       if (!user || !user.email) {
         return {
