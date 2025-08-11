@@ -13,11 +13,14 @@ import {
   Image,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTheme } from '../context/ThemeContext';
 import { settingsService, ProfileData } from '../services/SettingsService';
 import { User } from '../types';
 import * as ImagePicker from 'expo-image-picker';
 import { storage } from '../services/firebase';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import Animated, { FadeInUp } from 'react-native-reanimated';
 
 interface ProfileEditModalProps {
   visible: boolean;
@@ -25,20 +28,6 @@ interface ProfileEditModalProps {
   user: User | null;
   onProfileUpdated: (updatedUser: User) => void;
 }
-
-const THEME_COLORS = {
-  background: '#0A0A0B',
-  surface: '#1A1A1D',
-  primary: '#8B5CF6',
-  primaryLight: '#A78BFA',
-  secondary: '#06B6D4',
-  accent: '#F59E0B',
-  success: '#10B981',
-  error: '#EF4444',
-  white: '#FFFFFF',
-  gray: '#6B7280',
-  lightGray: '#9CA3AF',
-};
 
 const CURRENCIES = [
   { code: 'USD', name: 'US Dollar', symbol: '$' },
@@ -70,6 +59,9 @@ export default function ProfileEditModal({
   user,
   onProfileUpdated,
 }: ProfileEditModalProps) {
+  const { colors, isDark } = useTheme();
+  const insets = useSafeAreaInsets();
+  
   const [formData, setFormData] = useState<ProfileData>({
     name: user?.name || '',
     email: user?.email || '',
@@ -110,21 +102,18 @@ export default function ProfileEditModal({
 
     setLoading(true);
     try {
-      // Update profile data
-      const profileSuccess = await settingsService.updateProfile(user.id, formData);
-      
-      if (profileSuccess) {
-        // Update user preferences separately
+      const success = await settingsService.updateProfile(user.id, formData);
+      if (success) {
         const updatedUser = { 
           ...user, 
           ...formData,
           preferences: {
+            ...user.preferences,
             currency: selectedCurrency,
             language: selectedLanguage,
             notifications
           }
         };
-        
         onProfileUpdated(updatedUser);
         Alert.alert('Success', 'Profile updated successfully!');
         onClose();
@@ -132,14 +121,15 @@ export default function ProfileEditModal({
         Alert.alert('Error', 'Failed to update profile. Please try again.');
       }
     } catch (error) {
-      console.error('Error updating profile:', error);
-      Alert.alert('Error', 'An unexpected error occurred. Please try again.');
+      Alert.alert('Error', 'Failed to update profile. Please try again.');
     } finally {
       setLoading(false);
     }
   };
 
   const handleCancel = () => {
+    if (loading) return;
+    
     // Reset form data to original values
     setFormData({
       name: user?.name || '',
@@ -156,20 +146,6 @@ export default function ProfileEditModal({
 
   const handleChangePhoto = async () => {
     try {
-      // First, check for permissions
-      const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!permissionResult.granted) {
-        Alert.alert(
-          'Permission Required', 
-          'Please allow access to your photos to change your profile picture.',
-          [
-            { text: 'Cancel', style: 'cancel' },
-            { text: 'Settings', onPress: () => ImagePicker.requestMediaLibraryPermissionsAsync() }
-          ]
-        );
-        return;
-      }
-
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
         allowsEditing: true,
@@ -179,94 +155,18 @@ export default function ProfileEditModal({
 
       if (!result.canceled && result.assets[0]) {
         const imageUri = result.assets[0].uri;
-        
-        // Show loading state
-        setLoading(true);
-        
-        try {
-          // Convert image to blob
-          const response = await fetch(imageUri);
-          if (!response.ok) {
-            throw new Error('Failed to fetch image');
-          }
-          
-          const blob = await response.blob();
-          
-          // Create unique filename
-          const filename = `profile-pictures/${user?.id}-${Date.now()}.jpg`;
-          const storageRef = ref(storage, filename);
-          
-          // Upload to Firebase Storage with metadata
-          const uploadResult = await uploadBytes(storageRef, blob, {
-            contentType: 'image/jpeg',
-            cacheControl: 'public, max-age=31536000',
-          });
-          
-          // Get download URL
-          const downloadURL = await getDownloadURL(uploadResult.ref);
-          
-          // Update form data
-          setFormData(prev => ({ ...prev, profilePicture: downloadURL }));
-          
-          Alert.alert('Success', 'Profile picture updated successfully!');
-          
-        } catch (uploadError) {
-          console.error('Firebase upload error:', uploadError);
-          
-          // Provide fallback option
-          Alert.alert(
-            'Upload Failed',
-            'Failed to upload image to cloud storage. Would you like to use the image locally?',
-            [
-              { text: 'Cancel', style: 'cancel' },
-              { 
-                text: 'Use Locally', 
-                onPress: () => {
-                  // Store image URI locally (temporary solution)
-                  setFormData(prev => ({ ...prev, profilePicture: imageUri }));
-                  Alert.alert('Success', 'Image saved locally. Note: This image will not sync across devices.');
-                }
-              }
-            ]
-          );
-        } finally {
-          setLoading(false);
-        }
+        await handleUploadPhoto(imageUri);
       }
     } catch (error) {
-      console.error('Error in handleChangePhoto:', error);
-      
-      // Provide user-friendly error message
-      let errorMessage = 'Failed to upload image. Please try again.';
-      
-      if (error instanceof Error) {
-        if (error.message.includes('permission')) {
-          errorMessage = 'Permission denied. Please allow access to your photos.';
-        } else if (error.message.includes('network')) {
-          errorMessage = 'Network error. Please check your internet connection.';
-        } else if (error.message.includes('storage')) {
-          errorMessage = 'Storage error. Please try again later.';
-        }
-      }
-      
-      Alert.alert('Error', errorMessage);
-      setLoading(false);
+      Alert.alert('Error', 'Failed to pick image. Please try again.');
     }
   };
 
   const handleTakePhoto = async () => {
     try {
-      // Check camera permissions
-      const permissionResult = await ImagePicker.requestCameraPermissionsAsync();
-      if (!permissionResult.granted) {
-        Alert.alert(
-          'Permission Required', 
-          'Please allow access to your camera to take a profile picture.',
-          [
-            { text: 'Cancel', style: 'cancel' },
-            { text: 'Settings', onPress: () => ImagePicker.requestCameraPermissionsAsync() }
-          ]
-        );
+      const { status } = await ImagePicker.requestCameraPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert('Permission Required', 'Camera permission is required to take photos.');
         return;
       }
 
@@ -278,12 +178,31 @@ export default function ProfileEditModal({
 
       if (!result.canceled && result.assets[0]) {
         const imageUri = result.assets[0].uri;
-        setFormData(prev => ({ ...prev, profilePicture: imageUri }));
-        Alert.alert('Success', 'Profile picture captured successfully!');
+        await handleUploadPhoto(imageUri);
       }
     } catch (error) {
-      console.error('Error taking photo:', error);
       Alert.alert('Error', 'Failed to take photo. Please try again.');
+    }
+  };
+
+  const handleUploadPhoto = async (imageUri: string) => {
+    try {
+      setLoading(true);
+      const response = await fetch(imageUri);
+      const blob = await response.blob();
+      
+      const fileName = `profile-pictures/${user?.id || 'user'}-${Date.now()}.jpg`;
+      const storageRef = ref(storage, fileName);
+      
+      await uploadBytes(storageRef, blob);
+      const downloadURL = await getDownloadURL(storageRef);
+      
+      setFormData(prev => ({ ...prev, profilePicture: downloadURL }));
+      Alert.alert('Success', 'Profile picture updated successfully!');
+    } catch (error) {
+      Alert.alert('Error', 'Failed to upload photo. Please try again.');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -293,39 +212,140 @@ export default function ProfileEditModal({
       'Are you sure you want to remove your profile picture?',
       [
         { text: 'Cancel', style: 'cancel' },
-        { 
-          text: 'Remove', 
+        {
+          text: 'Remove',
           style: 'destructive',
-          onPress: () => {
-            setFormData(prev => ({ ...prev, profilePicture: '' }));
-          }
+          onPress: () => setFormData(prev => ({ ...prev, profilePicture: '' }))
         }
       ]
     );
   };
 
-  const renderProfilePicture = () => {
-    if (formData.profilePicture) {
-      return (
-        <Image 
-          source={{ uri: formData.profilePicture }}
-          className="w-20 h-20 rounded-full"
-          style={{ borderWidth: 3, borderColor: THEME_COLORS.primary }}
-        />
-      );
-    } else {
-      return (
+  const renderProfilePicture = () => (
+    <View className="items-center mb-6">
+      <View className="relative">
         <View 
-          className="w-20 h-20 rounded-full items-center justify-center"
-          style={{ backgroundColor: THEME_COLORS.primary }}
+          className="w-24 h-24 rounded-full items-center justify-center mb-4"
+          style={{ 
+            backgroundColor: formData.profilePicture ? 'transparent' : colors.primary + '20',
+            borderWidth: 2,
+            borderColor: colors.primary
+          }}
         >
-          <Text className="text-white text-2xl font-bold">
-            {user?.name?.charAt(0).toUpperCase() || 'U'}
+          {formData.profilePicture ? (
+            <Image 
+              source={{ uri: formData.profilePicture }} 
+              className="w-24 h-24 rounded-full"
+            />
+          ) : (
+            <Ionicons name="person" size={48} color={colors.primary} />
+          )}
+        </View>
+        
+        <Pressable
+          onPress={handleRemovePhoto}
+          className="absolute -top-2 -right-2 w-8 h-8 rounded-full items-center justify-center"
+          style={{ backgroundColor: colors.error }}
+        >
+          <Ionicons name="close" size={16} color="white" />
+        </Pressable>
+      </View>
+      
+      <View className="flex-row gap-3">
+        <Pressable
+          onPress={handleChangePhoto}
+          className="flex-row items-center py-2 px-4 rounded-xl"
+          style={{ backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border }}
+        >
+          <Ionicons name="images" size={16} color={colors.textPrimary} style={{ marginRight: 8 }} />
+          <Text style={{ color: colors.textPrimary }}>Gallery</Text>
+        </Pressable>
+        
+        <Pressable
+          onPress={handleTakePhoto}
+          className="flex-row items-center py-2 px-4 rounded-xl"
+          style={{ backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border }}
+        >
+          <Ionicons name="camera" size={16} color={colors.textPrimary} style={{ marginRight: 8 }} />
+          <Text style={{ color: colors.textPrimary }}>Camera</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+
+  const renderInputField = (
+    label: string,
+    value: string,
+    onChangeText: (text: string) => void,
+    placeholder: string,
+    error?: string,
+    keyboardType: 'default' | 'email-address' | 'phone-pad' = 'default'
+  ) => (
+    <View className="mb-4">
+      <Text className="text-sm font-medium mb-2" style={{ color: colors.textSecondary }}>
+        {label}
+      </Text>
+      <TextInput
+        value={value}
+        onChangeText={onChangeText}
+        placeholder={placeholder}
+        placeholderTextColor={colors.textTertiary}
+        keyboardType={keyboardType}
+        className="py-3 px-4 rounded-xl"
+        style={{ 
+          backgroundColor: colors.input,
+          borderWidth: 1,
+          borderColor: error ? colors.error : colors.border,
+          color: colors.textPrimary
+        }}
+      />
+      {error && (
+        <Text className="text-sm mt-1" style={{ color: colors.error }}>
+          {error}
+        </Text>
+      )}
+    </View>
+  );
+
+  const renderPreferenceItem = (
+    title: string,
+    description: string,
+    icon: keyof typeof Ionicons.glyphMap,
+    onPress: () => void,
+    value?: string
+  ) => (
+    <Pressable
+      onPress={onPress}
+      className="flex-row items-center justify-between py-3 border-b border-gray-200 dark:border-gray-700"
+      style={{ borderColor: colors.border }}
+    >
+      <View className="flex-row items-center flex-1">
+        <View 
+          className="w-8 h-8 rounded-full items-center justify-center mr-3"
+          style={{ backgroundColor: colors.primary + '20' }}
+        >
+          <Ionicons name={icon} size={16} color={colors.primary} />
+        </View>
+        <View className="flex-1">
+          <Text className="font-medium" style={{ color: colors.textPrimary }}>
+            {title}
+          </Text>
+          <Text className="text-sm mt-1" style={{ color: colors.textSecondary }}>
+            {description}
           </Text>
         </View>
-      );
-    }
-  };
+      </View>
+      
+      <View className="flex-row items-center">
+        {value && (
+          <Text className="text-sm mr-2" style={{ color: colors.textSecondary }}>
+            {value}
+          </Text>
+        )}
+        <Ionicons name="chevron-forward" size={20} color={colors.textSecondary} />
+      </View>
+    </Pressable>
+  );
 
   return (
     <Modal
@@ -333,509 +353,279 @@ export default function ProfileEditModal({
       animationType="slide"
       presentationStyle="pageSheet"
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={{ flex: 1 }}
-      >
-        <View style={{ flex: 1, backgroundColor: THEME_COLORS.background }}>
-          {/* Header */}
-          <View style={{
-            flexDirection: 'row',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            paddingHorizontal: 20,
-            paddingVertical: 15,
-            borderBottomWidth: 1,
-            borderBottomColor: THEME_COLORS.surface,
-          }}>
-            <Pressable
-              onPress={handleCancel}
-              style={{
-                padding: 8,
-                borderRadius: 8,
-                backgroundColor: THEME_COLORS.surface,
-              }}
-            >
-              <Ionicons name="close" size={24} color={THEME_COLORS.white} />
-            </Pressable>
-            <Text style={{
-              fontSize: 18,
-              fontWeight: '600',
-              color: THEME_COLORS.white,
-            }}>Edit Profile</Text>
-            <Pressable
-              onPress={handleSave}
-              disabled={loading}
-              style={{
-                paddingHorizontal: 16,
-                paddingVertical: 8,
-                borderRadius: 8,
-                backgroundColor: loading ? THEME_COLORS.surface : THEME_COLORS.primary,
-                opacity: loading ? 0.5 : 1,
-              }}
-            >
-              <Text style={{
-                fontSize: 16,
-                fontWeight: '600',
-                color: loading ? THEME_COLORS.gray : THEME_COLORS.white,
-              }}>
-                {loading ? "Saving..." : "Save"}
-              </Text>
-            </Pressable>
+      <View style={{ 
+        flex: 1, 
+        backgroundColor: colors.background,
+        paddingTop: insets.top 
+      }}>
+        {/* Header */}
+        <View className="flex-row items-center px-6 py-4 border-b border-gray-200 dark:border-gray-700" style={{ borderColor: colors.border }}>
+          <Pressable 
+            onPress={handleCancel} 
+            className="mr-4 p-2 rounded-full"
+            style={{ backgroundColor: colors.surface }}
+          >
+            <Ionicons name="close" size={24} color={colors.textPrimary} />
+          </Pressable>
+          <View className="flex-1">
+            <Text className="text-2xl font-bold" style={{ color: colors.textPrimary }}>
+              Edit Profile
+            </Text>
+            <Text className="text-sm mt-1" style={{ color: colors.textSecondary }}>
+              Update your personal information
+            </Text>
           </View>
-
-          <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 20 }}>
-            {/* Profile Picture Section */}
-            <View style={{ alignItems: 'center', marginBottom: 30 }}>
-              {renderProfilePicture()}
-              <View style={{ flexDirection: 'row', marginTop: 12, gap: 8 }}>
-                <Pressable
-                  onPress={handleChangePhoto}
-                  style={{
-                    paddingHorizontal: 12,
-                    paddingVertical: 8,
-                    borderRadius: 8,
-                    backgroundColor: THEME_COLORS.surface,
-                  }}
-                >
-                  <Text style={{
-                    fontSize: 12,
-                    fontWeight: '600',
-                    color: THEME_COLORS.primary,
-                  }}>
-                    Gallery
-                  </Text>
-                </Pressable>
-                
-                <Pressable
-                  onPress={handleTakePhoto}
-                  style={{
-                    paddingHorizontal: 12,
-                    paddingVertical: 8,
-                    borderRadius: 8,
-                    backgroundColor: THEME_COLORS.surface,
-                  }}
-                >
-                  <Text style={{
-                    fontSize: 12,
-                    fontWeight: '600',
-                    color: THEME_COLORS.primary,
-                  }}>
-                    Camera
-                  </Text>
-                </Pressable>
-                
-                {formData.profilePicture && (
-                  <Pressable
-                    onPress={handleRemovePhoto}
-                    style={{
-                      paddingHorizontal: 12,
-                      paddingVertical: 8,
-                      borderRadius: 8,
-                      backgroundColor: THEME_COLORS.error,
-                    }}
-                  >
-                    <Text style={{
-                      fontSize: 12,
-                      fontWeight: '600',
-                      color: THEME_COLORS.white,
-                    }}>
-                      Remove
-                    </Text>
-                  </Pressable>
-                )}
-              </View>
-            </View>
-
-            {/* Basic Information */}
-            <View style={{ marginBottom: 24 }}>
-              <Text style={{
-                fontSize: 16,
-                fontWeight: '600',
-                color: THEME_COLORS.white,
-                marginBottom: 16,
-              }}>
-                Basic Information
-              </Text>
-              
-              <View style={{ marginBottom: 16 }}>
-                <Text style={{
-                  fontSize: 14,
-                  color: THEME_COLORS.gray,
-                  marginBottom: 8,
-                }}>
-                  Name
-                </Text>
-                <TextInput
-                  value={formData.name}
-                  onChangeText={(text) => setFormData(prev => ({ ...prev, name: text }))}
-                  style={{
-                    backgroundColor: THEME_COLORS.surface,
-                    borderRadius: 8,
-                    padding: 12,
-                    color: THEME_COLORS.white,
-                    borderWidth: errors.name ? 1 : 0,
-                    borderColor: errors.name ? THEME_COLORS.error : 'transparent',
-                  }}
-                  placeholder="Enter your name"
-                  placeholderTextColor={THEME_COLORS.gray}
-                />
-                {errors.name && (
-                  <Text style={{
-                    fontSize: 12,
-                    color: THEME_COLORS.error,
-                    marginTop: 4,
-                  }}>
-                    {errors.name}
-                  </Text>
-                )}
-              </View>
-
-              <View style={{ marginBottom: 16 }}>
-                <Text style={{
-                  fontSize: 14,
-                  color: THEME_COLORS.gray,
-                  marginBottom: 8,
-                }}>
-                  Email
-                </Text>
-                <TextInput
-                  value={formData.email}
-                  onChangeText={(text) => setFormData(prev => ({ ...prev, email: text }))}
-                  style={{
-                    backgroundColor: THEME_COLORS.surface,
-                    borderRadius: 8,
-                    padding: 12,
-                    color: THEME_COLORS.white,
-                    borderWidth: errors.email ? 1 : 0,
-                    borderColor: errors.email ? THEME_COLORS.error : 'transparent',
-                  }}
-                  placeholder="Enter your email"
-                  placeholderTextColor={THEME_COLORS.gray}
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                />
-                {errors.email && (
-                  <Text style={{
-                    fontSize: 12,
-                    color: THEME_COLORS.error,
-                    marginTop: 4,
-                  }}>
-                    {errors.email}
-                  </Text>
-                )}
-              </View>
-
-              <View style={{ marginBottom: 16 }}>
-                <Text style={{
-                  fontSize: 14,
-                  color: THEME_COLORS.gray,
-                  marginBottom: 8,
-                }}>
-                  Phone Number (Optional)
-                </Text>
-                <TextInput
-                  value={formData.phoneNumber}
-                  onChangeText={(text) => setFormData(prev => ({ ...prev, phoneNumber: text }))}
-                  style={{
-                    backgroundColor: THEME_COLORS.surface,
-                    borderRadius: 8,
-                    padding: 12,
-                    color: THEME_COLORS.white,
-                    borderWidth: errors.phoneNumber ? 1 : 0,
-                    borderColor: errors.phoneNumber ? THEME_COLORS.error : 'transparent',
-                  }}
-                  placeholder="Enter your phone number"
-                  placeholderTextColor={THEME_COLORS.gray}
-                  keyboardType="phone-pad"
-                />
-                {errors.phoneNumber && (
-                  <Text style={{
-                    fontSize: 12,
-                    color: THEME_COLORS.error,
-                    marginTop: 4,
-                  }}>
-                    {errors.phoneNumber}
-                  </Text>
-                )}
-              </View>
-            </View>
-
-            {/* Preferences */}
-            <View style={{ marginBottom: 24 }}>
-              <Text style={{
-                fontSize: 16,
-                fontWeight: '600',
-                color: THEME_COLORS.white,
-                marginBottom: 16,
-              }}>
-                Preferences
-              </Text>
-
-              {/* Currency Selection */}
-              <Pressable
-                onPress={() => setShowCurrencyPicker(true)}
-                style={{
-                  flexDirection: 'row',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  backgroundColor: THEME_COLORS.surface,
-                  borderRadius: 8,
-                  padding: 16,
-                  marginBottom: 12,
-                }}
-              >
-                <View>
-                  <Text style={{
-                    fontSize: 14,
-                    color: THEME_COLORS.gray,
-                    marginBottom: 4,
-                  }}>
-                    Currency
-                  </Text>
-                  <Text style={{
-                    fontSize: 16,
-                    color: THEME_COLORS.white,
-                  }}>
-                    {CURRENCIES.find(c => c.code === selectedCurrency)?.name || 'US Dollar'}
-                  </Text>
-                </View>
-                <Ionicons name="chevron-forward" size={20} color={THEME_COLORS.gray} />
-              </Pressable>
-
-              {/* Language Selection */}
-              <Pressable
-                onPress={() => setShowLanguagePicker(true)}
-                style={{
-                  flexDirection: 'row',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  backgroundColor: THEME_COLORS.surface,
-                  borderRadius: 8,
-                  padding: 16,
-                  marginBottom: 12,
-                }}
-              >
-                <View>
-                  <Text style={{
-                    fontSize: 14,
-                    color: THEME_COLORS.gray,
-                    marginBottom: 4,
-                  }}>
-                    Language
-                  </Text>
-                  <Text style={{
-                    fontSize: 16,
-                    color: THEME_COLORS.white,
-                  }}>
-                    {LANGUAGES.find(l => l.code === selectedLanguage)?.name || 'English'}
-                  </Text>
-                </View>
-                <Ionicons name="chevron-forward" size={20} color={THEME_COLORS.gray} />
-              </Pressable>
-
-              {/* Notifications Toggle */}
-              <View style={{
-                flexDirection: 'row',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                backgroundColor: THEME_COLORS.surface,
-                borderRadius: 8,
-                padding: 16,
-              }}>
-                <View>
-                  <Text style={{
-                    fontSize: 14,
-                    color: THEME_COLORS.gray,
-                    marginBottom: 4,
-                  }}>
-                    Notifications
-                  </Text>
-                  <Text style={{
-                    fontSize: 16,
-                    color: THEME_COLORS.white,
-                  }}>
-                    Receive app notifications
-                  </Text>
-                </View>
-                <Pressable
-                  onPress={() => setNotifications(!notifications)}
-                  style={{
-                    width: 50,
-                    height: 30,
-                    borderRadius: 15,
-                    backgroundColor: notifications ? THEME_COLORS.primary : THEME_COLORS.surface,
-                    justifyContent: 'center',
-                    alignItems: notifications ? 'flex-end' : 'flex-start',
-                    paddingHorizontal: 2,
-                  }}
-                >
-                  <View style={{
-                    width: 26,
-                    height: 26,
-                    borderRadius: 13,
-                    backgroundColor: THEME_COLORS.white,
-                  }} />
-                </Pressable>
-              </View>
-            </View>
-          </ScrollView>
-
-          {/* Currency Picker Modal */}
-          <Modal
-            visible={showCurrencyPicker}
-            transparent={true}
-            animationType="slide"
+          <Pressable
+            onPress={handleSave}
+            disabled={loading}
+            className="px-6 py-2 rounded-xl"
+            style={{ backgroundColor: colors.primary }}
           >
-            <View style={{
-              flex: 1,
-              backgroundColor: 'rgba(0,0,0,0.5)',
-              justifyContent: 'flex-end',
-            }}>
-              <View style={{
-                backgroundColor: THEME_COLORS.surface,
-                borderTopLeftRadius: 20,
-                borderTopRightRadius: 20,
-                padding: 20,
-                maxHeight: 400,
-              }}>
-                <Text style={{
-                  fontSize: 18,
-                  fontWeight: '600',
-                  color: THEME_COLORS.white,
-                  marginBottom: 16,
-                  textAlign: 'center',
-                }}>
-                  Select Currency
-                </Text>
-                <ScrollView>
-                  {CURRENCIES.map((currency) => (
-                    <Pressable
-                      key={currency.code}
-                      onPress={() => {
-                        setSelectedCurrency(currency.code);
-                        setShowCurrencyPicker(false);
-                      }}
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        paddingVertical: 12,
-                        paddingHorizontal: 16,
-                        borderBottomWidth: 1,
-                        borderBottomColor: THEME_COLORS.background,
-                      }}
-                    >
-                      <Text style={{
-                        fontSize: 16,
-                        color: THEME_COLORS.white,
-                        flex: 1,
-                      }}>
-                        {currency.symbol} {currency.name}
-                      </Text>
-                      {selectedCurrency === currency.code && (
-                        <Ionicons name="checkmark" size={20} color={THEME_COLORS.primary} />
-                      )}
-                    </Pressable>
-                  ))}
-                </ScrollView>
-                <Pressable
-                  onPress={() => setShowCurrencyPicker(false)}
-                  style={{
-                    marginTop: 16,
-                    paddingVertical: 12,
-                    alignItems: 'center',
-                  }}
-                >
-                  <Text style={{
-                    fontSize: 16,
-                    fontWeight: '600',
-                    color: THEME_COLORS.primary,
-                  }}>
-                    Cancel
-                  </Text>
-                </Pressable>
-              </View>
-            </View>
-          </Modal>
-
-          {/* Language Picker Modal */}
-          <Modal
-            visible={showLanguagePicker}
-            transparent={true}
-            animationType="slide"
-          >
-            <View style={{
-              flex: 1,
-              backgroundColor: 'rgba(0,0,0,0.5)',
-              justifyContent: 'flex-end',
-            }}>
-              <View style={{
-                backgroundColor: THEME_COLORS.surface,
-                borderTopLeftRadius: 20,
-                borderTopRightRadius: 20,
-                padding: 20,
-                maxHeight: 400,
-              }}>
-                <Text style={{
-                  fontSize: 18,
-                  fontWeight: '600',
-                  color: THEME_COLORS.white,
-                  marginBottom: 16,
-                  textAlign: 'center',
-                }}>
-                  Select Language
-                </Text>
-                <ScrollView>
-                  {LANGUAGES.map((language) => (
-                    <Pressable
-                      key={language.code}
-                      onPress={() => {
-                        setSelectedLanguage(language.code);
-                        setShowLanguagePicker(false);
-                      }}
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        paddingVertical: 12,
-                        paddingHorizontal: 16,
-                        borderBottomWidth: 1,
-                        borderBottomColor: THEME_COLORS.background,
-                      }}
-                    >
-                      <Text style={{
-                        fontSize: 16,
-                        color: THEME_COLORS.white,
-                        flex: 1,
-                      }}>
-                        {language.name}
-                      </Text>
-                      {selectedLanguage === language.code && (
-                        <Ionicons name="checkmark" size={20} color={THEME_COLORS.primary} />
-                      )}
-                    </Pressable>
-                  ))}
-                </ScrollView>
-                <Pressable
-                  onPress={() => setShowLanguagePicker(false)}
-                  style={{
-                    marginTop: 16,
-                    paddingVertical: 12,
-                    alignItems: 'center',
-                  }}
-                >
-                  <Text style={{
-                    fontSize: 16,
-                    fontWeight: '600',
-                    color: THEME_COLORS.primary,
-                  }}>
-                    Cancel
-                  </Text>
-                </Pressable>
-              </View>
-            </View>
-          </Modal>
+            {loading ? (
+              <ActivityIndicator size="small" color="white" />
+            ) : (
+              <Text className="text-white font-semibold">Save</Text>
+            )}
+          </Pressable>
         </View>
-      </KeyboardAvoidingView>
+
+        <ScrollView 
+          className="flex-1 px-6" 
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{ paddingBottom: 100 }}
+        >
+          {/* Profile Picture */}
+          <Animated.View entering={FadeInUp} className="mb-6">
+            <View 
+              className="p-6 rounded-2xl"
+              style={{ backgroundColor: colors.surface }}
+            >
+              {renderProfilePicture()}
+            </View>
+          </Animated.View>
+
+          {/* Basic Information */}
+          <Animated.View entering={FadeInUp.delay(100)} className="mb-6">
+            <View 
+              className="p-6 rounded-2xl"
+              style={{ backgroundColor: colors.surface }}
+            >
+              <View className="flex-row items-center mb-4">
+                <View 
+                  className="w-10 h-10 rounded-full items-center justify-center mr-3"
+                  style={{ backgroundColor: colors.primary + '20' }}
+                >
+                  <Ionicons name="person" size={20} color={colors.primary} />
+                </View>
+                <Text className="text-lg font-semibold" style={{ color: colors.textPrimary }}>
+                  Basic Information
+                </Text>
+              </View>
+              
+              {renderInputField(
+                'Name',
+                formData.name,
+                (text) => setFormData(prev => ({ ...prev, name: text })),
+                'Enter your name',
+                errors.name
+              )}
+              
+              {renderInputField(
+                'Email',
+                formData.email,
+                (text) => setFormData(prev => ({ ...prev, email: text })),
+                'Enter your email',
+                errors.email,
+                'email-address'
+              )}
+              
+              {renderInputField(
+                'Phone Number (Optional)',
+                formData.phoneNumber,
+                (text) => setFormData(prev => ({ ...prev, phoneNumber: text })),
+                'Enter your phone number',
+                errors.phoneNumber,
+                'phone-pad'
+              )}
+            </View>
+          </Animated.View>
+
+          {/* Preferences */}
+          <Animated.View entering={FadeInUp.delay(200)} className="mb-6">
+            <View 
+              className="p-6 rounded-2xl"
+              style={{ backgroundColor: colors.surface }}
+            >
+              <View className="flex-row items-center mb-4">
+                <View 
+                  className="w-10 h-10 rounded-full items-center justify-center mr-3"
+                  style={{ backgroundColor: colors.secondary + '20' }}
+                >
+                  <Ionicons name="settings" size={20} color={colors.secondary} />
+                </View>
+                <Text className="text-lg font-semibold" style={{ color: colors.textPrimary }}>
+                  Preferences
+                </Text>
+              </View>
+              
+              {renderPreferenceItem(
+                'Currency',
+                'Select your preferred currency',
+                'wallet',
+                () => setShowCurrencyPicker(true),
+                CURRENCIES.find(c => c.code === selectedCurrency)?.name
+              )}
+              
+              {renderPreferenceItem(
+                'Language',
+                'Choose your language',
+                'language',
+                () => setShowLanguagePicker(true),
+                LANGUAGES.find(l => l.code === selectedLanguage)?.name
+              )}
+              
+              <View className="flex-row items-center justify-between py-3">
+                <View className="flex-row items-center flex-1">
+                  <View 
+                    className="w-8 h-8 rounded-full items-center justify-center mr-3"
+                    style={{ backgroundColor: colors.success + '20' }}
+                  >
+                    <Ionicons name="notifications" size={16} color={colors.success} />
+                  </View>
+                  <View className="flex-1">
+                    <Text className="font-medium" style={{ color: colors.textPrimary }}>
+                      Notifications
+                    </Text>
+                    <Text className="text-sm mt-1" style={{ color: colors.textSecondary }}>
+                      Receive app notifications
+                    </Text>
+                  </View>
+                </View>
+                
+                <View 
+                  className="w-12 h-6 rounded-full items-center justify-center"
+                  style={{ 
+                    backgroundColor: notifications ? colors.success : colors.border,
+                    paddingHorizontal: 2
+                  }}
+                >
+                  <View 
+                    className="w-5 h-5 rounded-full"
+                    style={{ 
+                      backgroundColor: 'white',
+                      transform: [{ translateX: notifications ? 14 : 0 }]
+                    }}
+                  />
+                </View>
+              </View>
+            </View>
+          </Animated.View>
+        </ScrollView>
+
+        {/* Currency Picker Modal */}
+        <Modal
+          visible={showCurrencyPicker}
+          animationType="slide"
+          presentationStyle="formSheet"
+        >
+          <View style={{ 
+            flex: 1, 
+            backgroundColor: colors.background,
+            paddingTop: insets.top 
+          }}>
+            <View className="flex-row items-center px-6 py-4 border-b border-gray-200 dark:border-gray-700" style={{ borderColor: colors.border }}>
+              <Pressable 
+                onPress={() => setShowCurrencyPicker(false)} 
+                className="mr-4 p-2 rounded-full"
+                style={{ backgroundColor: colors.surface }}
+              >
+                <Ionicons name="close" size={24} color={colors.textPrimary} />
+              </Pressable>
+              <Text className="text-xl font-bold" style={{ color: colors.textPrimary }}>
+                Select Currency
+              </Text>
+            </View>
+            
+            <ScrollView className="flex-1 px-6">
+              {CURRENCIES.map((currency) => (
+                <Pressable
+                  key={currency.code}
+                  onPress={() => {
+                    setSelectedCurrency(currency.code);
+                    setShowCurrencyPicker(false);
+                  }}
+                  className="flex-row items-center justify-between py-4 border-b border-gray-200 dark:border-gray-700"
+                  style={{ borderColor: colors.border }}
+                >
+                  <View className="flex-row items-center">
+                    <Text className="text-2xl mr-3">{currency.symbol}</Text>
+                    <View>
+                      <Text className="font-medium" style={{ color: colors.textPrimary }}>
+                        {currency.name}
+                      </Text>
+                      <Text className="text-sm" style={{ color: colors.textSecondary }}>
+                        {currency.code}
+                      </Text>
+                    </View>
+                  </View>
+                  
+                  {selectedCurrency === currency.code && (
+                    <Ionicons name="checkmark-circle" size={24} color={colors.primary} />
+                  )}
+                </Pressable>
+              ))}
+            </ScrollView>
+          </View>
+        </Modal>
+
+        {/* Language Picker Modal */}
+        <Modal
+          visible={showLanguagePicker}
+          animationType="slide"
+          presentationStyle="formSheet"
+        >
+          <View style={{ 
+            flex: 1, 
+            backgroundColor: colors.background,
+            paddingTop: insets.top 
+          }}>
+            <View className="flex-row items-center px-6 py-4 border-b border-gray-200 dark:border-gray-700" style={{ borderColor: colors.border }}>
+              <Pressable 
+                onPress={() => setShowLanguagePicker(false)} 
+                className="mr-4 p-2 rounded-full"
+                style={{ backgroundColor: colors.surface }}
+              >
+                <Ionicons name="close" size={24} color={colors.textPrimary} />
+              </Pressable>
+              <Text className="text-xl font-bold" style={{ color: colors.textPrimary }}>
+                Select Language
+              </Text>
+            </View>
+            
+            <ScrollView className="flex-1 px-6">
+              {LANGUAGES.map((language) => (
+                <Pressable
+                  key={language.code}
+                  onPress={() => {
+                    setSelectedLanguage(language.code);
+                    setShowLanguagePicker(false);
+                  }}
+                  className="flex-row items-center justify-between py-4 border-b border-gray-200 dark:border-gray-700"
+                  style={{ borderColor: colors.border }}
+                >
+                  <Text className="font-medium" style={{ color: colors.textPrimary }}>
+                    {language.name}
+                  </Text>
+                  
+                  {selectedLanguage === language.code && (
+                    <Ionicons name="checkmark-circle" size={24} color={colors.primary} />
+                  )}
+                </Pressable>
+              ))}
+            </ScrollView>
+          </View>
+        </Modal>
+      </View>
     </Modal>
   );
 } 

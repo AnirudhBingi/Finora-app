@@ -252,7 +252,7 @@ export default function UserAccountScreen() {
       {/* Header */}
       <View className="flex-row items-center px-6 py-4">
         <Pressable onPress={() => navigation.goBack()} className="mr-4">
-          <Ionicons name="arrow-back" size={24} color={colors.text} />
+          <Ionicons name="arrow-back" size={24} color={colors.textPrimary} />
         </Pressable>
         <Text className={cn(
           "text-2xl font-bold flex-1",

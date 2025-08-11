@@ -10,7 +10,10 @@ import {
   Switch,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTheme } from '../context/ThemeContext';
 import { settingsService, PrivacySettings } from '../services/SettingsService';
+import Animated, { FadeInUp } from 'react-native-reanimated';
 
 interface PrivacySettingsModalProps {
   visible: boolean;
@@ -18,25 +21,14 @@ interface PrivacySettingsModalProps {
   userId: string;
 }
 
-const THEME_COLORS = {
-  background: '#0A0A0B',
-  surface: '#1A1A1D',
-  primary: '#8B5CF6',
-  primaryLight: '#A78BFA',
-  secondary: '#06B6D4',
-  accent: '#F59E0B',
-  success: '#10B981',
-  error: '#EF4444',
-  white: '#FFFFFF',
-  gray: '#6B7280',
-  lightGray: '#9CA3AF',
-};
-
 export default function PrivacySettingsModal({
   visible,
   onClose,
   userId,
 }: PrivacySettingsModalProps) {
+  const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  
   const [settings, setSettings] = useState<PrivacySettings>({
     shareExpenses: true,
     shareChores: true,
@@ -95,27 +87,40 @@ export default function PrivacySettingsModal({
     title, 
     description, 
     value, 
-    onToggle 
+    onToggle,
+    icon,
+    iconColor = colors.primary
   }: {
     title: string;
     description: string;
     value: boolean;
     onToggle: (value: boolean) => void;
+    icon: keyof typeof Ionicons.glyphMap;
+    iconColor?: string;
   }) => (
-    <View className="flex-row items-center justify-between py-4 border-b border-gray-700">
-      <View className="flex-1 mr-4">
-        <Text className="font-medium" style={{ color: THEME_COLORS.white }}>
-          {title}
-        </Text>
-        <Text className="text-sm mt-1" style={{ color: THEME_COLORS.gray }}>
-          {description}
-        </Text>
+    <View className="flex-row items-center justify-between py-4 border-b border-gray-200 dark:border-gray-700" style={{ borderColor: colors.border }}>
+      <View className="flex-row items-center flex-1">
+        <View 
+          className="w-8 h-8 rounded-full items-center justify-center mr-3"
+          style={{ backgroundColor: iconColor + '20' }}
+        >
+          <Ionicons name={icon} size={16} color={iconColor} />
+        </View>
+        <View className="flex-1">
+          <Text className="font-medium" style={{ color: colors.textPrimary }}>
+            {title}
+          </Text>
+          <Text className="text-sm mt-1" style={{ color: colors.textSecondary }}>
+            {description}
+          </Text>
+        </View>
       </View>
+      
       <Switch
         value={value}
         onValueChange={onToggle}
-        trackColor={{ false: '#374151', true: THEME_COLORS.primary + '50' }}
-        thumbColor={value ? THEME_COLORS.primary : '#9CA3AF'}
+        trackColor={{ false: colors.surface, true: colors.primary }}
+        thumbColor={value ? colors.textInverse : colors.textSecondary}
       />
     </View>
   );
@@ -123,11 +128,17 @@ export default function PrivacySettingsModal({
   if (initialLoading) {
     return (
       <Modal visible={visible} animationType="slide" presentationStyle="pageSheet">
-        <View className="flex-1 items-center justify-center" style={{ backgroundColor: THEME_COLORS.background }}>
-          <ActivityIndicator size="large" color={THEME_COLORS.primary} />
-          <Text className="mt-4" style={{ color: THEME_COLORS.white }}>
-            Loading privacy settings...
-          </Text>
+        <View style={{ 
+          flex: 1, 
+          backgroundColor: colors.background,
+          paddingTop: insets.top 
+        }}>
+          <View className="flex-1 justify-center items-center">
+            <ActivityIndicator size="large" color={colors.primary} />
+            <Text className="mt-4" style={{ color: colors.textSecondary }}>
+              Loading privacy settings...
+            </Text>
+          </View>
         </View>
       </Modal>
     );
@@ -138,121 +149,170 @@ export default function PrivacySettingsModal({
       visible={visible}
       animationType="slide"
       presentationStyle="pageSheet"
-      onRequestClose={handleCancel}
     >
-      <View className="flex-1" style={{ backgroundColor: THEME_COLORS.background }}>
+      <View style={{ 
+        flex: 1, 
+        backgroundColor: colors.background,
+        paddingTop: insets.top 
+      }}>
         {/* Header */}
-        <View className="flex-row items-center justify-between p-4 border-b border-gray-700">
-          <Pressable
-            onPress={handleCancel}
-            className="p-2 rounded-full"
-            style={{ backgroundColor: THEME_COLORS.surface }}
+        <View className="flex-row items-center px-6 py-4 border-b border-gray-200 dark:border-gray-700" style={{ borderColor: colors.border }}>
+          <Pressable 
+            onPress={handleCancel} 
+            className="mr-4 p-2 rounded-full"
+            style={{ backgroundColor: colors.surface }}
           >
-            <Ionicons name="close" size={24} color={THEME_COLORS.white} />
+            <Ionicons name="close" size={24} color={colors.textPrimary} />
           </Pressable>
-          <Text className="text-xl font-bold" style={{ color: THEME_COLORS.white }}>
-            Privacy Settings
-          </Text>
+          <View className="flex-1">
+            <Text className="text-2xl font-bold" style={{ color: colors.textPrimary }}>
+              Privacy Settings
+            </Text>
+            <Text className="text-sm mt-1" style={{ color: colors.textSecondary }}>
+              Control who can see your information
+            </Text>
+          </View>
           <Pressable
             onPress={handleSave}
             disabled={loading}
-            className="px-4 py-2 rounded-lg"
-            style={{ 
-              backgroundColor: loading ? THEME_COLORS.gray : THEME_COLORS.primary 
-            }}
+            className="px-6 py-2 rounded-xl"
+            style={{ backgroundColor: colors.primary }}
           >
             {loading ? (
-              <ActivityIndicator size="small" color={THEME_COLORS.white} />
+              <ActivityIndicator size="small" color="white" />
             ) : (
-              <Text className="font-semibold" style={{ color: THEME_COLORS.white }}>
-                Save
-              </Text>
+              <Text className="text-white font-semibold">Save</Text>
             )}
           </Pressable>
         </View>
 
-        {/* Content */}
-        <ScrollView className="flex-1 p-4">
-          <View className="space-y-6">
-            {/* Information Sharing */}
-            <View>
-              <Text className="text-lg font-semibold mb-4" style={{ color: THEME_COLORS.white }}>
-                Information Sharing
-              </Text>
-              <View className="space-y-1">
-                <PrivacyItem
-                  title="Share Expenses"
-                  description="Allow friends to see your expenses and balances"
-                  value={settings.shareExpenses}
-                  onToggle={(value) => setSettings({ ...settings, shareExpenses: value })}
-                />
-                <PrivacyItem
-                  title="Share Chores"
-                  description="Allow friends to see your chore assignments and completions"
-                  value={settings.shareChores}
-                  onToggle={(value) => setSettings({ ...settings, shareChores: value })}
-                />
-                <PrivacyItem
-                  title="Share Budgets"
-                  description="Allow friends to see your budget information"
-                  value={settings.shareBudgets}
-                  onToggle={(value) => setSettings({ ...settings, shareBudgets: value })}
-                />
-              </View>
-            </View>
-
-            {/* Social Settings */}
-            <View>
-              <Text className="text-lg font-semibold mb-4" style={{ color: THEME_COLORS.white }}>
-                Social Settings
-              </Text>
-              <View className="space-y-1">
-                <PrivacyItem
-                  title="Allow Friend Requests"
-                  description="Let other users send you friend requests"
-                  value={settings.allowFriendRequests}
-                  onToggle={(value) => setSettings({ ...settings, allowFriendRequests: value })}
-                />
-                <PrivacyItem
-                  title="Show Online Status"
-                  description="Show when you're active in the app"
-                  value={settings.showOnlineStatus}
-                  onToggle={(value) => setSettings({ ...settings, showOnlineStatus: value })}
-                />
-              </View>
-            </View>
-
-            {/* Privacy Notice */}
-            <View className="p-4 rounded-lg" style={{ backgroundColor: THEME_COLORS.surface }}>
-              <View className="flex-row items-start">
-                <Ionicons name="information-circle" size={20} color={THEME_COLORS.secondary} />
-                <Text className="text-sm ml-2 flex-1" style={{ color: THEME_COLORS.gray }}>
-                  Your privacy is important to us. These settings control what information is shared with your friends and other users. You can change these settings at any time.
+        <ScrollView 
+          className="flex-1 px-6" 
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{ paddingBottom: 100 }}
+        >
+          {/* Sharing Preferences */}
+          <Animated.View entering={FadeInUp} className="mb-6">
+            <View 
+              className="p-6 rounded-2xl"
+              style={{ backgroundColor: colors.surface }}
+            >
+              <View className="flex-row items-center mb-4">
+                <View 
+                  className="w-10 h-10 rounded-full items-center justify-center mr-3"
+                  style={{ backgroundColor: colors.primary + '20' }}
+                >
+                  <Ionicons name="share-social" size={20} color={colors.primary} />
+                </View>
+                <Text className="text-lg font-semibold" style={{ color: colors.textPrimary }}>
+                  Sharing Preferences
                 </Text>
               </View>
+              
+              <PrivacyItem
+                title="Share Expenses"
+                description="Allow friends to see your expenses"
+                value={settings.shareExpenses}
+                onToggle={(value) => setSettings(prev => ({ ...prev, shareExpenses: value }))}
+                icon="receipt"
+                iconColor={colors.success}
+              />
+              
+              <PrivacyItem
+                title="Share Chores"
+                description="Show your chores to group members"
+                value={settings.shareChores}
+                onToggle={(value) => setSettings(prev => ({ ...prev, shareChores: value }))}
+                icon="checkmark-circle"
+                iconColor={colors.secondary}
+              />
+              
+              <PrivacyItem
+                title="Share Budgets"
+                description="Display your budget information"
+                value={settings.shareBudgets}
+                onToggle={(value) => setSettings(prev => ({ ...prev, shareBudgets: value }))}
+                icon="wallet"
+                iconColor={colors.accent}
+              />
             </View>
-          </View>
+          </Animated.View>
 
-          {/* Community Discovery */}
-          <View>
-            <Text className="text-lg font-semibold mb-4" style={{ color: THEME_COLORS.white }}>
-              Community Discovery
-            </Text>
-            <View className="space-y-1">
+          {/* Social Preferences */}
+          <Animated.View entering={FadeInUp.delay(100)} className="mb-6">
+            <View 
+              className="p-6 rounded-2xl"
+              style={{ backgroundColor: colors.surface }}
+            >
+              <View className="flex-row items-center mb-4">
+                <View 
+                  className="w-10 h-10 rounded-full items-center justify-center mr-3"
+                  style={{ backgroundColor: colors.secondary + '20' }}
+                >
+                  <Ionicons name="people" size={20} color={colors.secondary} />
+                </View>
+                <Text className="text-lg font-semibold" style={{ color: colors.textPrimary }}>
+                  Social Preferences
+                </Text>
+              </View>
+              
+              <PrivacyItem
+                title="Allow Friend Requests"
+                description="Let others send you friend requests"
+                value={settings.allowFriendRequests}
+                onToggle={(value) => setSettings(prev => ({ ...prev, allowFriendRequests: value }))}
+                icon="person-add"
+                iconColor={colors.success}
+              />
+              
+              <PrivacyItem
+                title="Show Online Status"
+                description="Display when you're active"
+                value={settings.showOnlineStatus}
+                onToggle={(value) => setSettings(prev => ({ ...prev, showOnlineStatus: value }))}
+                icon="radio-button-on"
+                iconColor={colors.accent}
+              />
+              
               <PrivacyItem
                 title="Show in Community Directory"
-                description="Allow your profile to appear in the Community members list"
+                description="Appear in community searches"
                 value={settings.showInCommunityDirectory}
-                onToggle={(value) => setSettings({ ...settings, showInCommunityDirectory: value })}
+                onToggle={(value) => setSettings(prev => ({ ...prev, showInCommunityDirectory: value }))}
+                icon="search"
+                iconColor={colors.primary}
               />
+              
               <PrivacyItem
-                title="Allow Search by Email/Name"
-                description="Allow others to find you by your email or name"
+                title="Search by Email/Name"
+                description="Allow others to find you"
                 value={settings.allowSearchByEmailName}
-                onToggle={(value) => setSettings({ ...settings, allowSearchByEmailName: value })}
+                onToggle={(value) => setSettings(prev => ({ ...prev, allowSearchByEmailName: value }))}
+                icon="at"
+                iconColor={colors.warning}
               />
             </View>
-          </View>
+          </Animated.View>
+
+          {/* Information */}
+          <Animated.View entering={FadeInUp.delay(200)} className="mb-6">
+            <View 
+              className="p-4 rounded-xl"
+              style={{ backgroundColor: colors.info + '10', borderWidth: 1, borderColor: colors.info + '30' }}
+            >
+              <View className="flex-row items-start">
+                <Ionicons name="information-circle" size={20} color={colors.info} style={{ marginRight: 8, marginTop: 2 }} />
+                <View className="flex-1">
+                  <Text className="font-medium" style={{ color: colors.info }}>
+                    Privacy Note
+                  </Text>
+                  <Text className="text-sm mt-1" style={{ color: colors.info }}>
+                    These settings control how much information is visible to other users. You can change these at any time.
+                  </Text>
+                </View>
+              </View>
+            </View>
+          </Animated.View>
         </ScrollView>
       </View>
     </Modal>

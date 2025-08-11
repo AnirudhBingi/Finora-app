@@ -303,7 +303,7 @@ export default function ExpensesScreen() {
               title="Split"
               size="sm"
               icon={<Ionicons name="add" size={16} color="white" style={{ marginRight: 4 }} />}
-              onPress={() => navigation.navigate('SplitBill')}
+              onPress={() => navigation.navigate('SplitBill', { editExpense: undefined })}
             />
           </View>
         </View>
@@ -339,7 +339,7 @@ export default function ExpensesScreen() {
           </View>
           <View style={{ flexDirection: 'row', gap: 12 }}>
             <Pressable
-              onPress={() => navigation.navigate('SplitBill')}
+              onPress={() => navigation.navigate('SplitBill', { editExpense: undefined })}
               style={{
                 flex: 1,
                 backgroundColor: '#EF4444',
@@ -684,7 +684,7 @@ export default function ExpensesScreen() {
                     <AnimatedButton
                       title="Split a Bill"
                       size="sm"
-                      onPress={() => navigation.navigate('SplitBill')}
+                      onPress={() => navigation.navigate('SplitBill', { editExpense: undefined })}
                     />
                   </View>
                 </View>

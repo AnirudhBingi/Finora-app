@@ -219,7 +219,13 @@ export default function DashboardScreen() {
   const pendingChores = chores.filter(c => c.assignedTo === userId && c.status === 'pending').length;
 
   // Enhanced Quick Actions - More comprehensive and properly aligned
-  const quickActions = [
+  const quickActions: Array<{
+    id: string;
+    title: string;
+    icon: keyof typeof Ionicons.glyphMap;
+    colors: [string, string];
+    onPress: () => void;
+  }> = [
     {
       id: 'split-bill',
       title: 'Split Bill',
@@ -451,7 +457,7 @@ export default function DashboardScreen() {
                             style={{ backgroundColor: 'rgba(255,255,255,0.25)' }}
                           >
                             <Ionicons 
-                              name={action.icon as any} 
+                              name={action.icon} 
                               size={18} 
                               color="white" 
                             />

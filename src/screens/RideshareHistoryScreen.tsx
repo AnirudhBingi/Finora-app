@@ -200,7 +200,7 @@ export default function RideshareHistoryScreen() {
         </Text>
         
         <Pressable
-          onPress={() => navigation.navigate('CreateRide')}
+          onPress={() => navigation.navigate('CreateRide', { selectedPassenger: undefined, rideDescription: undefined })}
           className="p-2 rounded-lg"
           style={{ backgroundColor: THEME_COLORS.primary }}
         >
@@ -288,7 +288,7 @@ export default function RideshareHistoryScreen() {
             </Text>
             
             <Pressable
-              onPress={() => navigation.navigate('CreateRide')}
+              onPress={() => navigation.navigate('CreateRide', { selectedPassenger: undefined, rideDescription: undefined })}
               className="px-6 py-3 rounded-lg"
               style={{ backgroundColor: THEME_COLORS.primary }}
             >

@@ -56,7 +56,7 @@ export default function SettingsScreen() {
     color = colors.primary 
   }: {
     title: string;
-    icon: string;
+    icon: keyof typeof Ionicons.glyphMap;
     children: React.ReactNode;
     sectionKey: string;
     color?: string;
@@ -75,7 +75,7 @@ export default function SettingsScreen() {
             className="w-10 h-10 rounded-full items-center justify-center mr-3"
             style={{ backgroundColor: color + '20' }}
           >
-            <Ionicons name={icon as any} size={20} color={color} />
+            <Ionicons name={icon} size={20} color={color} />
           </View>
           <Text className="text-lg font-semibold" style={{ color: colors.textPrimary }}>
             {title}
@@ -204,7 +204,7 @@ export default function SettingsScreen() {
             title="Account Settings"
             description="Manage your account, password, and security"
             type="button"
-            onPress={() => navigation.navigate('UserAccount' as any)}
+            onPress={() => navigation.navigate('UserAccount')}
           />
           
           <SettingsItem

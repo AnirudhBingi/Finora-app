@@ -117,7 +117,7 @@ export default function CreateRideScreen() {
       [
         {
           text: 'View Expenses',
-          onPress: () => navigation.navigate('MainTabs', { screen: 'Split' })
+          onPress: () => navigation.navigate('MainTabs')
         },
         {
           text: 'Add Another',

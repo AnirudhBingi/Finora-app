@@ -992,7 +992,7 @@ const GroupDetailScreen = () => {
       >
         <View className="flex-row gap-3">
           <Pressable
-            onPress={() => navigation.navigate('SplitBill')}
+            onPress={() => navigation.navigate('SplitBill', { editExpense: undefined })}
             className="flex-1 py-3 px-4 bg-green-500 rounded-xl flex-row items-center justify-center"
           >
             <Ionicons name="add-outline" size={20} color="white" style={{ marginRight: 8 }} />
