@@ -159,7 +159,7 @@ export default function TopBar({
         
         {showProfile && variant === 'home' && (
           <Pressable
-            onPress={() => navigation.navigate('Profile' as any)}
+            onPress={() => navigation.navigate('UserProfile' as any)}
             className="mr-4"
           >
             {renderProfilePicture()}

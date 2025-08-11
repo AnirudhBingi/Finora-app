@@ -129,7 +129,7 @@ const Tab = createBottomTabNavigator<TabParamList>();
 
 function MainTabs() {
   const { settings } = useUserStore();
-  const isDark = settings.theme === 'dark';
+  const isDark = settings?.theme === 'dark' || false;
   const { colors } = useTheme();
 
   const CommunityTabButton = ({ accessibilityState, onPress }: any) => {
@@ -172,7 +172,7 @@ function MainTabs() {
       <Tab.Navigator
         screenOptions={({ route }) => ({
           tabBarIcon: ({ focused, color, size }) => {
-            let iconName: keyof typeof Ionicons.glyphMap;
+            let iconName: keyof typeof Ionicons.glyphMap = 'home-outline'; // Default fallback
 
             if (route.name === 'Dashboard') {
               iconName = focused ? 'home' : 'home-outline';
@@ -224,7 +224,9 @@ function MainTabs() {
 
 export default function AppNavigator() {
   const { settings } = useUserStore();
-  const isDark = settings.theme === 'dark';
+  
+  // Safely access settings with fallbacks
+  const isDark = settings?.theme === 'dark' || false;
   
   return (
     <Stack.Navigator

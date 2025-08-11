@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { View, ActivityIndicator, Text, TouchableOpacity } from 'react-native';
 import AppNavigator from './AppNavigator';
 import AuthNavigator from './AuthNavigator';
+import { ThemeProvider } from '../context/ThemeContext';
+import { useUserStore } from '../state/useUserStore';
 
 export default function SimpleRootNavigator() {
   const [isLoading, setIsLoading] = useState(true);
@@ -41,11 +43,23 @@ export default function SimpleRootNavigator() {
   // Handle user authentication state
   const handleUserAuthenticated = (user: any) => {
     console.log('🎉 User authenticated:', user);
+    
+    // Initialize the user store with the authenticated user
+    const { setCurrentUser: setStoreUser } = useUserStore.getState();
+    setStoreUser(user);
+    
+    // Set local state
     setCurrentUser(user);
   };
 
   const handleUserLogout = () => {
     console.log('👋 User logged out');
+    
+    // Clear the user store
+    const { setCurrentUser: setStoreUser } = useUserStore.getState();
+    setStoreUser(null);
+    
+    // Clear local state
     setCurrentUser(null);
   };
 
@@ -68,7 +82,11 @@ export default function SimpleRootNavigator() {
             <Text style={{ color: 'white', fontSize: 12 }}>Logout</Text>
           </TouchableOpacity>
         </View>
-        <AppNavigator />
+        
+        {/* Wrap AppNavigator with ThemeProvider */}
+        <ThemeProvider>
+          <AppNavigator />
+        </ThemeProvider>
       </View>
     );
   }

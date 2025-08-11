@@ -163,14 +163,15 @@ export default function SettingsScreen() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ padding: 20, paddingBottom: 100 }}
       >
-        {/* Profile Section */}
+        {/* Profile & Account - Consolidated Section */}
         <SettingsSection
           title="Profile & Account"
-          icon="person"
+          icon="person-circle"
           sectionKey="profile"
           color={colors.primary}
         >
-          <View className="space-y-3">
+          {/* User Info Display */}
+          <View className="space-y-3 mb-4">
             <View className="flex-row items-center py-3">
               <View 
                 className="w-12 h-12 rounded-full items-center justify-center mr-4"
@@ -189,25 +190,77 @@ export default function SettingsScreen() {
                 </Text>
               </View>
             </View>
-            
-            <SettingsItem
-              title="Edit Profile"
-              description="Update your name, email, and profile picture"
-              type="button"
-              onPress={() => setShowProfileEdit(true)}
-            />
-            <SettingsItem
-              title="Privacy Settings"
-              description="Control who can see your expenses and activities"
-              type="button"
-              onPress={() => setShowPrivacySettings(true)}
-            />
-            <SettingsItem
-              title="Security"
-              description="Two-factor authentication and active sessions"
-              type="button"
-              onPress={() => navigation.navigate('SecuritySettings')}
-            />
+          </View>
+          
+          {/* Profile Management */}
+          <SettingsItem
+            title="Edit Profile"
+            description="Update your name, email, and profile picture"
+            type="button"
+            onPress={() => setShowProfileEdit(true)}
+          />
+          
+          <SettingsItem
+            title="Account Settings"
+            description="Manage your account, password, and security"
+            type="button"
+            onPress={() => navigation.navigate('UserAccount' as any)}
+          />
+          
+          <SettingsItem
+            title="Privacy Settings"
+            description="Control who can see your expenses and activities"
+            type="button"
+            onPress={() => setShowPrivacySettings(true)}
+          />
+          
+          <SettingsItem
+            title="Security"
+            description="Two-factor authentication and active sessions"
+            type="button"
+            onPress={() => navigation.navigate('SecuritySettings')}
+          />
+          
+          {/* Sign Out - Separated for clarity */}
+          <View className="mt-4 pt-4 border-t" style={{ borderColor: colors.border }}>
+            <Pressable
+              onPress={() => {
+                Alert.alert(
+                  'Sign Out',
+                  'Are you sure you want to sign out? You will need to sign in again to access your account.',
+                  [
+                    { text: 'Cancel', style: 'cancel' },
+                    { 
+                      text: 'Sign Out', 
+                      style: 'destructive',
+                      onPress: async () => {
+                        try {
+                          const authService = SimpleAuthService.getInstance();
+                          await authService.signOut();
+                          setCurrentUser(null);
+                          setHasManuallySignedOut(true);
+                          // No explicit reset needed; RootNavigator shows Login when user is null or signed-out flag is set
+                        } catch (error) {
+                          console.error('Error signing out:', error);
+                          Alert.alert('Error', 'Failed to sign out. Please try again.');
+                        }
+                      }
+                    }
+                  ]
+                );
+              }}
+              className="flex-row items-center justify-between py-3"
+            >
+              <View className="flex-1">
+                <Text className="font-medium" style={{ color: colors.error }}>
+                  Sign Out
+                </Text>
+                <Text className="text-sm mt-1" style={{ color: colors.textSecondary }}>
+                  Sign out of your account
+                </Text>
+              </View>
+              <Ionicons name="log-out-outline" size={20} color={colors.error} />
+            </Pressable>
           </View>
         </SettingsSection>
 
@@ -508,59 +561,6 @@ export default function SettingsScreen() {
               Alert.alert('App Version', `BillChop v${settingsService.getAppVersion()}\n\nThank you for using BillChop!`);
             }}
           />
-        </SettingsSection>
-
-        {/* Account */}
-        <SettingsSection
-          title="Account"
-          icon="person-circle"
-          sectionKey="account"
-          color={colors.error}
-        >
-          <SettingsItem
-            title="Account Settings"
-            description="Manage your account, password, and security"
-            type="button"
-            onPress={() => navigation.navigate('UserAccount' as any)}
-          />
-          <Pressable
-            onPress={() => {
-              Alert.alert(
-                'Sign Out',
-                'Are you sure you want to sign out? You will need to sign in again to access your account.',
-                [
-                  { text: 'Cancel', style: 'cancel' },
-                  { 
-                    text: 'Sign Out', 
-                    style: 'destructive',
-                    onPress: async () => {
-                      try {
-                        const authService = SimpleAuthService.getInstance();
-                        await authService.signOut();
-                        setCurrentUser(null);
-                        setHasManuallySignedOut(true);
-                        // No explicit reset needed; RootNavigator shows Login when user is null or signed-out flag is set
-                      } catch (error) {
-                        console.error('Error signing out:', error);
-                        Alert.alert('Error', 'Failed to sign out. Please try again.');
-                      }
-                    }
-                  }
-                ]
-              );
-            }}
-            className="flex-row items-center justify-between py-3 border-b border-gray-700"
-          >
-            <View className="flex-1">
-                          <Text className="font-medium" style={{ color: colors.error }}>
-              Sign Out
-            </Text>
-            <Text className="text-sm mt-1" style={{ color: colors.textSecondary }}>
-              Sign out of your account
-            </Text>
-          </View>
-          <Ionicons name="log-out-outline" size={20} color={colors.error} />
-          </Pressable>
         </SettingsSection>
       </ScrollView>
 

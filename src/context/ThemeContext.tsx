@@ -1,8 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { useColorScheme } from 'react-native';
 import { useUserStore } from '../state/useUserStore';
 
-export type Theme = 'light' | 'dark' | 'system';
+export type Theme = 'light' | 'dark';
 
 interface ThemeContextType {
   theme: Theme;
@@ -121,12 +120,11 @@ const darkColors: ThemeColors = {
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const systemColorScheme = useColorScheme();
   const { settings, setSettings } = useUserStore();
-  const [currentTheme, setCurrentTheme] = useState<Theme>('system');
+  const [currentTheme, setCurrentTheme] = useState<Theme>('light');
 
   // Determine the effective theme
-  const effectiveTheme = settings.theme === 'system' ? (systemColorScheme || 'light') : settings.theme;
+  const effectiveTheme = settings.theme || 'light';
   const isDark = effectiveTheme === 'dark';
 
   // Get colors based on effective theme
@@ -134,15 +132,8 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Update theme when settings change
   useEffect(() => {
-    setCurrentTheme(settings.theme);
+    setCurrentTheme(settings.theme || 'light');
   }, [settings.theme]);
-
-  // Update theme when system color scheme changes
-  useEffect(() => {
-    if (settings.theme === 'system') {
-      // Theme will be updated automatically through the effectiveTheme calculation
-    }
-  }, [systemColorScheme, settings.theme]);
 
   const setTheme = (theme: Theme) => {
     setSettings({ theme });

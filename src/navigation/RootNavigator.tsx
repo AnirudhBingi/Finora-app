@@ -64,6 +64,12 @@ export default function RootNavigator() {
     initializeApp();
   }, [setCurrentUser, currentUser, hasManuallySignedOut]);
 
+  // Handle user authentication success
+  const handleAuthSuccess = (user: any) => {
+    console.log('🎉 User authenticated in RootNavigator:', user);
+    setCurrentUser(user);
+  };
+
   if (isLoading) {
     return (
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#F3F4F6' }}>
@@ -81,5 +87,5 @@ export default function RootNavigator() {
     shouldShowApp
   });
 
-  return shouldShowApp ? <AppNavigator /> : <AuthNavigator />;
+  return shouldShowApp ? <AppNavigator /> : <AuthNavigator onAuthSuccess={handleAuthSuccess} />;
 } 
