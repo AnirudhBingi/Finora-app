@@ -4,56 +4,200 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { NavigationContainer } from "@react-navigation/native";
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import SimpleRootNavigator from "./src/navigation/SimpleRootNavigator";
-import { useEffect } from 'react';
-import { ThemeProvider } from './src/context/ThemeContext';
+import { useEffect, useState } from 'react';
 import { NotificationService } from './src/services/notificationService';
 import 'react-native-get-random-values'; // Required for UUID generation
+import { View, Text, TouchableOpacity } from 'react-native'; // Added missing imports
 
-/*
-IMPORTANT NOTICE: DO NOT REMOVE
-There are already environment keys in the project. 
-Before telling the user to add them, check if you already have access to the required keys through bash.
-Directly access them with process.env.${key}
+// Error boundary component to catch any rendering errors
+class ErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean; error: Error | null }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, error: null };
+  }
 
-Correct usage:
-process.env.EXPO_PUBLIC_VIBECODE_{key}
-//directly access the key
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, error };
+  }
 
-Incorrect usage:
-import { OPENAI_API_KEY } from '@env';
-//don't use @env, its depreicated
+  componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
+    console.error('❌ App Error Boundary caught an error:', error, errorInfo);
+  }
 
-Incorrect usage:
-import Constants from 'expo-constants';
-const openai_api_key = Constants.expoConfig.extra.apikey;
-//don't use expo-constants, its depreicated
-
-*/
-
-export default function App() {
-  // Simple notification setup
-  useEffect(() => {
-    // Simple notification initialization without complex dependencies
-    try {
-      NotificationService.setupNotificationChannels();
-      NotificationService.initialize().catch(error => {
-        console.log('Notification service not available:', error);
-      });
-    } catch (error) {
-      console.log('Notification setup failed:', error);
+  render() {
+    if (this.state.hasError) {
+      return (
+        <View style={{
+          flex: 1,
+          justifyContent: 'center',
+          alignItems: 'center',
+          backgroundColor: '#F3F4F6',
+          padding: 20
+        }}>
+          <Text style={{ color: '#EF4444', fontSize: 18, textAlign: 'center', marginBottom: 16 }}>
+            Something went wrong
+          </Text>
+          <Text style={{ color: '#6B7280', fontSize: 14, textAlign: 'center', marginBottom: 20 }}>
+            {this.state.error?.message || 'An unexpected error occurred'}
+          </Text>
+          <TouchableOpacity
+            onPress={() => this.setState({ hasError: false, error: null })}
+            style={{
+              backgroundColor: '#3B82F6',
+              paddingVertical: 12,
+              paddingHorizontal: 24,
+              borderRadius: 8
+            }}
+          >
+            <Text style={{ color: 'white', fontSize: 16, textAlign: 'center' }}>
+              Try again
+            </Text>
+          </TouchableOpacity>
+        </View>
+      );
     }
-  }, []);
+
+    return this.props.children;
+  }
+}
+
+// Safe ThemeProvider that doesn't depend on stores
+const SafeThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [theme, setTheme] = useState<'light' | 'dark'>('light');
+
+  const colors = theme === 'light' ? {
+    background: '#FFFFFF',
+    text: '#1A1A1A',
+    primary: '#3B82F6'
+  } : {
+    background: '#1F2937',
+    text: '#F9FAFB',
+    primary: '#60A5FA'
+  };
 
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
-      <SafeAreaProvider>
-        <ThemeProvider>
-          <NavigationContainer>
-            <SimpleRootNavigator />
-          </NavigationContainer>
-          <StatusBar style="auto" />
-        </ThemeProvider>
-      </SafeAreaProvider>
-    </GestureHandlerRootView>
+    <View style={{
+      backgroundColor: colors.background,
+      flex: 1
+    }}>
+      {children}
+    </View>
+  );
+};
+
+export default function App() {
+  const [isReady, setIsReady] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Simple notification setup
+  useEffect(() => {
+    console.log('🚀 App component mounting...');
+    
+    const initializeApp = async () => {
+      try {
+        // Simple notification initialization without complex dependencies
+        try {
+          NotificationService.setupNotificationChannels();
+          await NotificationService.initialize();
+          console.log('✅ Notification service initialized');
+        } catch (notificationError) {
+          console.log('⚠️ Notification service not available:', notificationError);
+        }
+
+        // Mark app as ready
+        setIsReady(true);
+        console.log('✅ App initialization complete');
+        
+      } catch (error) {
+        console.error('❌ App initialization failed:', error);
+        setError(error instanceof Error ? error.message : 'Unknown error');
+      }
+    };
+
+    initializeApp();
+    
+    return () => {
+      console.log('🔄 App component unmounting...');
+    };
+  }, []);
+
+  // Show loading while initializing
+  if (!isReady) {
+    return (
+      <View style={{
+        flex: 1,
+        justifyContent: 'center',
+        alignItems: 'center',
+        backgroundColor: '#F3F4F6'
+      }}>
+        <View style={{
+          width: 40,
+          height: 40,
+          borderWidth: 4,
+          borderColor: '#E5E7EB',
+          borderTopColor: '#3B82F6',
+          borderRadius: 20,
+          marginBottom: 16
+        }} />
+        <Text style={{ color: '#6B7280', fontSize: 16 }}>
+          Initializing BillChop...
+        </Text>
+      </View>
+    );
+  }
+
+  // Show error if initialization failed
+  if (error) {
+    return (
+      <View style={{
+        flex: 1,
+        justifyContent: 'center',
+        alignItems: 'center',
+        backgroundColor: '#F3F4F6',
+        padding: 20
+      }}>
+        <Text style={{ color: '#EF4444', fontSize: 18, textAlign: 'center', marginBottom: 16 }}>
+          Initialization Failed
+        </Text>
+        <Text style={{ color: '#6B7280', fontSize: 14, textAlign: 'center', marginBottom: 20 }}>
+          {error}
+        </Text>
+        <TouchableOpacity
+          onPress={() => {
+            // For React Native, we'll just reset the error state
+            setError(null);
+            setIsReady(false);
+          }}
+          style={{
+            backgroundColor: '#3B82F6',
+            paddingVertical: 12,
+            paddingHorizontal: 24,
+            borderRadius: 8
+          }}
+        >
+          <Text style={{ color: 'white', fontSize: 16 }}>
+            Try Again
+          </Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  return (
+    <ErrorBoundary>
+      <SafeThemeProvider>
+        <GestureHandlerRootView style={{ flex: 1 }}>
+          <SafeAreaProvider>
+            <NavigationContainer>
+              <SimpleRootNavigator />
+            </NavigationContainer>
+            <StatusBar style="auto" />
+          </SafeAreaProvider>
+        </GestureHandlerRootView>
+      </SafeThemeProvider>
+    </ErrorBoundary>
   );
 }

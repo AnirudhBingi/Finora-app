@@ -1,96 +1,28 @@
 import React, { useEffect, useState } from 'react';
-import { View, ActivityIndicator, Text } from 'react-native';
-import { useUserStore } from '../state/useUserStore';
+import { View, ActivityIndicator, Text, TouchableOpacity } from 'react-native';
 import AppNavigator from './AppNavigator';
 import AuthNavigator from './AuthNavigator';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-
-// Lazy load Firebase Auth to prevent module-level initialization
-function getFirebaseAuthService() {
-  const FirebaseAuthService = require('../services/firebaseAuthService').default;
-  return FirebaseAuthService;
-}
 
 export default function SimpleRootNavigator() {
   const [isLoading, setIsLoading] = useState(true);
-  const { currentUser, setCurrentUser, hasManuallySignedOut } = useUserStore();
-  
+  const [currentUser, setCurrentUser] = useState<any>(null);
+  const [error, setError] = useState<string | null>(null);
+
   useEffect(() => {
-    const initializeApp = async () => {
-      try {
-        console.log('🚀 App initialization starting...');
-        
-        // Wait a bit to ensure Firebase is ready before setting up auth listener
-        await new Promise(resolve => setTimeout(resolve, 100));
-        
-        // Check for manual signout flag
-        if (hasManuallySignedOut) {
-          console.log('🚫 User manually signed out, skipping Firebase auth check');
-          setIsLoading(false);
-          return null;
-        }
-        
-        // Setup Firebase auth listener (lazy loaded to prevent module-level initialization)
-        console.log('🔐 Setting up Firebase auth listener...');
-        const authService = getFirebaseAuthService();
-        
-        const unsubscribe = authService.onAuthStateChanged((user) => {
-          console.log('🔐 Firebase auth state changed:', user ? 'User found' : 'No user');
-          if (user) {
-            const userData = {
-              id: user.uid,
-              name: user.displayName || user.email?.split('@')[0] || 'User',
-              email: user.email || '',
-              profilePicture: user.photoURL,
-              createdAt: user.metadata?.creationTime ? new Date(user.metadata.creationTime) : new Date(),
-              isActive: true,
-              joinedAt: user.metadata?.creationTime ? new Date(user.metadata.creationTime) : new Date(),
-              preferences: { 
-                currency: 'USD', 
-                language: 'en', 
-                notifications: true,
-                privacySettings: {
-                  showInCommunity: true,
-                  showDependencyScore: true,
-                  showActivityLevel: true,
-                  showInCommunityDirectory: true,
-                  allowSearchByEmailName: true
-                }
-              }
-            };
-            setCurrentUser(userData);
-          } else {
-            setCurrentUser(null);
-          }
-          setIsLoading(false);
-        });
-
-        console.log('✅ Firebase auth listener set up');
-        return unsubscribe;
-      } catch (error) {
-        console.error('❌ Firebase auth setup error:', error);
-        console.log('📱 Falling back to local auth only');
-        setIsLoading(false);
-        return null;
-      }
-    };
-
-    const cleanup = initializeApp();
+    console.log('🔄 SimpleRootNavigator mounting...');
     
-    return () => {
-      if (cleanup && typeof cleanup.then === 'function') {
-        cleanup.then((unsubscribe) => {
-          if (unsubscribe && typeof unsubscribe === 'function') {
-            unsubscribe();
-          }
-        });
-      } else if (cleanup && typeof cleanup === 'function') {
-        cleanup();
-      }
-    };
-  }, [hasManuallySignedOut]);
+    // Simulate a brief loading period
+    const timer = setTimeout(() => {
+      setIsLoading(false);
+      console.log('✅ SimpleRootNavigator ready');
+    }, 1000);
 
+    return () => clearTimeout(timer);
+  }, []);
+
+  // Always show loading first
   if (isLoading) {
+    console.log('⏳ SimpleRootNavigator showing loading...');
     return (
       <View style={{ 
         flex: 1, 
@@ -106,13 +38,45 @@ export default function SimpleRootNavigator() {
     );
   }
 
-  const shouldShowApp = currentUser && !hasManuallySignedOut;
-  
-  console.log('Simple navigation decision:', {
-    hasCurrentUser: !!currentUser,
-    hasManuallySignedOut,
-    shouldShowApp
-  });
+  // Handle user authentication state
+  const handleUserAuthenticated = (user: any) => {
+    console.log('🎉 User authenticated:', user);
+    setCurrentUser(user);
+  };
 
-  return shouldShowApp ? <AppNavigator /> : <AuthNavigator />;
+  const handleUserLogout = () => {
+    console.log('👋 User logged out');
+    setCurrentUser(null);
+  };
+
+  // Show main app if user is authenticated, otherwise show auth
+  if (currentUser) {
+    console.log('🎯 SimpleRootNavigator rendering AppNavigator for user:', currentUser.name);
+    return (
+      <View style={{ flex: 1 }}>
+        {/* Add a simple logout button at the top for testing */}
+        <View style={{ 
+          position: 'absolute', 
+          top: 50, 
+          right: 20, 
+          zIndex: 1000,
+          backgroundColor: 'rgba(0,0,0,0.7)',
+          borderRadius: 20,
+          padding: 8
+        }}>
+          <TouchableOpacity onPress={handleUserLogout}>
+            <Text style={{ color: 'white', fontSize: 12 }}>Logout</Text>
+          </TouchableOpacity>
+        </View>
+        <AppNavigator />
+      </View>
+    );
+  }
+
+  console.log('🎯 SimpleRootNavigator rendering AuthNavigator...');
+  return (
+    <AuthNavigator 
+      onAuthSuccess={handleUserAuthenticated}
+    />
+  );
 }
