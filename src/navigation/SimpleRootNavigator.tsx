@@ -4,26 +4,67 @@ import AppNavigator from './AppNavigator';
 import AuthNavigator from './AuthNavigator';
 import { ThemeProvider } from '../context/ThemeContext';
 import { useUserStore } from '../state/useUserStore';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export default function SimpleRootNavigator() {
   const [isLoading, setIsLoading] = useState(true);
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
+  const [hasCheckedAuth, setHasCheckedAuth] = useState(false);
 
   useEffect(() => {
     console.log('🔄 SimpleRootNavigator mounting...');
     
-    // Simulate a brief loading period
-    const timer = setTimeout(() => {
-      setIsLoading(false);
-      console.log('✅ SimpleRootNavigator ready');
-    }, 1000);
+    const checkAuthenticationState = async () => {
+      try {
+        // Check if user has completed onboarding
+        const onboardingCompleted = await AsyncStorage.getItem('onboarding_completed');
+        
+        // Check if user is already authenticated
+        const storedUser = await AsyncStorage.getItem('user_data');
+        const storedToken = await AsyncStorage.getItem('auth_token');
+        
+        if (storedUser && storedToken) {
+          try {
+            const user = JSON.parse(storedUser);
+            console.log('✅ Found stored user:', user.name);
+            
+            // Initialize the user store with the stored user
+            const { setCurrentUser: setStoreUser } = useUserStore.getState();
+            setStoreUser(user);
+            
+            // Set local state
+            setCurrentUser(user);
+          } catch (parseError) {
+            console.error('❌ Error parsing stored user:', parseError);
+            // Clear corrupted data
+            await AsyncStorage.removeItem('user_data');
+            await AsyncStorage.removeItem('auth_token');
+          }
+        } else if (onboardingCompleted === 'true') {
+          console.log('✅ Onboarding completed, but no stored user - show login');
+          // User has completed onboarding but not logged in
+          setCurrentUser(null);
+        } else {
+          console.log('🆕 New user - show onboarding');
+          // New user - show onboarding
+          setCurrentUser(null);
+        }
+      } catch (error) {
+        console.error('❌ Error checking authentication state:', error);
+        setError('Failed to check authentication state');
+      } finally {
+        setHasCheckedAuth(true);
+        setIsLoading(false);
+        console.log('✅ Authentication state check complete');
+      }
+    };
 
-    return () => clearTimeout(timer);
+    checkAuthenticationState();
   }, []);
 
   // Always show loading first
-  if (isLoading) {
+  if (isLoading || !hasCheckedAuth) {
     console.log('⏳ SimpleRootNavigator showing loading...');
     return (
       <View style={{ 
@@ -40,28 +81,86 @@ export default function SimpleRootNavigator() {
     );
   }
 
-  // Handle user authentication state
-  const handleUserAuthenticated = (user: any) => {
+  // Handle user authentication success
+  const handleUserAuthenticated = async (user: any) => {
     console.log('🎉 User authenticated:', user);
     
-    // Initialize the user store with the authenticated user
-    const { setCurrentUser: setStoreUser } = useUserStore.getState();
-    setStoreUser(user);
-    
-    // Set local state
-    setCurrentUser(user);
+    try {
+      // Store user data and token for persistence
+      await AsyncStorage.setItem('user_data', JSON.stringify(user));
+      await AsyncStorage.setItem('auth_token', `token_${user.id}_${Date.now()}`);
+      
+      // Initialize the user store with the authenticated user
+      const { setCurrentUser: setStoreUser } = useUserStore.getState();
+      setStoreUser(user);
+      
+      // Set local state
+      setCurrentUser(user);
+    } catch (error) {
+      console.error('❌ Error storing user data:', error);
+      setError('Failed to save authentication state');
+    }
   };
 
-  const handleUserLogout = () => {
+  const handleUserLogout = async () => {
     console.log('👋 User logged out');
     
-    // Clear the user store
-    const { setCurrentUser: setStoreUser } = useUserStore.getState();
-    setStoreUser(null);
-    
-    // Clear local state
-    setCurrentUser(null);
+    try {
+      // Clear stored authentication data
+      await AsyncStorage.removeItem('user_data');
+      await AsyncStorage.removeItem('auth_token');
+      await AsyncStorage.removeItem('onboarding_completed');
+      
+      // Clear the user store and set signout flag
+      const { setCurrentUser: setStoreUser, setHasManuallySignedOut } = useUserStore.getState();
+      setStoreUser(null);
+      setHasManuallySignedOut(true);
+      
+      // Clear local state
+      setCurrentUser(null);
+      
+      console.log('✅ Logout completed successfully');
+    } catch (error) {
+      console.error('❌ Error during logout:', error);
+    }
   };
+
+  // Show error if authentication check failed
+  if (error) {
+    return (
+      <View style={{ 
+        flex: 1, 
+        justifyContent: 'center', 
+        alignItems: 'center', 
+        backgroundColor: '#F3F4F6',
+        padding: 20
+      }}>
+        <Text style={{ color: '#EF4444', fontSize: 18, textAlign: 'center', marginBottom: 16 }}>
+          Authentication Error
+        </Text>
+        <Text style={{ color: '#6B7280', fontSize: 14, textAlign: 'center', marginBottom: 20 }}>
+          {error}
+        </Text>
+        <TouchableOpacity
+          onPress={() => {
+            setError(null);
+            setIsLoading(true);
+            setHasCheckedAuth(false);
+          }}
+          style={{
+            backgroundColor: '#3B82F6',
+            paddingVertical: 12,
+            paddingHorizontal: 24,
+            borderRadius: 8
+          }}
+        >
+          <Text style={{ color: 'white', fontSize: 16 }}>
+            Try Again
+          </Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
 
   // Show main app if user is authenticated, otherwise show auth
   if (currentUser) {

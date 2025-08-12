@@ -16,10 +16,10 @@ import {
   writeBatch,
   Timestamp
 } from 'firebase/firestore';
+import { db } from './firebase';
 
 // Lazy load Firebase db instance to prevent module-level initialization
 function getFirestoreDb() {
-  const { db } = require('./firebase');
   return db;
 }
 import { 

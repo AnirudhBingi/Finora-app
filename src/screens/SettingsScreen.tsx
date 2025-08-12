@@ -14,8 +14,8 @@ import PrivacySettingsModal from '../components/PrivacySettingsModal';
 import CurrencySelectionModal from '../components/CurrencySelectionModal';
 import LanguageSelectionModal from '../components/LanguageSelectionModal';
 import { settingsService } from '../services/SettingsService';
-import SimpleAuthService from '../services/simpleAuthService';
 import { ScreenTopBar } from '../components/TopBar';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -235,11 +235,16 @@ export default function SettingsScreen() {
                       style: 'destructive',
                       onPress: async () => {
                         try {
-                          const authService = SimpleAuthService.getInstance();
-                          await authService.signOut();
+                          // Clear all stored authentication data
+                          await AsyncStorage.removeItem('user_data');
+                          await AsyncStorage.removeItem('auth_token');
+                          await AsyncStorage.removeItem('onboarding_completed');
+                          
+                          // Clear user store and set signout flag
                           setCurrentUser(null);
                           setHasManuallySignedOut(true);
-                          // No explicit reset needed; RootNavigator shows Login when user is null or signed-out flag is set
+                          
+                          console.log('✅ User signed out successfully');
                         } catch (error) {
                           console.error('Error signing out:', error);
                           Alert.alert('Error', 'Failed to sign out. Please try again.');

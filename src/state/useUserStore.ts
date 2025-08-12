@@ -6,9 +6,10 @@ import { ReliabilityScoreService } from '../services/reliabilityScoreService';
 import { BadgeService } from '../services/badgeService';
 import { MarketplaceService } from '../services/marketplaceService';
 import { FirebaseCommunityService } from '../services/firebaseCommunityService';
+import dataSyncService from '../services/dataSyncService';
+
 // Lazy load dataSyncService to prevent module-level Firebase initialization
 function getDataSyncService() {
-  const dataSyncService = require('../services/dataSyncService').default;
   return dataSyncService;
 }
 
@@ -753,7 +754,7 @@ export const useUserStore = create<UserState>()(
     set({ isLoadingCommunity: true });
     try {
       // Mock data for now - in real app this would come from Firebase
-      const searches = await MarketplaceService.getRoommateSearches();
+      const searches = await MarketplaceService.getInstance().getRoommateSearches();
       set({ roommateSearches: searches });
     } catch (error) {
       console.error('Error loading roommate searches:', error);
@@ -910,17 +911,27 @@ export const useUserStore = create<UserState>()(
       const { currentUser } = get();
       if (!currentUser) throw new Error('No current user');
 
-      const newSearch = await MarketplaceService.createRoommateSearch({
+      const newSearchId = await MarketplaceService.getInstance().createRoommateSearch({
         ...searchData,
         userId: currentUser.id,
         userName: currentUser.name
       });
 
+      // Create the full object locally
+      const newSearch: RoommateSearch = {
+        id: newSearchId,
+        ...searchData,
+        userId: currentUser.id,
+        userName: currentUser.name,
+        createdAt: new Date(),
+        status: 'active'
+      };
+
       // Add to local state
       set(state => ({
         roommateSearches: [newSearch, ...state.roommateSearches]
-          }));
-        } catch (error) {
+      }));
+    } catch (error) {
       console.error('Error creating roommate search:', error);
       throw error;
     }
