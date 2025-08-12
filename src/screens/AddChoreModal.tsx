@@ -172,31 +172,31 @@ const AddChoreModal: React.FC<AddChoreModalProps> = ({ visible, onClose, groupId
         title: title.trim(),
         description: description.trim(),
         category: category,
-        difficulty: difficulty,
+
         points: selectedDifficulty.points,
-        assignedTo: choreType === 'individual' ? [assignedTo] : selectedGroupMembers,
+        assignedTo: choreType === 'individual' ? assignedTo : selectedGroupMembers.join(','),
         createdBy: currentUser?.id || '1',
         createdAt: now,
         dueDate: dueDate || undefined,
-        isCompleted: false,
         completedAt: undefined,
         completedBy: undefined,
-        groupId: (choreType === 'group' || choreType === 'grab') ? selectedGroup : undefined,
+        groupId: (choreType === 'group' || choreType === 'grab') ? selectedGroup : 'default',
         photo: photo || undefined,
-        type: choreType,
         choreType: choreType,
         grabStatus: choreType === 'grab' ? 'available' : undefined,
-        claimedBy: choreType === 'grab' ? undefined : undefined,
-        groupMembersNotified: choreType === 'grab' ? false : undefined,
+        claimedBy: undefined,
+        groupMembersNotified: choreType === 'grab' ? selectedGroupMembers : undefined,
         isRecurring: false,
         status: 'pending'
       };
 
       // Validate chore assignment
-      const validationResult = await validateChoreAssignment(newChore);
-      if (!validationResult.isValid) {
-        Alert.alert('Validation Error', validationResult.message);
-        return;
+      if (newChore.assignedTo) {
+        const isValid = await validateChoreAssignment(newChore.assignedTo, currentUser?.id || '');
+        if (!isValid) {
+          Alert.alert('Validation Error', 'Invalid chore assignment. Please check the assigned user or group.');
+          return;
+        }
       }
 
       await addChore(newChore);

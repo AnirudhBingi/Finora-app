@@ -245,7 +245,8 @@ class AuthenticationService {
       if (!usersData) return null;
       
       const users = JSON.parse(usersData);
-      return Object.values(users).find((user: any) => user.email === email.toLowerCase()) || null;
+      const foundUser = Object.values(users).find((user: any) => user.email === email.toLowerCase()) as any;
+      return foundUser && foundUser.id && foundUser.name && foundUser.email ? foundUser as User : null;
     } catch (error) {
       return null;
     }

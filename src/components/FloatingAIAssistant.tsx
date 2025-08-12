@@ -70,8 +70,8 @@ export default function FloatingAIAssistant() {
     },
     onPanResponderGrant: () => {
       position.setOffset({
-        x: position.x._value,
-        y: position.y._value,
+        x: position.x,
+        y: position.y,
       });
     },
     onPanResponderMove: Animated.event([null, { dx: position.x, dy: position.y }], {
@@ -82,8 +82,8 @@ export default function FloatingAIAssistant() {
       
       // Snap to edges
       const { x, y } = position;
-      const snapX = x._value < screenWidth / 2 ? 20 : screenWidth - 80;
-      const snapY = Math.max(insets.top + 50, Math.min(y._value, screenHeight - insets.bottom - 150));
+      const snapX = x < screenWidth / 2 ? 20 : screenWidth - 80;
+      const snapY = Math.max(insets.top + 50, Math.min(y, screenHeight - insets.bottom - 150));
       
       Animated.spring(position, {
         toValue: { x: snapX, y: snapY },
@@ -400,7 +400,6 @@ export default function FloatingAIAssistant() {
               )}
               onSubmitEditing={() => sendMessage(inputText)}
               multiline
-              maxHeight={100}
             />
             <Pressable
               onPress={() => sendMessage(inputText)}

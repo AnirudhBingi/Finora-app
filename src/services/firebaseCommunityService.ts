@@ -276,7 +276,7 @@ export class FirebaseCommunityService {
       // Return empty leaderboard if none exists
       return {
         id: '',
-        type,
+        type: type === 'university' ? 'school' : type,
         scope: type === 'global' ? 'global' : filter || '',
         period: 'all_time',
         entries: [],
@@ -294,7 +294,7 @@ export class FirebaseCommunityService {
         // Return empty leaderboard for index errors
         return {
           id: 'empty-leaderboard',
-          type,
+          type: type === 'university' ? 'school' : type,
           scope: type === 'global' ? 'global' : filter || '',
           period: 'all_time',
           entries: [],

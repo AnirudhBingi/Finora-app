@@ -30,8 +30,8 @@ export default function ProfileScreen() {
   
   if (!currentUser) return null;
   
-  const totalOwed = getTotalOwed(currentUser.id);
-  const totalOwing = getTotalOwing(currentUser.id);
+  const totalOwed = getTotalOwed(currentUser.id, friends);
+  const totalOwing = getTotalOwing(currentUser.id, friends);
   const userPoints = getUserPoints(currentUser.id);
   const userRank = getUserRank(currentUser.id);
   const myExpenses = expenses.filter(e => e.paidBy === currentUser.id).length;

@@ -112,7 +112,7 @@ export default function CreateListingScreen() {
         deposit: deposit ? parseFloat(deposit) : 0,
         roomType,
         availableDate: availableDate || new Date().toISOString(),
-        utilities,
+        utilities: utilities ? 1 : 0,
         furnished,
         parking,
         city: location.split(',')[0]?.trim() || '',
@@ -125,7 +125,11 @@ export default function CreateListingScreen() {
         escrowAmount: useEscrow ? parseFloat(escrowAmount) : 0,
       };
 
-      createRoomListing(roomListing);
+      createRoomListing({
+        ...roomListing,
+        createdAt: new Date(),
+        updatedAt: new Date()
+      });
     } else {
       const marketplaceItem: Omit<MarketplaceItem, 'id' | 'createdAt' | 'updatedAt'> = {
         ...listingData,
@@ -140,7 +144,11 @@ export default function CreateListingScreen() {
         escrowAmount: useEscrow ? parseFloat(escrowAmount) : 0,
       };
 
-      createMarketplaceItem(marketplaceItem);
+      createMarketplaceItem({
+        ...marketplaceItem,
+        createdAt: new Date(),
+        updatedAt: new Date()
+      });
     }
 
     Alert.alert(

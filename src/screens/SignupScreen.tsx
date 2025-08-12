@@ -13,11 +13,11 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { AuthStackParamList } from '../navigation/AuthNavigator';
+import { RootStackParamList } from '../navigation/AppNavigator';
 import { useUserStore } from '../state/useUserStore';
 import authService, { AuthError } from '../services/authService';
 
-type NavigationProp = NativeStackNavigationProp<AuthStackParamList>;
+type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
 export default function SignupScreen() {
   const navigation = useNavigation<NavigationProp>();
@@ -108,7 +108,7 @@ export default function SignupScreen() {
     try {
       const user = await authService.verifyPhoneCode(verificationCode);
       // Update user name for phone auth
-      await authService.updateUserProfile(user.id, { name });
+      await authService.updateUserProfile({ name });
       const updatedUser = { ...user, name };
       setCurrentUser(updatedUser);
       Alert.alert('Success', 'Account created successfully!');

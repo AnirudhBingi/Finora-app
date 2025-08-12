@@ -44,10 +44,9 @@ export default function CurrencySelectionScreen() {
 
   const handleCurrencySelect = (currency: Currency) => {
     // Navigate to personal finance with selected currency and mode
-    navigation.navigate('PersonalFinance' as any, { 
-      mode: selectedMode, 
-      currency: currency.code,
-      currencySymbol: currency.symbol 
+    navigation.navigate('PersonalFinance', { 
+      selectedMode, 
+      initialType: 'expense'
     });
   };
 

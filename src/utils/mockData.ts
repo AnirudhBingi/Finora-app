@@ -180,7 +180,7 @@ export const mockExpenses: Expense[] = [
     groupId: 'group1',
     date: new Date('2024-12-10'),
     createdAt: new Date('2024-12-10'),
-    createdBy: '1', // Add missing createdBy
+
     isDraft: false,
   },
   {
@@ -195,7 +195,7 @@ export const mockExpenses: Expense[] = [
     groupId: 'group1',
     date: new Date('2024-12-08'),
     createdAt: new Date('2024-12-08'),
-    createdBy: '2', // Add missing createdBy
+
     isDraft: false,
   },
   {
@@ -210,7 +210,7 @@ export const mockExpenses: Expense[] = [
     groupId: 'group1',
     date: new Date('2024-12-05'),
     createdAt: new Date('2024-12-05'),
-    createdBy: '3', // Add missing createdBy
+
     isDraft: false,
   },
 ];
@@ -430,7 +430,7 @@ export const mockBudgets: Budget[] = [
     id: 'budget1',
     category: 'food',
     limit: 300,
-    amount: 300, // Add missing amount property
+
     spent: 120.50,
     currency: 'USD',
     period: 'monthly',
@@ -444,7 +444,7 @@ export const mockBudgets: Budget[] = [
     id: 'budget2',
     category: 'entertainment',
     limit: 100,
-    amount: 100, // Add missing amount property
+
     spent: 45.00,
     currency: 'USD',
     period: 'monthly',
@@ -461,40 +461,37 @@ export const mockTransactions: Transaction[] = [
     id: 'trans1',
     fromUserId: '2',
     toUserId: '1',
-    payerId: '2',
+
     amount: 40.17,
     currency: 'USD',
     description: 'Grocery split payment',
     date: new Date('2024-12-10'),
     type: 'expense',
-    status: 'completed',
-    expenseId: 'expense1',
+
   },
   {
     id: 'trans2',
     fromUserId: '3',
     toUserId: '2',
-    payerId: '3',
+
     amount: 29.99,
     currency: 'USD',
     description: 'Internet bill split',
     date: new Date('2024-12-08'),
     type: 'expense',
-    status: 'completed',
-    expenseId: 'expense2',
+
   },
   {
     id: 'trans3',
     fromUserId: '1',
     toUserId: '3',
-    payerId: '1',
+
     amount: 15.00,
     currency: 'USD',
     description: 'Movie night split',
     date: new Date('2024-12-05'),
     type: 'expense',
-    status: 'completed',
-    expenseId: 'expense3',
+
   },
 ];
 

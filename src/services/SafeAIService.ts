@@ -55,7 +55,7 @@ Be friendly, helpful, and use emojis appropriately.`;
         system: systemPrompt
       });
 
-      const content = response.content[0]?.text || "I'm here to help with your finances! 💰";
+      const content = (response.content[0] as any)?.text || "I'm here to help with your finances! 💰";
       
       this.conversationHistory.push(
         { role: 'user', content: userMessage },

@@ -55,21 +55,7 @@ export default function RideLogScreen() {
     { id: '4', name: 'David Kim', avatar: '👨🏻‍💻', rides: 6, totalAmount: 95.75, commonTrips: ['Airport', 'Campus'] }
   ]);
 
-  const handleAddFavorite = () => {
-    if (newFavoriteName.trim()) {
-      const newFavorite = {
-        id: Date.now().toString(),
-        name: newFavoriteName.trim(),
-        avatar: '👤',
-        rides: 0,
-        totalAmount: 0,
-        commonTrips: []
-      };
-      setFavoriteRiders([...favoriteRiders, newFavorite]);
-      setNewFavoriteName('');
-      setShowAddFavorite(false);
-    }
-  };
+
 
   const handleRemoveFavorite = (riderId: string) => {
     Alert.alert(

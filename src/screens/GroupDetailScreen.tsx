@@ -22,7 +22,7 @@ const GroupDetailScreen = () => {
   const navigation = useNavigation<NavigationProp>();
   const { groupId } = route.params;
   const { groups, expenses, deleteExpense } = useExpenseStore();
-  const { users, currentUser, fetchUsers, settings } = useUserStore();
+  const { users, currentUser, settings } = useUserStore();
   const { chores, completeChore, claimGrabTask, acceptGrabTask, rejectGrabTask } = useChoreStore();
 
   const [group, setGroup] = useState<Group | null>(null);
@@ -57,10 +57,7 @@ const GroupDetailScreen = () => {
     }
   }, [groupId, groups, expenses, users, currentUser]);
 
-  useEffect(() => {
-    const userIds = group?.members || [];
-    fetchUsers(userIds);
-  }, [group]);
+
 
   const handleDeleteExpense = (expenseId: string) => {
     Alert.alert(
@@ -629,7 +626,7 @@ const GroupDetailScreen = () => {
             )}
 
                          {/* Section Title for Expenses/Members */}
-             {selectedTab !== 'overview' && (
+             {(selectedTab === 'expenses' || selectedTab === 'members') && (
                <Animated.View entering={FadeInUp.delay(200)} className="mb-4">
                  <Text className={cn(
                    "text-lg font-semibold",

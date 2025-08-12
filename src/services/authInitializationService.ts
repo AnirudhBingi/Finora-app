@@ -1,4 +1,4 @@
-import { getAuth, initializeAuth, getReactNativePersistence } from 'firebase/auth';
+import { getAuth, initializeAuth } from 'firebase/auth';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import app from './firebase';
 
@@ -32,10 +32,8 @@ class AuthInitializationService {
     try {
       console.log('Initializing Firebase Auth...');
       
-      // Try to initialize auth with persistence
-      this.authInstance = initializeAuth(app, {
-        persistence: getReactNativePersistence(AsyncStorage)
-      });
+      // Try to initialize auth
+      this.authInstance = initializeAuth(app);
       
       this.isInitialized = true;
       console.log('Firebase Auth initialized successfully');

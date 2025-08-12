@@ -85,7 +85,7 @@ export default function RideLoggerScreen() {
         isDraft: false,
         isRideShare: true,
         rideDetails: {
-          type: 'fixed',
+          type: 'fixed' as const,
           distance: 0,
           duration: 0,
           rate: rider.rate
@@ -101,7 +101,8 @@ export default function RideLoggerScreen() {
         startRide(riderId, {
           startLocation: location.coords,
           startTime: new Date(),
-          rate: favoriteRiders.find(r => r.id === riderId)?.rate || 0.5
+          rate: favoriteRiders.find(r => r.id === riderId)?.rate || 0.5,
+          rateType: 'per_mile'
         });
         Alert.alert('Ride Started!', 'GPS tracking enabled. Tap stop when you reach destination.');
       } catch (error) {
@@ -149,7 +150,7 @@ export default function RideLoggerScreen() {
         isDraft: false,
         isRideShare: true,
         rideDetails: {
-          type: 'per_mile',
+          type: 'per_mile' as const,
           distance,
           duration: (new Date().getTime() - ride.startTime.getTime()) / 1000 / 60, // minutes
           rate: ride.rate,

@@ -82,8 +82,8 @@ class EnhancedAIAssistantService {
       const spent = personalExpenses
         .filter(e => e.category === budget.category && e.type === 'expense')
         .reduce((sum, e) => sum + (e.amount || 0), 0);
-      const remaining = (budget.amount || 0) - spent;
-      const percentUsed = (budget.amount && budget.amount > 0) ? (spent / budget.amount) * 100 : 0;
+      const remaining = (budget.limit || 0) - spent;
+      const percentUsed = (budget.limit && budget.limit > 0) ? (spent / budget.limit) * 100 : 0;
       return { ...budget, spent, remaining, percentUsed };
     });
 
@@ -123,7 +123,7 @@ FRIEND BALANCES:
 ${friendBalances.map(fb => `- ${fb.friend}: ${(fb.netBalance || 0) > 0 ? `owes you ${(fb.netBalance || 0).toFixed(2)}` : `you owe ${Math.abs(fb.netBalance || 0).toFixed(2)}`}`).join('\n')}
 
 BUDGET STATUS:
-${budgetStatus.map(b => `- ${b.category}: ${(b.spent || 0).toFixed(2)}/${(b.amount || 0).toFixed(2)} (${(b.percentUsed || 0).toFixed(0)}% used)`).join('\n')}
+${budgetStatus.map(b => `- ${b.category}: ${(b.spent || 0).toFixed(2)}/${(b.limit || 0).toFixed(2)} (${(b.percentUsed || 0).toFixed(0)}% used)`).join('\n')}
 
 GOAL PROGRESS:
 ${goalProgress.map(g => `- ${g.title}: ${(g.saved || 0).toFixed(2)}/${(g.targetAmount || 0).toFixed(2)} (${(g.progress || 0).toFixed(0)}% complete)`).join('\n')}
@@ -265,7 +265,7 @@ Remember: You have access to real user data, so provide specific, personalized a
       const spent = personalExpenses
         .filter(e => e.category === budget.category && e.type === 'expense')
         .reduce((sum, e) => sum + e.amount, 0);
-      const percentUsed = (spent / budget.amount) * 100;
+      const percentUsed = (spent / budget.limit) * 100;
       
       if (percentUsed > 80) {
         suggestions.push(`⚠️ You've used ${(percentUsed || 0).toFixed(0)}% of your ${budget.category} budget`);

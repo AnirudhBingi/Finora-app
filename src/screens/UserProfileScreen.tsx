@@ -46,12 +46,12 @@ export default function UserProfileScreen({ userId }: UserProfileScreenProps) {
     marketplaceItems
   } = useUserStore();
   
-  const [selectedTab, setSelectedTab] = useState<'overview' | 'activity' | 'listings'>(route.params?.initialTab || 'overview');
+  const [selectedTab, setSelectedTab] = useState<'overview' | 'activity' | 'listings'>((route.params?.initialTab as 'overview' | 'activity' | 'listings') || 'overview');
   const [showBadgeModal, setShowBadgeModal] = useState(false);
   const [selectedBadge, setSelectedBadge] = useState<CommunityBadge | null>(null);
   
   const { colors, isDark } = useTheme();
-  const targetUserId = userId || route.params?.userId || currentUser?.id;
+  const targetUserId = userId || (route.params?.userId as string) || currentUser?.id;
   
   // Get user data
   const userReliabilityScore = reliabilityScores.find(s => s.userId === targetUserId);

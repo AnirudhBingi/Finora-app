@@ -34,10 +34,10 @@ export default function AddFriendModal({ visible, onClose, onAddFriend, isDark =
       id: `friend_${Date.now()}`,
       name: name.trim(),
       email: email.trim() || `${name.toLowerCase().replace(/\s+/g, '')}@example.com`,
-      phone: phone.trim(),
+      phoneNumber: phone.trim(),
       avatar: '',
-      isOnline: false,
-      lastSeen: new Date()
+      isActive: true,
+      createdAt: new Date()
     };
 
     addFriend(newFriend);

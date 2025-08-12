@@ -70,7 +70,7 @@ const EditGoalModal: React.FC<EditGoalModalProps> = ({
   useEffect(() => {
     if (goal) {
       setTitle(goal.title);
-      setDescription(goal.description);
+      setDescription(goal.description || '');
       setTargetAmount(goal.targetAmount?.toString() || '');
       setCurrentAmount(goal.currentAmount?.toString() || '0');
       setCategory(goal.category);

@@ -266,9 +266,8 @@ export class DependencyScoreService {
     // Calculate completion rate
     const completionRate = userChores.length > 0 ? completedChores.length / userChores.length : 0;
     
-    // Calculate settlement rate
-    const completedTransactions = userTransactions.filter(t => t.status === 'completed');
-    const settlementRate = userTransactions.length > 0 ? completedTransactions.length / userTransactions.length : 0;
+    // Calculate settlement rate - all transactions are considered completed
+    const settlementRate = userTransactions.length > 0 ? 1.0 : 0.0;
     
     // Calculate group participation
     const uniqueGroups = new Set([

@@ -102,7 +102,12 @@ export default function ProfileEditModal({
 
     setLoading(true);
     try {
-      const success = await settingsService.updateProfile(user.id, formData);
+      const success = await settingsService.updateProfile(user.id, {
+        name: formData.name,
+        email: formData.email,
+        ...(formData.phoneNumber && { phoneNumber: formData.phoneNumber }),
+        ...(formData.profilePicture && { profilePicture: formData.profilePicture })
+      });
       if (success) {
         const updatedUser = { 
           ...user, 

@@ -289,7 +289,7 @@ export default function AIChatScreen() {
                   justifyContent: 'center',
                   marginRight: 12,
                 }}>
-                  <Ionicons name="brain" size={18} color="white" />
+                  <Ionicons name="bulb" size={18} color="white" />
                 </View>
                 <Text style={{ 
                   fontSize: 20,

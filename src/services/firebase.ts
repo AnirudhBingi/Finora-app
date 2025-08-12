@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, initializeAuth, getReactNativePersistence, connectAuthEmulator } from 'firebase/auth';
+import { getAuth, initializeAuth, connectAuthEmulator } from 'firebase/auth';
 import { getFirestore, connectFirestoreEmulator } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import { getFunctions, connectFunctionsEmulator } from 'firebase/functions';
@@ -49,9 +49,7 @@ export function getAuthInstance() {
   if (!auth) {
     try {
       console.log('🔄 Initializing Firebase Auth on demand...');
-      auth = initializeAuth(app, {
-        persistence: getReactNativePersistence(AsyncStorage)
-      });
+      auth = initializeAuth(app);
       console.log('✅ Firebase Auth initialized successfully');
     } catch (error: any) {
       if (error.code === 'auth/already-initialized') {

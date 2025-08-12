@@ -282,7 +282,7 @@ Be encouraging, practical, and reference book principles when relevant. Keep res
         system: systemPrompt
       });
 
-      const content = response.content[0]?.text || "I'm here to help you build better financial habits! 💰";
+      const content = (response.content[0] as any)?.text || "I'm here to help you build better financial habits! 💰";
       
       this.conversationHistory.push(
         { role: 'user', content: userMessage },

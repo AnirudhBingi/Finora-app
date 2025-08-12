@@ -39,7 +39,7 @@ export default function ExpenseHistoryScreen() {
       const search = searchText.toLowerCase();
       filtered = filtered.filter(expense => 
         expense.title.toLowerCase().includes(search) ||
-        expense.description.toLowerCase().includes(search) ||
+        (expense.description || '').toLowerCase().includes(search) ||
         expense.category.toLowerCase().includes(search)
       );
     }
@@ -556,7 +556,7 @@ export default function ExpenseHistoryScreen() {
                   >
                     <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
                       <Text style={{ fontSize: 20, marginRight: 12 }}>
-                        {getCategoryIcon(expense.category)}
+                        {getCategoryIcon(expense.category as ExpenseCategory)}
                       </Text>
                       <View style={{ flex: 1 }}>
                         <Text style={{ 

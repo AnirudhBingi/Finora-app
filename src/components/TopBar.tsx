@@ -159,7 +159,7 @@ export default function TopBar({
         
         {showProfile && variant === 'home' && (
           <Pressable
-            onPress={() => navigation.navigate('UserProfile' as any)}
+            onPress={() => navigation.navigate('UserProfile', { userId: undefined })}
             className="mr-4"
           >
             {renderProfilePicture()}
@@ -184,7 +184,7 @@ export default function TopBar({
         
         {variant === 'home' && (
           <Pressable
-            onPress={() => (navigation as any).navigate('NotificationCenter')}
+            onPress={() => navigation.navigate('NotificationCenter')}
             className="w-10 h-10 rounded-full items-center justify-center mr-2 relative"
             style={{ backgroundColor: isDark ? '#374151' : '#F3F4F6' }}
           >
@@ -198,7 +198,7 @@ export default function TopBar({
         
         {showSettings && (
           <Pressable
-            onPress={() => navigation.navigate('Settings' as any)}
+            onPress={() => navigation.navigate('Settings')}
             className="w-10 h-10 rounded-full items-center justify-center"
             style={{ backgroundColor: isDark ? '#374151' : '#F3F4F6' }}
           >

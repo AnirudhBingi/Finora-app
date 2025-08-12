@@ -69,8 +69,8 @@ export class ReliabilityScoreService {
   }
 
   private static calculatePaymentScore(userId: string, expenses: Expense[], transactions: Transaction[]): number {
-    const userExpenses = expenses.filter(e => e.createdBy === userId);
-    const userTransactions = transactions.filter(t => t.payerId === userId);
+    const userExpenses = expenses.filter(e => e.paidBy === userId);
+    const userTransactions = transactions.filter(t => t.fromUserId === userId);
     
     if (userExpenses.length === 0) return 0;
     
@@ -120,9 +120,9 @@ export class ReliabilityScoreService {
   }
 
   private static gatherMetrics(userId: string, expenses: Expense[], chores: Chore[], transactions: Transaction[], rideshares: RideShare[]) {
-    const userExpenses = expenses.filter(e => e.createdBy === userId);
+    const userExpenses = expenses.filter(e => e.paidBy === userId);
     const userChores = chores.filter(c => c.assignedTo === userId);
-    const userTransactions = transactions.filter(t => t.payerId === userId);
+    const userTransactions = transactions.filter(t => t.fromUserId === userId);
     const userRides = rideshares.filter(r => r.driverId === userId || r.passengers.includes(userId));
     
     return {
@@ -141,7 +141,7 @@ export class ReliabilityScoreService {
   }
 
   private static getSettlementTime(expenseId: string, transactions: Transaction[]): number {
-    const expenseTransactions = transactions.filter(t => t.expenseId === expenseId);
+    const expenseTransactions = transactions.filter(t => t.description.includes(expenseId));
     if (expenseTransactions.length === 0) return 0;
     
     // Mock settlement time calculation

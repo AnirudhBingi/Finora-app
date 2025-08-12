@@ -60,7 +60,7 @@ class CalendarService {
       const startDate = chore.dueDate || new Date();
       const endDate = new Date(startDate.getTime() + 60 * 60 * 1000); // 1 hour duration
 
-      const eventDetails: Calendar.Event = {
+      const eventDetails = {
         title: `🏠 ${chore.title}`,
         startDate,
         endDate,
@@ -87,7 +87,7 @@ class CalendarService {
       const startDate = chore.dueDate || new Date();
       const endDate = new Date(startDate.getTime() + 60 * 60 * 1000);
 
-      const eventDetails: Calendar.Event = {
+      const eventDetails = {
         title: `🏠 ${chore.title}`,
         startDate,
         endDate,
@@ -129,6 +129,7 @@ class CalendarService {
           data: { choreId: chore.id, type: 'chore_due' },
         },
         trigger: {
+          type: 'date',
           date: dueDate,
         },
       });
@@ -143,6 +144,7 @@ class CalendarService {
             data: { choreId: chore.id, type: 'chore_reminder' },
           },
           trigger: {
+            type: 'date',
             date: reminderDate,
           },
         });
@@ -169,6 +171,8 @@ class CalendarService {
         shouldShowAlert: true,
         shouldPlaySound: true,
         shouldSetBadge: false,
+        shouldShowBanner: true,
+        shouldShowList: true,
       }),
     });
   }
