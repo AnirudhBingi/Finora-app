@@ -8,6 +8,7 @@ import { useExpenseStore } from '../state/useExpenseStore';
 import { useChoreStore } from '../state/useChoreStore';
 import { User } from '../types';
 import { cn } from '../utils/cn';
+import { importContactsAndMatch } from '../services/contactsService';
 
 export default function AddFriendScreen() {
   const navigation = useNavigation();
@@ -21,6 +22,8 @@ export default function AddFriendScreen() {
   const [searchResults, setSearchResults] = useState<User[]>([]);
   const [loading, setLoading] = useState(false);
   const [selectedTab, setSelectedTab] = useState<'discover' | 'invite' | 'contacts' | 'community'>('discover');
+  const [contactMatches, setContactMatches] = useState<User[]>([]);
+  const [contactsLoading, setContactsLoading] = useState(false);
   const [groupName, setGroupName] = useState('');
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
   const { groups, addGroup, updateGroup, deleteGroup } = useExpenseStore();
@@ -481,28 +484,74 @@ export default function AddFriendScreen() {
               color: isDark ? '#F9FAFB' : '#111827',
               marginBottom: 16
             }}>
-              Your Friends ({friends.length})
+              Import from Contacts
             </Text>
-            
-            {friends.length > 0 ? (
-              <FlatList
-                data={friends}
-                renderItem={renderUserItem}
-                keyExtractor={(item) => item.id}
-                showsVerticalScrollIndicator={false}
-              />
-            ) : (
-              <View style={{ alignItems: 'center', padding: 20 }}>
-                <Ionicons name="people" size={48} color={isDark ? '#9CA3AF' : '#6B7280'} />
-                <Text style={{ 
-                  color: isDark ? '#9CA3AF' : '#6B7280', 
-                  fontSize: 16, 
-                  marginTop: 12,
-                  textAlign: 'center'
-                }}>
-                  No friends yet. Start by discovering or inviting friends!
+            <Pressable
+              onPress={async () => {
+                setContactsLoading(true);
+                try {
+                  const matches = await importContactsAndMatch();
+                  setContactMatches(matches);
+                } finally {
+                  setContactsLoading(false);
+                }
+              }}
+              style={{
+                backgroundColor: '#10B981',
+                borderRadius: 12,
+                padding: 14,
+                alignItems: 'center',
+                marginBottom: 16
+              }}
+            >
+              <Text style={{ color: '#FFFFFF', fontWeight: '600' }}>
+                {contactsLoading ? 'Scanning contacts…' : 'Find friends from contacts'}
+              </Text>
+            </Pressable>
+
+            {contactMatches.length > 0 ? (
+              <>
+                <Text style={{ color: isDark ? '#9CA3AF' : '#6B7280', marginBottom: 8 }}>
+                  Found {contactMatches.length} on BillChop
                 </Text>
-              </View>
+                <FlatList
+                  data={contactMatches}
+                  renderItem={renderUserItem}
+                  keyExtractor={(item) => item.id}
+                  showsVerticalScrollIndicator={false}
+                />
+              </>
+            ) : (
+              <>
+                <Text style={{
+                  fontSize: 18,
+                  fontWeight: '600',
+                  color: isDark ? '#F9FAFB' : '#111827',
+                  marginVertical: 16
+                }}>
+                  Your Friends ({friends.length})
+                </Text>
+                {friends.length > 0 ? (
+                  <FlatList
+                    data={friends}
+                    renderItem={renderUserItem}
+                    keyExtractor={(item) => item.id}
+                    showsVerticalScrollIndicator={false}
+                  />
+                ) : (
+                  <View style={{ alignItems: 'center', padding: 20 }}>
+                    <Ionicons name="people" size={48} color={isDark ? '#9CA3AF' : '#6B7280'} />
+                    <Text style={{ 
+                      color: isDark ? '#9CA3AF' : '#6B7280', 
+                      fontSize: 16, 
+                      marginTop: 12,
+                      textAlign: 'center'
+                    }}>
+                      No friends yet. Start by importing contacts or discovering friends.
+                    </Text>
+                  </View>
+                )}
+              </>
             )}
           </View>
         );
