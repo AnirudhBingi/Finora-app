@@ -21,6 +21,8 @@ import { useUserStore } from '../state/useUserStore';
 import { useExpenseStore } from '../state/useExpenseStore';
 import { getCurrencySymbol, getCurrencyForMode } from '../utils/currencyUtils';
 import { FinancialGoal } from '../types';
+import { useUIStore } from "../state/useUIStore";
+import { firebaseAuthService } from "../services/firebase";
 import { LinearGradient } from 'expo-linear-gradient';
 
 interface CreateGoalModalProps {
@@ -74,13 +76,19 @@ const CreateGoalModal: React.FC<CreateGoalModalProps> = ({ visible, onClose, sel
 
   const handleSubmit = async () => {
     if (!title.trim() || !targetAmount.trim()) {
-      Alert.alert('Error', 'Please fill in all required fields');
+      useUIStore.getState().showBanner({ type: "error", message: "Please fill in all required fields" });
       return;
     }
 
     const numAmount = parseFloat(targetAmount);
     if (isNaN(numAmount) || numAmount <= 0) {
-      Alert.alert('Error', 'Please enter a valid amount');
+      useUIStore.getState().showBanner({ type: "error", message: "Please enter a valid amount" });
+      return;
+    }
+
+    const fbUser = firebaseAuthService.getCurrentUser?.();
+    if (!fbUser) {
+      useUIStore.getState().showBanner({ type: "warning", message: "Please sign in to save your goal" });
       return;
     }
 
@@ -97,22 +105,18 @@ const CreateGoalModal: React.FC<CreateGoalModalProps> = ({ visible, onClose, sel
         description: description.trim(),
         currency: getCurrencyForMode(selectedMode, settings.primaryCurrency, settings.homeCurrency),
         isHomeCountry: selectedMode === 'home',
-        userId: currentUser?.id || '1',
+        userId: fbUser.uid,
         createdAt: now,
         isCompleted: false,
         priority: 'medium',
       };
 
       await addGoal(newGoal);
-      
-      Alert.alert(
-        'Success! 🎉',
-        'Goal created successfully!',
-        [{ text: 'Great!', onPress: onClose }]
-      );
+      useUIStore.getState().showBanner({ type: "success", message: "Goal created successfully" });
+      onClose();
     } catch (error) {
       console.error('Error creating goal:', error);
-      Alert.alert('Error', 'Failed to create goal. Please try again.');
+      useUIStore.getState().showBanner({ type: "error", message: "Failed to create goal. Please try again." });
     } finally {
       setLoading(false);
     }

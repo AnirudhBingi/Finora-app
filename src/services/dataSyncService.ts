@@ -1355,7 +1355,7 @@ class DataSyncService {
   }
 
   // Real-time Listeners
-  onExpensesChange(userId: string, callback: (expenses: Expense[]) => void) {
+  onExpensesChange(userId: string, callback: (expenses: Expense[]) => void, onError?: (error: any) => void) {
     const expensesRef = collection(getFirestoreDb(), 'expenses');
     const q = query(
       expensesRef,
@@ -1363,21 +1363,27 @@ class DataSyncService {
       orderBy('createdAt', 'desc')
     );
     
-    return onSnapshot(q, (querySnapshot) => {
-      const expenses = querySnapshot.docs.map(doc => {
-        const data = doc.data();
-        return {
-          ...data,
-          id: doc.id,
-          createdAt: data.createdAt?.toDate() || new Date(),
-          date: data.date?.toDate() || new Date()
-        } as Expense;
-      });
-      callback(expenses);
-    });
+    return onSnapshot(
+      q,
+      (querySnapshot) => {
+        const expenses = querySnapshot.docs.map(doc => {
+          const data = doc.data();
+          return {
+            ...data,
+            id: doc.id,
+            createdAt: data.createdAt?.toDate() || new Date(),
+            date: data.date?.toDate() || new Date()
+          } as Expense;
+        });
+        callback(expenses);
+      },
+      (error) => {
+        onError?.(error);
+      }
+    );
   }
 
-  onGroupsChange(userId: string, callback: (groups: Group[]) => void) {
+  onGroupsChange(userId: string, callback: (groups: Group[]) => void, onError?: (error: any) => void) {
     const groupsRef = collection(getFirestoreDb(), 'groups');
     const q = query(
       groupsRef,
@@ -1385,74 +1391,98 @@ class DataSyncService {
       orderBy('createdAt', 'desc')
     );
     
-    return onSnapshot(q, (querySnapshot) => {
-      const groups = querySnapshot.docs.map(doc => {
-        const data = doc.data();
-        return {
-          ...data,
-          id: doc.id,
-          createdAt: data.createdAt?.toDate() || new Date()
-        } as Group;
-      });
-      callback(groups);
-    });
+    return onSnapshot(
+      q,
+      (querySnapshot) => {
+        const groups = querySnapshot.docs.map(doc => {
+          const data = doc.data();
+          return {
+            ...data,
+            id: doc.id,
+            createdAt: data.createdAt?.toDate() || new Date()
+          } as Group;
+        });
+        callback(groups);
+      },
+      (error) => {
+        onError?.(error);
+      }
+    );
   }
 
   // Subscriptions for personal expenses
-  onPersonalExpensesChange(userId: string, callback: (expenses: PersonalExpense[]) => void) {
+  onPersonalExpensesChange(userId: string, callback: (expenses: PersonalExpense[]) => void, onError?: (error: any) => void) {
     const ref = collection(getFirestoreDb(), 'personalExpenses');
     const q = query(ref, where('userId', '==', userId), orderBy('createdAt', 'desc'));
-    return onSnapshot(q, (snap) => {
-      const items = snap.docs.map(doc => {
-        const d = doc.data();
-        return {
-          ...d,
-          id: doc.id,
-          createdAt: d.createdAt?.toDate() || new Date(),
-          date: d.date?.toDate() || new Date()
-        } as PersonalExpense;
-      });
-      callback(items);
-    });
+    return onSnapshot(
+      q,
+      (snap) => {
+        const items = snap.docs.map(doc => {
+          const d = doc.data();
+          return {
+            ...d,
+            id: doc.id,
+            createdAt: d.createdAt?.toDate() || new Date(),
+            date: d.date?.toDate() || new Date()
+          } as PersonalExpense;
+        });
+        callback(items);
+      },
+      (error) => {
+        onError?.(error);
+      }
+    );
   }
 
   // Subscriptions for budgets
-  onBudgetsChange(userId: string, callback: (budgets: Budget[]) => void) {
+  onBudgetsChange(userId: string, callback: (budgets: Budget[]) => void, onError?: (error: any) => void) {
     const ref = collection(getFirestoreDb(), 'budgets');
     const q = query(ref, where('userId', '==', userId), orderBy('createdAt', 'desc'));
-    return onSnapshot(q, (snap) => {
-      const items = snap.docs.map(doc => {
-        const d = doc.data();
-        return {
-          ...d,
-          id: doc.id,
-          createdAt: d.createdAt?.toDate() || new Date()
-        } as Budget;
-      });
-      callback(items);
-    });
+    return onSnapshot(
+      q,
+      (snap) => {
+        const items = snap.docs.map(doc => {
+          const d = doc.data();
+          return {
+            ...d,
+            id: doc.id,
+            createdAt: d.createdAt?.toDate() || new Date()
+          } as Budget;
+        });
+        callback(items);
+      },
+      (error) => {
+        onError?.(error);
+      }
+    );
   }
 
   // Subscriptions for financial goals
-  onFinancialGoalsChange(userId: string, callback: (goals: FinancialGoal[]) => void) {
+  onFinancialGoalsChange(userId: string, callback: (goals: FinancialGoal[]) => void, onError?: (error: any) => void) {
     const ref = collection(getFirestoreDb(), 'financialGoals');
     const q = query(ref, where('userId', '==', userId), orderBy('createdAt', 'desc'));
-    return onSnapshot(q, (snap) => {
-      const items = snap.docs.map(doc => {
-        const d = doc.data();
-        return {
-          ...d,
-          id: doc.id,
-          createdAt: d.createdAt?.toDate() || new Date(),
-          targetDate: d.targetDate?.toDate() || new Date()
-        } as FinancialGoal;
-      });
-      callback(items);
-    });
+    return onSnapshot(
+      q,
+      (snap) => {
+        const items = snap.docs.map(doc => {
+          const d = doc.data();
+          return {
+            ...d,
+            id: doc.id,
+            createdAt: d.createdAt?.toDate() || new Date(),
+            targetDate: d.targetDate?.toDate() || new Date()
+          } as FinancialGoal;
+        });
+        callback(items);
+      },
+      (error) => {
+        onError?.(error);
+      }
+    );
   }
 
   // Subscriptions for settlements (both directions)
-  onSettlementsChange(userId: string, callback: (transactions: Transaction[]) => void) {
+  onSettlementsChange(userId: string, callback: (transactions: Transaction[]) => void, onError?: (error: any) => void) {
     const ref = collection(getFirestoreDb(), 'settlements');
     const qFrom = query(ref, where('fromUserId', '==', userId), orderBy('createdAt', 'desc'));
     const qTo = query(ref, where('toUserId', '==', userId), orderBy('createdAt', 'desc'));
@@ -1470,15 +1500,23 @@ class DataSyncService {
 
     const txMap: Record<string, Transaction> = {};
 
-    const unsubFrom = onSnapshot(qFrom, (snap) => {
-      snap.docs.forEach(ds => { txMap[ds.id] = toTx(ds); });
-      callback(Object.values(txMap));
-    });
+    const unsubFrom = onSnapshot(
+      qFrom,
+      (snap) => {
+        snap.docs.forEach(ds => { txMap[ds.id] = toTx(ds); });
+        callback(Object.values(txMap));
+      },
+      (error) => { onError?.(error); }
+    );
 
-    const unsubTo = onSnapshot(qTo, (snap) => {
-      snap.docs.forEach(ds => { txMap[ds.id] = toTx(ds); });
-      callback(Object.values(txMap));
-    });
+    const unsubTo = onSnapshot(
+      qTo,
+      (snap) => {
+        snap.docs.forEach(ds => { txMap[ds.id] = toTx(ds); });
+        callback(Object.values(txMap));
+      },
+      (error) => { onError?.(error); }
+    );
 
     return () => { unsubFrom(); unsubTo(); };
   }

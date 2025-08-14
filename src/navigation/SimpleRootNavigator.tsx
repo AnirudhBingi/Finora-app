@@ -36,7 +36,9 @@ export default function SimpleRootNavigator() {
           } catch {}
           try {
             const expenseStore = require('../state/useExpenseStore');
-            expenseStore.useExpenseStore.getState().subscribeCoreData(fbUser.uid);
+            const es = expenseStore.useExpenseStore.getState();
+            es.subscribeCoreData(fbUser.uid);
+            es.reconcileLocalData(fbUser.uid);
           } catch (e) { console.log('Expense subscriptions not initialized:', e); }
         } else {
           const { setCurrentUser: setStoreUser } = useUserStore.getState();

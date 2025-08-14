@@ -5,6 +5,7 @@ import { Expense, Group, Balance, Transaction, PersonalExpense, Budget, Financia
 import { db, firebaseAuthService } from '../services/firebase';
 import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc } from 'firebase/firestore';
 import dataSyncService from '../services/dataSyncService';
+import { useUIStore } from './useUIStore';
 
 // Core subscriptions for expenses/budgets/personal/goals/settlements
 let coreUnsubs: Array<() => void> = [];
@@ -155,7 +156,8 @@ interface ExpenseState {
   deleteBudget: (budgetId: string) => Promise<void>;
   loadBudgetsFromFirebase: (userId: string) => Promise<void>;
   loadPersonalExpensesFromFirebase: (userId: string) => Promise<void>;
-  subscribeCoreData: (userId: string) => void;
+   subscribeCoreData: (userId: string) => void;
+   reconcileLocalData: (userId: string) => Promise<void>;
   unsubscribeCoreData: () => void;
   
   // Goal actions
@@ -563,21 +565,29 @@ export const useExpenseStore = create<ExpenseState>()(
         try {
           coreUnsubs.forEach(u => u());
           coreUnsubs = [];
+          let warned = false;
+          const onPermError = (err: any) => {
+            if (!warned) {
+              warned = true;
+              try { useUIStore.getState().showBanner({ type: 'warning', message: 'Limited permissions. Showing local data only.' }); } catch {}
+            }
+            console.error('Subscription permission error:', err?.message || err);
+          };
           const unsubExpenses = dataSyncService.onExpensesChange(userId, (expenses) => {
             set({ expenses, balances: calculateBalancesFromExpenses(expenses) });
-          });
+          }, onPermError);
           const unsubPersonal = dataSyncService.onPersonalExpensesChange(userId, (items) => {
             set({ personalExpenses: items });
-          });
+          }, onPermError);
           const unsubBudgets = dataSyncService.onBudgetsChange(userId, (items) => {
             set({ budgets: items });
-          });
+          }, onPermError);
           const unsubGoals = dataSyncService.onFinancialGoalsChange(userId, (items) => {
             set({ financialGoals: items });
-          });
+          }, onPermError);
           const unsubSettle = dataSyncService.onSettlementsChange(userId, (txs) => {
             set({ transactions: txs });
-          });
+          }, onPermError);
           coreUnsubs = [unsubExpenses, unsubPersonal, unsubBudgets, unsubGoals, unsubSettle];
         } catch (e) {
           console.error('Failed to subscribe core data:', e);
@@ -802,6 +812,39 @@ export const useExpenseStore = create<ExpenseState>()(
           console.log('New balances calculated:', newBalances);
           return { balances: newBalances };
         });
+      },
+
+      reconcileLocalData: async (userId: string) => {
+        if (!userId) return;
+        const state = get();
+        const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+        // Budgets
+        for (const b of state.budgets) {
+          if (b.userId !== userId && new Date(b.createdAt).getTime() >= cutoff) {
+            try {
+              const newId = await dataSyncService.createBudget({ ...b, userId });
+              set((s) => ({ budgets: s.budgets.map(x => x.id === b.id ? { ...x, id: newId, userId } : x) }));
+            } catch (e) { console.log('reconcile budget failed', e); }
+          }
+        }
+        // Goals
+        for (const g of state.financialGoals) {
+          if (g.userId !== userId && new Date(g.createdAt).getTime() >= cutoff) {
+            try {
+              const newId = await dataSyncService.createFinancialGoal({ ...g, userId });
+              set((s) => ({ financialGoals: s.financialGoals.map(x => x.id === g.id ? { ...x, id: newId, userId } : x) }));
+            } catch (e) { console.log('reconcile goal failed', e); }
+          }
+        }
+        // Personal expenses
+        for (const p of state.personalExpenses) {
+          if (p.userId !== userId && new Date(p.createdAt).getTime() >= cutoff) {
+            try {
+              const newId = await dataSyncService.createPersonalExpense({ ...p, userId });
+              set((s) => ({ personalExpenses: s.personalExpenses.map(x => x.id === p.id ? { ...x, id: newId, userId } : x) }));
+            } catch (e) { console.log('reconcile personal expense failed', e); }
+          }
+        }
       },
     }),
     {

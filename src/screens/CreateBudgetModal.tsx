@@ -21,6 +21,8 @@ import { useUserStore } from '../state/useUserStore';
 import { useExpenseStore } from '../state/useExpenseStore';
 import { getCurrencySymbol, getCurrencyForMode } from '../utils/currencyUtils';
 import { Budget } from '../types';
+import { useUIStore } from "../state/useUIStore";
+import { firebaseAuthService } from "../services/firebase";
 import { LinearGradient } from 'expo-linear-gradient';
 
 interface CreateBudgetModalProps {
@@ -83,13 +85,19 @@ const CreateBudgetModal: React.FC<CreateBudgetModalProps> = ({ visible, onClose,
 
   const handleSubmit = async () => {
     if (!name.trim() || !amount.trim()) {
-      Alert.alert('Error', 'Please fill in all required fields');
+      useUIStore.getState().showBanner({ type: "error", message: "Please fill in all required fields" });
       return;
     }
 
     const numAmount = parseFloat(amount);
     if (isNaN(numAmount) || numAmount <= 0) {
-      Alert.alert('Error', 'Please enter a valid amount');
+      useUIStore.getState().showBanner({ type: "error", message: "Please enter a valid amount" });
+      return;
+    }
+
+    const fbUser = firebaseAuthService.getCurrentUser?.();
+    if (!fbUser) {
+      useUIStore.getState().showBanner({ type: "warning", message: "Please sign in to save your budget" });
       return;
     }
 
@@ -104,22 +112,18 @@ const CreateBudgetModal: React.FC<CreateBudgetModalProps> = ({ visible, onClose,
         currency: getCurrencyForMode(selectedMode, settings.primaryCurrency, settings.homeCurrency),
         period,
         isHomeCountry: selectedMode === 'home',
-        userId: currentUser?.id || '1',
+        userId: fbUser.uid,
         createdAt: now,
         alertThreshold: 80,
         isActive: true,
       };
 
       await addBudget(newBudget);
-      
-      Alert.alert(
-        'Success! 🎉',
-        'Budget created successfully!',
-        [{ text: 'Great!', onPress: onClose }]
-      );
+      useUIStore.getState().showBanner({ type: "success", message: "Budget created successfully" });
+      onClose();
     } catch (error) {
       console.error('Error creating budget:', error);
-      Alert.alert('Error', 'Failed to create budget. Please try again.');
+      useUIStore.getState().showBanner({ type: "error", message: "Failed to create budget. Please try again." });
     } finally {
       setLoading(false);
     }
