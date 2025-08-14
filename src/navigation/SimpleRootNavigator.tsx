@@ -5,6 +5,7 @@ import AuthNavigator from './AuthNavigator';
 import { ThemeProvider } from '../context/ThemeContext';
 import { useUserStore } from '../state/useUserStore';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { firebaseAuthService } from '../services/firebase';
 
 export default function SimpleRootNavigator() {
   const [isLoading, setIsLoading] = useState(true);
@@ -16,6 +17,29 @@ export default function SimpleRootNavigator() {
     console.log('🔄 SimpleRootNavigator mounting...');
     
     const checkAuthenticationState = async () => {
+      // Subscribe to Firebase auth changes
+      const unsub = firebaseAuthService.addAuthStateListener((fbUser) => {
+        if (fbUser) {
+          const mapped = {
+            id: fbUser.uid,
+            name: fbUser.displayName || fbUser.email || 'User',
+            email: fbUser.email || '',
+            createdAt: new Date(),
+            isActive: true,
+            joinedAt: new Date()
+          };
+          const { setCurrentUser: setStoreUser } = useUserStore.getState();
+          setStoreUser(mapped);
+          setCurrentUser(mapped);
+        } else {
+          const { setCurrentUser: setStoreUser } = useUserStore.getState();
+          setStoreUser(null);
+          setCurrentUser(null);
+        }
+        setHasCheckedAuth(true);
+        setIsLoading(false);
+      });
+
       try {
         // Check if user has completed onboarding
         const onboardingCompleted = await AsyncStorage.getItem('onboarding_completed');
@@ -106,7 +130,8 @@ export default function SimpleRootNavigator() {
     console.log('👋 User logged out');
     
     try {
-      // Clear stored authentication data
+      // Sign out of Firebase and clear stored authentication data
+      await firebaseAuthService.signOut();
       await AsyncStorage.removeItem('user_data');
       await AsyncStorage.removeItem('auth_token');
       await AsyncStorage.removeItem('onboarding_completed');

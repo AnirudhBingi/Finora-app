@@ -38,34 +38,12 @@ export default function AuthNavigator({ onAuthSuccess }: AuthNavigatorProps) {
 
   // Handle when onboarding is completed - this should go to main app
   const handleOnboardingComplete = async () => {
-    console.log('🎉 Onboarding completed, navigating to main app');
+    console.log('🎉 Onboarding completed, show login');
     try {
-      // Mark onboarding as completed
       await AsyncStorage.setItem('onboarding_completed', 'true');
-      
-      // Create a mock user for now
-      const mockUser = {
-        id: 'user-completed-onboarding',
-        name: 'Onboarded User',
-        email: 'user@billchop.com',
-        createdAt: new Date(),
-        isActive: true,
-        joinedAt: new Date()
-      };
-      onAuthSuccess(mockUser);
-    } catch (error) {
-      console.error('❌ Error completing onboarding:', error);
-      // Continue anyway
-      const mockUser = {
-        id: 'user-completed-onboarding',
-        name: 'Onboarded User',
-        email: 'user@billchop.com',
-        createdAt: new Date(),
-        isActive: true,
-        joinedAt: new Date()
-      };
-      onAuthSuccess(mockUser);
-    }
+    } catch {}
+    setShowOnboarding(false);
+    setOnboardingCompleted(true);
   };
 
   // Show loading while checking onboarding status
@@ -88,55 +66,7 @@ export default function AuthNavigator({ onAuthSuccess }: AuthNavigatorProps) {
   // If onboarding is completed, show a success screen that leads to main app
   if (onboardingCompleted) {
     return (
-      <View style={{ 
-        flex: 1, 
-        justifyContent: 'center', 
-        alignItems: 'center', 
-        backgroundColor: '#667eea',
-        padding: 20
-      }}>
-        <Text style={{ color: 'white', fontSize: 32, fontWeight: 'bold', marginBottom: 20 }}>
-          🎉 Welcome Back to BillChop!
-        </Text>
-        <Text style={{ color: 'white', fontSize: 18, textAlign: 'center', marginBottom: 40 }}>
-          You've already completed onboarding. Ready to continue splitting expenses!
-        </Text>
-        
-        <TouchableOpacity
-          onPress={() => {
-            // Option to go back to onboarding if needed
-            setShowOnboarding(true);
-            setOnboardingCompleted(false);
-          }}
-          style={{
-            backgroundColor: '#10B981',
-            paddingVertical: 16,
-            paddingHorizontal: 32,
-            borderRadius: 16
-          }}
-        >
-          <Text style={{ color: 'white', fontSize: 18, fontWeight: 'bold' }}>
-            🚀 Continue to BillChop
-          </Text>
-        </TouchableOpacity>
-        
-        <TouchableOpacity
-          onPress={() => {
-            // Option to go back to onboarding if needed
-            setShowOnboarding(true);
-            setOnboardingCompleted(false);
-          }}
-          style={{
-            marginTop: 16,
-            paddingVertical: 12,
-            paddingHorizontal: 24
-          }}
-        >
-          <Text style={{ color: 'white', fontSize: 16, opacity: 0.8 }}>
-            Replay Onboarding
-          </Text>
-        </TouchableOpacity>
-      </View>
+      <UnifiedLoginScreen onAuthSuccess={onAuthSuccess} />
     );
   }
 
@@ -150,7 +80,7 @@ export default function AuthNavigator({ onAuthSuccess }: AuthNavigatorProps) {
 
   return (
     <UnifiedLoginScreen 
-      onAuthSuccess={() => setShowOnboarding(true)} 
+      onAuthSuccess={onAuthSuccess}
     />
   );
 }

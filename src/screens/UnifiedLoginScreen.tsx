@@ -14,9 +14,10 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
+import { firebaseAuthService } from '../services/firebase';
 
 interface LoginScreenProps {
-  onAuthSuccess: () => void;
+  onAuthSuccess: (user: any) => void;
 }
 
 type AuthMode = 'signin' | 'signup' | 'forgot';
@@ -65,63 +66,45 @@ export default function UnifiedLoginScreen({ onAuthSuccess }: LoginScreenProps) 
   };
 
   const handleAuth = async () => {
-    if (!validateForm()) {
-      return;
-    }
-
+    if (!validateForm()) return;
     setLoading(true);
-
     try {
-      // For now, simulate successful authentication
-      console.log(`🔄 Authenticating in ${authMode} mode with:`, { email, name });
-      
-      // Simulate API delay
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      
-      // Create a mock user
-      const mockUser = {
-        id: `user-${Date.now()}`,
-        name: name || email.split('@')[0],
-        email: email,
-        createdAt: new Date(),
-        isActive: true,
-        joinedAt: new Date()
-      };
-
-      console.log('✅ Authentication successful:', mockUser);
-      onAuthSuccess();
-      
-    } catch (error) {
-      console.error('❌ Authentication failed:', error);
-      Alert.alert('Error', 'Authentication failed. Please try again.');
+      if (authMode === 'signin') {
+        const res = await firebaseAuthService.signInWithEmail(email, password);
+        if (res.success && res.user) {
+          onAuthSuccess(res.user);
+          return;
+        }
+        setErrors({ general: res.error || 'Sign in failed' });
+      } else if (authMode === 'signup') {
+        const res = await firebaseAuthService.signUpWithEmail(email, password, name);
+        if (res.success && res.user) {
+          onAuthSuccess(res.user);
+          return;
+        }
+        setErrors({ general: res.error || 'Sign up failed' });
+      } else if (authMode === 'forgot') {
+        const res = await firebaseAuthService.resetPassword(email);
+        if (res.success) {
+          setErrors({ general: 'Password reset email sent.' });
+        } else {
+          setErrors({ general: res.error || 'Reset failed' });
+        }
+      }
     } finally {
       setLoading(false);
     }
   };
 
   const handleQuickDemo = async () => {
-    console.log('🚀 Quick demo mode activated');
     setLoading(true);
-    
     try {
-      // Simulate demo login
-      await new Promise(resolve => setTimeout(resolve, 500));
-      
-      const demoUser = {
-        id: 'demo-user',
-        name: 'Demo User',
-        email: 'demo@billchop.com',
-        createdAt: new Date(),
-        isActive: true,
-        joinedAt: new Date()
-      };
-
-      console.log('🎉 Demo user created:', demoUser);
-      onAuthSuccess();
-      
-    } catch (error) {
-      console.error('❌ Demo failed:', error);
-      Alert.alert('Error', 'Demo mode failed. Please try manual login.');
+      const res = await firebaseAuthService.signInAsGuest();
+      if (res.success && res.user) {
+        onAuthSuccess(res.user);
+      } else {
+        setErrors({ general: res.error || 'Demo sign in failed' });
+      }
     } finally {
       setLoading(false);
     }

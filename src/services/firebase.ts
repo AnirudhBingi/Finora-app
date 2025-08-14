@@ -13,8 +13,9 @@ import {
   sendEmailVerification,
   GoogleAuthProvider,
   signInWithCredential,
-  OAuthProvider
-} from 'firebase/auth';
+  OAuthProvider,
+  signInAnonymously
+ } from 'firebase/auth';
 import { 
   getFirestore, 
   connectFirestoreEmulator,
@@ -187,6 +188,30 @@ export class FirebaseAuthService {
         success: false, 
         error: this.getUserFriendlyErrorMessage(error.code) 
       };
+    }
+  }
+
+  // Sign in anonymously (demo)
+  async signInAsGuest(): Promise<{ success: boolean; user?: any; error?: string }> {
+    try {
+      const cred = await signInAnonymously(this.auth);
+      const user = cred.user;
+      // Create minimal user document if missing
+      const userDoc = await getDoc(doc(db, 'users', user.uid));
+      if (!userDoc.exists()) {
+        await this.createUserDocument(user.uid, {
+          email: null,
+          displayName: 'Demo User',
+          createdAt: serverTimestamp(),
+          lastActiveAt: serverTimestamp(),
+          isActive: true,
+          preferences: { currency: 'USD', language: 'en', notifications: true }
+        });
+      }
+      return { success: true, user: this.mapFirebaseUserToAppUser(user) };
+    } catch (error: any) {
+      console.error('❌ Guest sign in failed:', error);
+      return { success: false, error: this.getUserFriendlyErrorMessage(error.code) };
     }
   }
 

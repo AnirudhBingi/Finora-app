@@ -71,7 +71,7 @@ export const useChoreStore = create<ChoreState>()(
         set((state) => ({ chores: [...state.chores, withCreator], loading: true }));
         try {
           // Create chore in Firebase and get the generated ID
-          const firebaseId = await dataSyncService.createChore(withCreator);
+          const firebaseId = await dataSyncService.createChore(chore);
           
           // Update the chore with the Firebase-generated ID
           set((state) => ({
@@ -670,12 +670,12 @@ export const useChoreStore = create<ChoreState>()(
         
         for (const chore of unsyncedChores) {
           try {
-const firebaseId = await dataSyncService.createChore(withCreator);
+const firebaseId = await dataSyncService.createChore(chore);
             
             // Update the chore with the Firebase ID
             set((state) => ({
               chores: state.chores.map(c => 
-c.id === withCreator.id ? { ...c, id: firebaseId } : c
+c.id === chore.id ? { ...c, id: firebaseId } : c
               )
             }));
             
