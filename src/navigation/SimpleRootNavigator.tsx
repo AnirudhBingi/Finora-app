@@ -31,10 +31,21 @@ export default function SimpleRootNavigator() {
           const { setCurrentUser: setStoreUser } = useUserStore.getState();
           setStoreUser(mapped);
           setCurrentUser(mapped);
+          try {
+            const { subscribeCoreData } = require('../state/useExpenseStore');
+          } catch {}
+          try {
+            const expenseStore = require('../state/useExpenseStore');
+            expenseStore.useExpenseStore.getState().subscribeCoreData(fbUser.uid);
+          } catch (e) { console.log('Expense subscriptions not initialized:', e); }
         } else {
           const { setCurrentUser: setStoreUser } = useUserStore.getState();
           setStoreUser(null);
           setCurrentUser(null);
+          try {
+            const expenseStore = require('../state/useExpenseStore');
+            expenseStore.useExpenseStore.getState().unsubscribeCoreData();
+          } catch {}
         }
         setHasCheckedAuth(true);
         setIsLoading(false);

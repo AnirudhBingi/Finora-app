@@ -5,6 +5,9 @@ import { Expense, Group, Balance, Transaction, PersonalExpense, Budget, Financia
 import { db, firebaseAuthService } from '../services/firebase';
 import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc } from 'firebase/firestore';
 import dataSyncService from '../services/dataSyncService';
+
+// Core subscriptions for expenses/budgets/personal/goals/settlements
+let coreUnsubs: Array<() => void> = [];
 import { calculateFriendBalances, calculateGroupBalances, calculateTotalBalances } from '../utils/balanceCalculator';
 
 // Unified and mathematically correct balance calculation
@@ -142,14 +145,18 @@ interface ExpenseState {
   settleBalance: (fromUserId: string, toUserId: string, amount: number) => Promise<void>;
   
   // Personal expense actions
-  addPersonalExpense: (expense: PersonalExpense) => void;
-  updatePersonalExpense: (expenseId: string, updates: Partial<PersonalExpense>) => void;
-  deletePersonalExpense: (expenseId: string) => void;
+  addPersonalExpense: (expense: PersonalExpense) => Promise<void>;
+  updatePersonalExpense: (expenseId: string, updates: Partial<PersonalExpense>) => Promise<void>;
+  deletePersonalExpense: (expenseId: string) => Promise<void>;
   
   // Budget actions
-  addBudget: (budget: Budget) => void;
-  updateBudget: (budgetId: string, updates: Partial<Budget>) => void;
-  deleteBudget: (budgetId: string) => void;
+  addBudget: (budget: Budget) => Promise<void>;
+  updateBudget: (budgetId: string, updates: Partial<Budget>) => Promise<void>;
+  deleteBudget: (budgetId: string) => Promise<void>;
+  loadBudgetsFromFirebase: (userId: string) => Promise<void>;
+  loadPersonalExpensesFromFirebase: (userId: string) => Promise<void>;
+  subscribeCoreData: (userId: string) => void;
+  unsubscribeCoreData: () => void;
   
   // Goal actions
   addGoal: (goal: FinancialGoal) => void;
@@ -438,33 +445,149 @@ export const useExpenseStore = create<ExpenseState>()(
         }
       },
       
-      addPersonalExpense: (expense) => set((state) => ({
-        personalExpenses: [...state.personalExpenses, expense]
-      })),
+      addPersonalExpense: async (expense) => {
+        const fbUser = firebaseAuthService.getCurrentUser?.() || null;
+        if (!fbUser) { set({ loading: false }); throw new Error("Sign in required to add personal expenses"); }
+        const ensured: PersonalExpense = {
+          ...expense,
+          userId: expense.userId || fbUser.uid,
+          currency: expense.currency || 'USD',
+          date: expense.date || new Date(),
+          createdAt: expense.createdAt || new Date()
+        };
+        set((state) => ({ personalExpenses: [...state.personalExpenses, ensured], loading: true }));
+        try {
+          const firebaseId = await dataSyncService.createPersonalExpense(ensured);
+          set((state) => ({
+            personalExpenses: state.personalExpenses.map(e => e.id === ensured.id ? { ...e, id: firebaseId } : e),
+            loading: false
+          }));
+        } catch (error) {
+          set((state) => ({ personalExpenses: state.personalExpenses.filter(e => e.id !== ensured.id), loading: false }));
+          console.error('Failed to add personal expense:', error);
+        }
+      },
       
-      updatePersonalExpense: (expenseId, updates) => set((state) => ({
-        personalExpenses: state.personalExpenses.map(e => 
-          e.id === expenseId ? { ...e, ...updates } : e
-        )
-      })),
+      updatePersonalExpense: async (expenseId, updates) => {
+        const fbUser = firebaseAuthService.getCurrentUser?.() || null;
+        if (!fbUser) { set({ loading: false }); throw new Error("Sign in required to update personal expenses"); }
+        const prev = get().personalExpenses;
+        set((state) => ({
+          personalExpenses: state.personalExpenses.map(e => e.id === expenseId ? { ...e, ...updates } : e),
+          loading: true
+        }));
+        try {
+          await dataSyncService.updatePersonalExpense(expenseId, updates);
+          set({ loading: false });
+        } catch (error) {
+          set({ personalExpenses: prev, loading: false });
+          console.error('Failed to update personal expense:', error);
+        }
+      },
       
-      deletePersonalExpense: (expenseId) => set((state) => ({
-        personalExpenses: state.personalExpenses.filter(e => e.id !== expenseId)
-      })),
+      deletePersonalExpense: async (expenseId) => {
+        const prev = get().personalExpenses;
+        set((state) => ({ personalExpenses: state.personalExpenses.filter(e => e.id !== expenseId), loading: true }));
+        try {
+          await dataSyncService.deletePersonalExpense(expenseId);
+          set({ loading: false });
+        } catch (error) {
+          set({ personalExpenses: prev, loading: false });
+          console.error('Failed to delete personal expense:', error);
+        }
+      },
       
-      addBudget: (budget) => set((state) => ({
-        budgets: [...state.budgets, budget]
-      })),
+      addBudget: async (budget) => {
+        const prev = get().budgets;
+        set((state) => ({ budgets: [...state.budgets, budget], loading: true }));
+        try {
+          const firebaseId = await dataSyncService.createBudget(budget);
+          set((state) => ({
+            budgets: state.budgets.map(b => b.id === budget.id ? { ...b, id: firebaseId } : b),
+            loading: false
+          }));
+        } catch (error) {
+          set({ budgets: prev, loading: false });
+          console.error('Failed to add budget:', error);
+        }
+      },
       
-      updateBudget: (budgetId, updates) => set((state) => ({
-        budgets: state.budgets.map(b => 
-          b.id === budgetId ? { ...b, ...updates } : b
-        )
-      })),
+      updateBudget: async (budgetId, updates) => {
+        const prev = get().budgets;
+        set((state) => ({
+          budgets: state.budgets.map(b => b.id === budgetId ? { ...b, ...updates } : b),
+          loading: true
+        }));
+        try {
+          await dataSyncService.updateBudget(budgetId, updates);
+          set({ loading: false });
+        } catch (error) {
+          set({ budgets: prev, loading: false });
+          console.error('Failed to update budget:', error);
+        }
+      },
       
-      deleteBudget: (budgetId) => set((state) => ({
-        budgets: state.budgets.filter(b => b.id !== budgetId)
-      })),
+      deleteBudget: async (budgetId) => {
+        const prev = get().budgets;
+        set((state) => ({ budgets: state.budgets.filter(b => b.id !== budgetId), loading: true }));
+        try {
+          await dataSyncService.deleteBudget(budgetId);
+          set({ loading: false });
+        } catch (error) {
+          set({ budgets: prev, loading: false });
+          console.error('Failed to delete budget:', error);
+        }
+      },
+
+      loadBudgetsFromFirebase: async (userId: string) => {
+        try {
+          const budgets = await dataSyncService.getBudgets(userId);
+          set({ budgets, loading: false });
+        } catch (error) {
+          console.error('Failed to load budgets from Firebase:', error);
+          set({ loading: false });
+        }
+      },
+
+      loadPersonalExpensesFromFirebase: async (userId: string) => {
+        try {
+          const personalExpenses = await dataSyncService.getPersonalExpenses(userId);
+          set({ personalExpenses, loading: false });
+        } catch (error) {
+          console.error('Failed to load personal expenses from Firebase:', error);
+          set({ loading: false });
+        }
+      },
+
+      subscribeCoreData: (userId: string) => {
+        try {
+          coreUnsubs.forEach(u => u());
+          coreUnsubs = [];
+          const unsubExpenses = dataSyncService.onExpensesChange(userId, (expenses) => {
+            set({ expenses, balances: calculateBalancesFromExpenses(expenses) });
+          });
+          const unsubPersonal = dataSyncService.onPersonalExpensesChange(userId, (items) => {
+            set({ personalExpenses: items });
+          });
+          const unsubBudgets = dataSyncService.onBudgetsChange(userId, (items) => {
+            set({ budgets: items });
+          });
+          const unsubGoals = dataSyncService.onFinancialGoalsChange(userId, (items) => {
+            set({ financialGoals: items });
+          });
+          const unsubSettle = dataSyncService.onSettlementsChange(userId, (txs) => {
+            set({ transactions: txs });
+          });
+          coreUnsubs = [unsubExpenses, unsubPersonal, unsubBudgets, unsubGoals, unsubSettle];
+        } catch (e) {
+          console.error('Failed to subscribe core data:', e);
+        }
+      },
+
+      unsubscribeCoreData: () => {
+        coreUnsubs.forEach(u => u());
+        coreUnsubs = [];
+      },
       
       addGoal: (goal) => set((state) => ({
         financialGoals: [...state.financialGoals, goal]
@@ -625,7 +748,7 @@ export const useExpenseStore = create<ExpenseState>()(
           };
         }
         
-        const balanceByPerson = [];
+        const balanceByPerson: Array<{ userId: string; amount: number; type: 'owes' | 'owed'; sharedExpenses: Expense[]; groups: string[]; }> = [];
         
         // Process people who owe this user
         Object.entries(balance.owedBy).forEach(([debtorId, amount]) => {
@@ -635,7 +758,7 @@ export const useExpenseStore = create<ExpenseState>()(
              (expense.paidBy === debtorId && expense.splitBetween.includes(userId)))
           );
           
-          const groups = [...new Set(sharedExpenses.map(e => e.groupId).filter(Boolean))];
+          const groups = [...new Set(sharedExpenses.map(e => e.groupId).filter((g): g is string => Boolean(g)))] as string[];
           
           balanceByPerson.push({
             userId: debtorId,
@@ -654,7 +777,7 @@ export const useExpenseStore = create<ExpenseState>()(
              (expense.paidBy === creditorId && expense.splitBetween.includes(userId)))
           );
           
-          const groups = [...new Set(sharedExpenses.map(e => e.groupId).filter(Boolean))];
+          const groups = [...new Set(sharedExpenses.map(e => e.groupId).filter((g): g is string => Boolean(g)))] as string[];
           
           balanceByPerson.push({
             userId: creditorId,

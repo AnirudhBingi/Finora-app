@@ -708,7 +708,6 @@ class DataSyncService {
       const q = query(
         budgetsRef,
         where('userId', '==', userId),
-        where('isActive', '==', true),
         orderBy('createdAt', 'desc')
       );
       const querySnapshot = await getDocs(q);
@@ -724,6 +723,26 @@ class DataSyncService {
     } catch (error) {
       console.error('Error fetching budgets:', error);
       return [];
+    }
+  }
+
+  async updateBudget(budgetId: string, updates: Partial<Budget>): Promise<void> {
+    try {
+      const ref = doc(getFirestoreDb(), 'budgets', budgetId);
+      await updateDoc(ref, sanitizeForFirestore(updates));
+    } catch (error) {
+      console.error('Error updating budget:', error);
+      throw error;
+    }
+  }
+
+  async deleteBudget(budgetId: string): Promise<void> {
+    try {
+      const ref = doc(getFirestoreDb(), 'budgets', budgetId);
+      await deleteDoc(ref);
+    } catch (error) {
+      console.error('Error deleting budget:', error);
+      throw error;
     }
   }
 
@@ -1377,6 +1396,91 @@ class DataSyncService {
       });
       callback(groups);
     });
+  }
+
+  // Subscriptions for personal expenses
+  onPersonalExpensesChange(userId: string, callback: (expenses: PersonalExpense[]) => void) {
+    const ref = collection(getFirestoreDb(), 'personalExpenses');
+    const q = query(ref, where('userId', '==', userId), orderBy('createdAt', 'desc'));
+    return onSnapshot(q, (snap) => {
+      const items = snap.docs.map(doc => {
+        const d = doc.data();
+        return {
+          ...d,
+          id: doc.id,
+          createdAt: d.createdAt?.toDate() || new Date(),
+          date: d.date?.toDate() || new Date()
+        } as PersonalExpense;
+      });
+      callback(items);
+    });
+  }
+
+  // Subscriptions for budgets
+  onBudgetsChange(userId: string, callback: (budgets: Budget[]) => void) {
+    const ref = collection(getFirestoreDb(), 'budgets');
+    const q = query(ref, where('userId', '==', userId), orderBy('createdAt', 'desc'));
+    return onSnapshot(q, (snap) => {
+      const items = snap.docs.map(doc => {
+        const d = doc.data();
+        return {
+          ...d,
+          id: doc.id,
+          createdAt: d.createdAt?.toDate() || new Date()
+        } as Budget;
+      });
+      callback(items);
+    });
+  }
+
+  // Subscriptions for financial goals
+  onFinancialGoalsChange(userId: string, callback: (goals: FinancialGoal[]) => void) {
+    const ref = collection(getFirestoreDb(), 'financialGoals');
+    const q = query(ref, where('userId', '==', userId), orderBy('createdAt', 'desc'));
+    return onSnapshot(q, (snap) => {
+      const items = snap.docs.map(doc => {
+        const d = doc.data();
+        return {
+          ...d,
+          id: doc.id,
+          createdAt: d.createdAt?.toDate() || new Date(),
+          targetDate: d.targetDate?.toDate() || new Date()
+        } as FinancialGoal;
+      });
+      callback(items);
+    });
+  }
+
+  // Subscriptions for settlements (both directions)
+  onSettlementsChange(userId: string, callback: (transactions: Transaction[]) => void) {
+    const ref = collection(getFirestoreDb(), 'settlements');
+    const qFrom = query(ref, where('fromUserId', '==', userId), orderBy('createdAt', 'desc'));
+    const qTo = query(ref, where('toUserId', '==', userId), orderBy('createdAt', 'desc'));
+
+    const toTx = (docSnap: any): Transaction => {
+      const d = docSnap.data();
+      return {
+        ...d,
+        id: docSnap.id,
+        date: d.createdAt?.toDate() || new Date(),
+        createdAt: d.createdAt?.toDate() || new Date(),
+        type: 'settlement'
+      } as Transaction;
+    };
+
+    const txMap: Record<string, Transaction> = {};
+
+    const unsubFrom = onSnapshot(qFrom, (snap) => {
+      snap.docs.forEach(ds => { txMap[ds.id] = toTx(ds); });
+      callback(Object.values(txMap));
+    });
+
+    const unsubTo = onSnapshot(qTo, (snap) => {
+      snap.docs.forEach(ds => { txMap[ds.id] = toTx(ds); });
+      callback(Object.values(txMap));
+    });
+
+    return () => { unsubFrom(); unsubTo(); };
   }
 
   // Enhanced Batch Operations

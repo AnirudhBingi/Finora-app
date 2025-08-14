@@ -39,6 +39,21 @@ export interface GoalProgress {
 }
 
 export class BudgetGoalTracker {
+  private FALLBACK_RATES: Record<string, number> = {
+    USD: 1.0,
+    EUR: 0.92,
+    GBP: 0.78,
+    INR: 83.0,
+    AUD: 1.5,
+    CAD: 1.36,
+  };
+
+  private convertSync(amount: number, from: string, to: string): number {
+    if (!from || !to || from === to) return amount;
+    const fromRate = this.FALLBACK_RATES[from] || 1;
+    const toRate = this.FALLBACK_RATES[to] || 1;
+    return amount * (toRate / fromRate);
+  }
   
   // Track budget usage across all expense sources
   calculateBudgetUsage(
@@ -62,7 +77,7 @@ export class BudgetGoalTracker {
       new Date(expense.date) <= budgetEndDate
     );
     
-    const personalSpent = relevantPersonalExpenses.reduce((sum, exp) => sum + exp.amount, 0);
+    const personalSpent = relevantPersonalExpenses.reduce((sum, exp) => sum + this.convertSync(exp.amount, exp.currency, budget.currency), 0);
     
     // Calculate split expenses where user participated (their share only)
     const relevantSplitExpenses = splitExpenses.filter(expense =>
@@ -76,7 +91,7 @@ export class BudgetGoalTracker {
     const splitExpenseSpent = relevantSplitExpenses.reduce((sum, expense) => {
       // Calculate user's share of the split expense
       const userShare = this.calculateUserShareOfExpense(expense, currentUserId);
-      return sum + userShare;
+      return sum + this.convertSync(userShare, expense.currency, budget.currency);
     }, 0);
     
     // Calculate settlements related to this category (money paid out)
@@ -87,7 +102,7 @@ export class BudgetGoalTracker {
       new Date(transaction.date) <= budgetEndDate
     );
     
-    const settlementSpent = relevantSettlements.reduce((sum, settlement) => sum + settlement.amount, 0);
+    const settlementSpent = relevantSettlements.reduce((sum, settlement) => sum + this.convertSync(settlement.amount, settlement.currency, budget.currency), 0);
     
     // Total spending calculation
     const totalSpent = personalSpent + splitExpenseSpent + settlementSpent;
