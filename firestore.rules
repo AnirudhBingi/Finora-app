@@ -6,10 +6,135 @@ service cloud.firestore {
     // Allow all authenticated users to read/write during development
     // This enables full testing of all features with multiple users
     
-    match /{document=**} {
-      allow read, write: if request.auth != null;
+    // ===== PRODUCTION SECURITY RULES =====
+    // Users - read for any authed user; write only to own doc
+    match /users/{userId} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && request.auth.uid == userId;
     }
-    
+
+    // Groups - members can read; creator can write; anyone authed can create
+    match /groups/{groupId} {
+      allow read: if request.auth != null &&
+        (request.auth.uid in resource.data.members || resource.data.createdBy == request.auth.uid);
+      allow write: if request.auth != null && resource.data.createdBy == request.auth.uid;
+      allow create: if request.auth != null;
+    }
+
+    // Expenses - involved users can read; payer or creator can write; authed can create
+    match /expenses/{expenseId} {
+      allow read: if request.auth != null && (
+        request.auth.uid in resource.data.splitBetween ||
+        resource.data.paidBy == request.auth.uid ||
+        resource.data.createdBy == request.auth.uid
+      );
+      allow write: if request.auth != null && (
+        resource.data.paidBy == request.auth.uid ||
+        resource.data.createdBy == request.auth.uid
+      );
+      allow create: if request.auth != null;
+    }
+
+    // Personal finances - only owner
+    match /personalExpenses/{expenseId} {
+      allow read, write: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow create: if request.auth != null;
+    }
+    match /budgets/{budgetId} {
+      allow read, write: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow create: if request.auth != null;
+    }
+    match /financialGoals/{goalId} {
+      allow read, write: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow create: if request.auth != null;
+    }
+
+    // Chores - assigned or creator can read/write; authed can create
+    match /chores/{choreId} {
+      allow read: if request.auth != null && (
+        resource.data.assignedTo == request.auth.uid ||
+        resource.data.createdBy == request.auth.uid
+      );
+      allow write: if request.auth != null && (
+        resource.data.assignedTo == request.auth.uid ||
+        resource.data.createdBy == request.auth.uid
+      );
+      allow create: if request.auth != null;
+    }
+
+    // Community
+    match /community_members/{memberId} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow create: if request.auth != null;
+    }
+    match /community_insights/{insightId} {
+      allow read: if request.auth != null;
+      allow write, create: if request.auth != null;
+    }
+    match /dependency_scores/{scoreId} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow create: if request.auth != null;
+    }
+
+    // Friends system
+    match /friendRequests/{requestId} {
+      allow read, write: if request.auth != null && (
+        resource.data.fromUserId == request.auth.uid || resource.data.toUserId == request.auth.uid
+      );
+      allow create: if request.auth != null;
+    }
+    match /friends/{friendshipId} {
+      allow read, write: if request.auth != null && (
+        resource.data.userId == request.auth.uid || resource.data.friendId == request.auth.uid
+      );
+      allow create: if request.auth != null;
+    }
+
+    // Rides
+    match /favoriteRiders/{riderId} {
+      allow read, write: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow create: if request.auth != null;
+    }
+    match /activeRides/{rideId} {
+      allow read, write: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow create: if request.auth != null;
+    }
+    match /rideHistory/{historyId} {
+      allow read, write: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow create: if request.auth != null;
+    }
+
+    // Notifications
+    match /notifications/{notificationId} {
+      allow read: if request.auth != null && (
+        resource.data.userId == request.auth.uid || resource.data.createdBy == request.auth.uid
+      );
+      allow write, create: if request.auth != null;
+      allow delete: if request.auth != null && (
+        resource.data.userId == request.auth.uid || resource.data.createdBy == request.auth.uid
+      );
+    }
+
+    // Analytics & Insights
+    match /spendingInsights/{insightId} {
+      allow read, write: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow create: if request.auth != null;
+    }
+    match /analytics/{analyticsId} {
+      allow read, write: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow create: if request.auth != null;
+    }
+    match /predictions/{predictionId} {
+      allow read, write: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow create: if request.auth != null;
+    }
+
+    // Chat messages (allow authed usage)
+    match /chatMessages/{messageId} {
+      allow read, write, create: if request.auth != null;
+    }
     // ===== PRODUCTION SECURITY RULES =====
     // TODO: Before deploying to production, replace the above rule with these specific rules:
     

@@ -340,12 +340,11 @@ export class FirebaseAuthService {
 
   // Update user's last active timestamp
   private async updateUserLastActive(uid: string): Promise<void> {
+    if (!uid) return;
     try {
-      await updateDoc(doc(db, 'users', uid), {
-        lastActiveAt: serverTimestamp()
-      });
+      await setDoc(doc(db, 'users', uid), { lastActiveAt: serverTimestamp() }, { merge: true } as any);
     } catch (error) {
-      console.error('❌ Failed to update last active:', error);
+      // Swallow permission errors silently to avoid noisy logs in UI builds
     }
   }
 

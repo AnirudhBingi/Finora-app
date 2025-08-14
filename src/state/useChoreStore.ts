@@ -67,11 +67,16 @@ export const useChoreStore = create<ChoreState>()(
           set({ loading: false });
           throw new Error("Sign in required to add chores");
         }
-        const withCreator = chore.createdBy ? chore : { ...chore, createdBy: firebaseUser.uid };
-        set((state) => ({ chores: [...state.chores, withCreator], loading: true }));
+        if (!chore.groupId) {
+          set({ loading: false });
+          throw new Error("Please select a group before adding a chore");
+        }
+        const ensured = chore.createdBy ? chore : { ...chore, createdBy: firebaseUser.uid };
+        const ensuredWithStatus = ensured.status ? ensured : { ...ensured, status: 'pending' } as any;
+        set((state) => ({ chores: [...state.chores, ensuredWithStatus], loading: true }));
         try {
           // Create chore in Firebase and get the generated ID
-          const firebaseId = await dataSyncService.createChore(chore);
+          const firebaseId = await dataSyncService.createChore(ensuredWithStatus);
           
           // Update the chore with the Firebase-generated ID
           set((state) => ({
@@ -81,7 +86,7 @@ export const useChoreStore = create<ChoreState>()(
             loading: false
           }));
         } catch (error) {
-          set((state) => ({ chores: state.chores.filter(c => c.id !== withCreator.id), loading: false }));
+          set((state) => ({ chores: state.chores.filter(c => c.id !== ensuredWithStatus.id), loading: false }));
           console.error('Failed to add chore:', error);
         }
       },
