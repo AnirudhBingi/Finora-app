@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Expense, Group, Balance, Transaction, PersonalExpense, Budget, FinancialGoal, SpendingInsight, User } from '../types';
-import { db } from '../services/firebase';
+import { db, firebaseAuthService } from '../services/firebase';
 import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc } from 'firebase/firestore';
 import dataSyncService from '../services/dataSyncService';
 import { calculateFriendBalances, calculateGroupBalances, calculateTotalBalances } from '../utils/balanceCalculator';
@@ -195,7 +195,21 @@ export const useExpenseStore = create<ExpenseState>()(
       loading: false,
       
       addExpense: async (expense) => {
-        const newExpenses = [...get().expenses, expense];
+        const fbUser = firebaseAuthService.getCurrentUser?.() || null;
+        if (!fbUser) {
+          set({ loading: false });
+          throw new Error("Sign in required to add expenses");
+        }
+        const ensured = {
+          ...expense,
+          createdBy: (expense as any).createdBy || fbUser.uid,
+          paidBy: expense.paidBy || fbUser.uid,
+          splitBetween: Array.from(new Set([...(expense.splitBetween || []), expense.paidBy || fbUser.uid, fbUser.uid])),
+          currency: expense.currency || 'USD',
+          date: expense.date || new Date(),
+          isDraft: expense.isDraft ?? false,
+        } as Expense;
+        const newExpenses = [...get().expenses, ensured];
         const newBalances = calculateBalancesFromExpenses(newExpenses);
         
         set({
@@ -206,20 +220,20 @@ export const useExpenseStore = create<ExpenseState>()(
         
         try {
           // Create expense in Firebase and get the generated ID
-          const firebaseId = await dataSyncService.createExpense(expense);
+          const firebaseId = await dataSyncService.createExpense(ensured);
           
           // Update the expense with the Firebase-generated ID
           set((state) => ({
             expenses: state.expenses.map(e => 
-              e.id === expense.id ? { ...e, id: firebaseId } : e
+              e.id === ensured.id ? { ...e, id: firebaseId } : e
             ),
             balances: calculateBalancesFromExpenses(state.expenses.map(e => 
-              e.id === expense.id ? { ...e, id: firebaseId } : e
+              e.id === ensured.id ? { ...e, id: firebaseId } : e
             )),
             loading: false
           }));
         } catch (error) {
-          const revertedExpenses = get().expenses.filter(e => e.id !== expense.id);
+          const revertedExpenses = get().expenses.filter(e => e.id !== ensured.id);
           set({
             expenses: revertedExpenses,
             balances: calculateBalancesFromExpenses(revertedExpenses),
@@ -230,6 +244,8 @@ export const useExpenseStore = create<ExpenseState>()(
       },
       
       updateExpense: async (expenseId, updates) => {
+        const fbUser = firebaseAuthService.getCurrentUser?.() || null;
+        if (!fbUser) { set({ loading: false }); throw new Error("Sign in required to update expenses"); }
         const prevExpenses = get().expenses;
         set((state) => {
           const updatedExpenses = state.expenses.map(e =>
@@ -251,6 +267,8 @@ export const useExpenseStore = create<ExpenseState>()(
       },
       
       deleteExpense: async (expenseId) => {
+        const fbUser = firebaseAuthService.getCurrentUser?.() || null;
+        if (!fbUser) { set({ loading: false }); throw new Error("Sign in required to delete expenses"); }
         const prevExpenses = get().expenses;
         set((state) => {
           const filteredExpenses = state.expenses.filter(e => e.id !== expenseId);

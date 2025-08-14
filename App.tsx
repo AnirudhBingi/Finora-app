@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react';
 import { NotificationService } from './src/services/notificationService';
 import 'react-native-get-random-values'; // Required for UUID generation
 import { View, Text, TouchableOpacity } from 'react-native'; // Added missing imports
+import { useFonts } from 'expo-font';
 
 // Error boundary component to catch any rendering errors
 class ErrorBoundary extends React.Component<
@@ -89,6 +90,9 @@ const SafeThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 };
 
 export default function App() {
+  const [fontsLoaded] = useFonts({
+    Ionicons: require('@expo/vector-icons/build/vendor/react-native-vector-icons/Fonts/Ionicons.ttf'),
+  });
   const [isReady, setIsReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -125,7 +129,7 @@ export default function App() {
   }, []);
 
   // Show loading while initializing
-  if (!isReady) {
+  if (!isReady || !fontsLoaded) {
     return (
       <View style={{
         flex: 1,
