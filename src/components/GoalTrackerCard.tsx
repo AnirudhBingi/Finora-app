@@ -8,6 +8,7 @@ import { useExpenseStore } from '../state/useExpenseStore';
 import { useUserStore } from '../state/useUserStore';
 import { budgetGoalTracker, GoalProgress } from '../services/BudgetGoalTracker';
 import GlassCard from './GlassCard';
+import { useUIStore } from '../state/useUIStore';
 import { cn } from '../utils/cn';
 import Animated, { FadeInUp } from 'react-native-reanimated';
 
@@ -32,6 +33,7 @@ export default function GoalTrackerCard({ selectedMode, currentCurrency }: GoalT
   } = useExpenseStore();
   
   const [goalProgresses, setGoalProgresses] = useState<GoalProgress[]>([]);
+  const { showBanner, showConfirm } = useUIStore();
   const [showAddMoneyModal, setShowAddMoneyModal] = useState(false);
   const [selectedGoalId, setSelectedGoalId] = useState<string>('');
   const [addMoneyAmount, setAddMoneyAmount] = useState('');
@@ -66,7 +68,7 @@ export default function GoalTrackerCard({ selectedMode, currentCurrency }: GoalT
     const alerts = budgetGoalTracker.generateGoalProgressAlerts(progresses);
     alerts.forEach(alert => {
       if (alert.type === 'success') {
-        Alert.alert('🎉 Goal Achieved!', alert.message);
+        showBanner({ type: "success", message: alert.message });
       }
     });
   };
@@ -79,7 +81,7 @@ export default function GoalTrackerCard({ selectedMode, currentCurrency }: GoalT
   const confirmAddMoney = async () => {
     const amount = parseFloat(addMoneyAmount);
     if (isNaN(amount) || amount <= 0) {
-      Alert.alert('Invalid Amount', 'Please enter a valid amount');
+      showBanner({ type: "error", message: "Please enter a valid amount" });
       return;
     }
 
@@ -112,29 +114,25 @@ export default function GoalTrackerCard({ selectedMode, currentCurrency }: GoalT
       
       updateGoal(goal.id, updatedGoal);
       
-      Alert.alert('Success!', `Added ${currentCurrency.symbol}${amount.toFixed(2)} to ${goal.title}`);
+      showBanner({ type: "success", message: `Added ${currentCurrency.symbol}${amount.toFixed(2)} to ${goal.title}` });
       setShowAddMoneyModal(false);
       setAddMoneyAmount('');
       setSelectedGoalId('');
       
     } catch (error) {
-      Alert.alert('Error', 'Failed to add money to goal');
+      showBanner({ type: "error", message: "Failed to add money to goal" });
     }
   };
 
   const handleDeleteGoal = (goalId: string) => {
-    Alert.alert(
-      'Delete Goal',
-      'Are you sure you want to delete this goal?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { 
-          text: 'Delete', 
-          style: 'destructive',
-          onPress: () => deleteGoal(goalId)
-        }
-      ]
-    );
+    showConfirm({
+      title: "Delete Goal",
+      message: "Are you sure you want to delete this goal?",
+      confirmText: "Delete",
+      cancelText: "Cancel",
+      variant: "destructive",
+      onConfirm: () => deleteGoal(goalId)
+    });
   };
 
   const renderGoalItem = ({ item: progress }: { item: GoalProgress }) => {

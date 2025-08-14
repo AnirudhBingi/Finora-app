@@ -1,8 +1,11 @@
 import React from 'react';
 import { View, ScrollView } from 'react-native';
 import { useUserStore } from '../state/useUserStore';
+import { useUIStore } from '../state/useUIStore';
 import { cn } from '../utils/cn';
 import TopBar, { HomeTopBar, ScreenTopBar, ModalTopBar } from './TopBar';
+import InlineBanner from './InlineBanner';
+import ConfirmModal from './ConfirmModal';
 
 interface ScreenLayoutProps {
   children: React.ReactNode;
@@ -29,6 +32,7 @@ export default function ScreenLayout({
 }: ScreenLayoutProps) {
   const { settings } = useUserStore();
   const isDark = settings.theme === 'dark';
+  const { banner, hideBanner, confirm, hideConfirm, setConfirmLoading } = useUIStore();
 
   const defaultBgColor = isDark ? '#111827' : '#F3F4F6';
   const bgColor = backgroundColor || defaultBgColor;
@@ -56,7 +60,20 @@ export default function ScreenLayout({
   return (
     <View className="flex-1" style={{ backgroundColor: bgColor }}>
       {renderTopBar()}
-      
+
+      {/* Inline global banner */}
+      {banner ? (
+        <View className="px-4 pt-2">
+          <InlineBanner
+            type={banner.type}
+            message={banner.message}
+            actionLabel={banner.actionLabel}
+            onAction={banner.onAction}
+            onClose={hideBanner}
+          />
+        </View>
+      ) : null}
+
       {scrollable ? (
         <ScrollView 
           className={contentStyle}
@@ -70,6 +87,19 @@ export default function ScreenLayout({
           {children}
         </View>
       )}
+
+      {/* Global confirm modal */}
+      <ConfirmModal
+        visible={!!confirm?.visible}
+        title={confirm?.title}
+        message={confirm?.message}
+        confirmText={confirm?.confirmText}
+        cancelText={confirm?.cancelText}
+        variant={confirm?.variant}
+        loading={!!confirm?.loading}
+        onClose={hideConfirm}
+        onConfirm={confirm?.onConfirm}
+      />
     </View>
   );
 }

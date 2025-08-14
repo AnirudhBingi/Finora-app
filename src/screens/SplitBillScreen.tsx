@@ -16,6 +16,7 @@ import { aiAssistant } from '../services/AIAssistantService';
 import { getOpenAIClient } from '../api/openai';
 import { ScreenTopBar } from '../components/TopBar';
 import PeoplePicker from '../components/PeoplePicker';
+import { useUIStore } from '../state/useUIStore';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 type SplitBillRouteProp = RouteProp<RootStackParamList, 'SplitBill'>;
@@ -83,6 +84,7 @@ export default function SplitBillScreen() {
   const route = useRoute<SplitBillRouteProp>();
   const { currentUser, settings, friends } = useUserStore();
   const { groups, addExpense, updateExpense } = useExpenseStore();
+  const { showBanner, showConfirm } = useUIStore();
   
   // Check if we're editing an existing expense
   const editExpense = route.params?.editExpense;
@@ -243,7 +245,7 @@ export default function SplitBillScreen() {
       );
 
       if (selectedItems.length === 0) {
-        Alert.alert('Error', 'Please select at least one item to split');
+        showBanner({ type: "error", message: "Please select at least one item to split" });
         return;
       }
 
@@ -281,7 +283,7 @@ export default function SplitBillScreen() {
 
         if (isEditing && editExpense) {
           updateExpense(editExpense.id, expense);
-          Alert.alert('Success!', 'Expense updated and balances recalculated');
+          showBanner({ type: "success", message: "Expense updated and balances recalculated" });
         } else {
           addExpense(expense);
         }
@@ -297,12 +299,12 @@ export default function SplitBillScreen() {
 
     // Manual mode: Regular expense creation
     if (!title.trim() || !amount.trim() || parseFloat(amount) <= 0) {
-      Alert.alert('Error', 'Please fill in title and amount');
+      showBanner({ type: "error", message: "Please fill in title and amount" });
       return;
     }
 
     if (splitters.length === 0) {
-      Alert.alert('Error', 'Please select people to split with');
+      showBanner({ type: "error", message: "Please select people to split with" });
       return;
     }
 
@@ -310,7 +312,7 @@ export default function SplitBillScreen() {
     if (splitMethod === 'percentage') {
       const totalPercentage = Object.values(splitPercentages).reduce((sum, p) => sum + p, 0);
       if (Math.abs(totalPercentage - 100) > 0.1) {
-        Alert.alert('Error', 'Total percentage must equal 100%');
+        showBanner({ type: "error", message: "Total percentage must equal 100%" });
         return;
       }
     }
@@ -318,7 +320,7 @@ export default function SplitBillScreen() {
     if (splitMethod === 'custom') {
       const totalAmount = Object.values(splitAmounts).reduce((sum, a) => sum + a, 0);
       if (Math.abs(totalAmount - parseFloat(amount)) > 0.01) {
-        Alert.alert('Error', 'Total custom amounts must equal the expense amount');
+        showBanner({ type: "error", message: "Total custom amounts must equal the expense amount" });
         return;
       }
     }
@@ -343,9 +345,9 @@ export default function SplitBillScreen() {
     };
 
     addExpense(expense);
-    Alert.alert('Success', 'Bill split successfully!', [
-      { text: 'OK', onPress: () => navigation.goBack() }
-    ]);
+    showBanner({ type: "success", message: "Bill split successfully" });
+    
+    navigation.goBack();
   };
 
   const toggleFriend = (friendId: string) => {
@@ -494,34 +496,18 @@ INCLUDE ALL ITEMS - be comprehensive, not conservative.`
         setAmount(analysisData.total?.toString() || '');
         setDescription(`Receipt from ${analysisData.merchant} with ${processedItems.length} items`);
         
-        Alert.alert(
-          'Receipt Analyzed!', 
-          `Found ${processedItems.length} items. Review and select which ones to split.`
-        );
+        showBanner({ type: "success", message: `Found ${processedItems.length} items. Review and select which ones to split.` });
         
       } catch (parseError) {
         console.error('JSON Parse Error:', parseError);
         console.error('Raw response:', analysisText);
         
-        Alert.alert(
-          'Analysis Issue', 
-          'AI response needs processing. Using sample data for demo.',
-          [
-            { text: 'OK', onPress: useMockReceiptData }
-          ]
-        );
+        showConfirm({ title: "Analysis Issue", message: "AI response needs processing. Use demo data?", confirmText: "Use Demo Data", cancelText: "Cancel", onConfirm: useMockReceiptData });
       }
       
     } catch (error) {
       console.error('Receipt analysis error:', error);
-      Alert.alert(
-        'Analysis Failed', 
-        'Could not analyze receipt. Would you like to try with demo data?',
-        [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Use Demo Data', onPress: useMockReceiptData }
-        ]
-      );
+      showConfirm({ title: "Analysis Failed", message: "Could not analyze receipt. Try demo data?", confirmText: "Use Demo Data", cancelText: "Cancel", onConfirm: useMockReceiptData });
     } finally {
       setIsScanning(false);
     }
@@ -557,18 +543,14 @@ INCLUDE ALL ITEMS - be comprehensive, not conservative.`
     setDescription('Sample Walmart receipt with comprehensive item breakdown');
     setReceiptMode(true);
     
-    Alert.alert(
-      'Demo Receipt Loaded!', 
-      `16 items from Walmart receipt ready for selective splitting.`,
-      [{ text: 'OK' }]
-    );
+    showBanner({ type: "info", message: "Demo receipt loaded. 16 items ready for selective splitting." });
   };
 
   // Image picker without fixed aspect ratio
   const pickImage = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== 'granted') {
-      Alert.alert('Permission needed', 'Please grant access to photos to scan receipts');
+      showBanner({ type: "warning", message: "Please grant access to photos to scan receipts" });
       return;
     }
 
@@ -588,7 +570,7 @@ INCLUDE ALL ITEMS - be comprehensive, not conservative.`
   const takePhoto = async () => {
     const { status } = await ImagePicker.requestCameraPermissionsAsync();
     if (status !== 'granted') {
-      Alert.alert('Camera Permission', 'Please grant camera access to scan receipts');
+      showBanner({ type: "warning", message: "Please grant camera access to scan receipts" });
       return;
     }
 

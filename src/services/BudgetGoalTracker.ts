@@ -152,7 +152,7 @@ export class BudgetGoalTracker {
       new Date(expense.date) >= new Date(goal.createdAt)
     );
     
-    const personalContributions = relevantPersonalIncome.reduce((sum, income) => sum + income.amount, 0);
+    const personalContributions = relevantPersonalIncome.reduce((sum, income) => sum + this.convertSync(income.amount, income.currency, goal.currency), 0);
     
     // Money received from split expenses (when user paid and got reimbursed)
     const splitRefunds = splitExpenses.filter(expense =>
@@ -162,8 +162,9 @@ export class BudgetGoalTracker {
     );
     
     const splitRefundsAmount = splitRefunds.reduce((sum, expense) => {
-      const userShare = expense.amount / expense.splitBetween.length;
-      return sum + (expense.amount - userShare); // Amount others owe back to user
+      const userShare = this.calculateUserShareOfExpense(expense, currentUserId);
+      const owedBack = expense.amount - userShare;
+      return sum + this.convertSync(owedBack, expense.currency, goal.currency);
     }, 0);
     
     // Settlements received (money coming in)
@@ -173,10 +174,11 @@ export class BudgetGoalTracker {
       new Date(transaction.date) >= new Date(goal.createdAt)
     );
     
-    const settlementReceived = relevantSettlements.reduce((sum, settlement) => sum + settlement.amount, 0);
+    const settlementReceived = relevantSettlements.reduce((sum, settlement) => sum + this.convertSync(settlement.amount, settlement.currency, goal.currency), 0);
     
     // Total saved calculation
-    const totalSaved = goal.currentAmount + personalContributions + splitRefundsAmount + settlementReceived;
+    const currentAmountConverted = this.convertSync(goal.currentAmount, goal.currency, goal.currency);
+    const totalSaved = currentAmountConverted + personalContributions + splitRefundsAmount + settlementReceived;
     const progressPercentage = (totalSaved / goal.targetAmount) * 100;
     const isCompleted = totalSaved >= goal.targetAmount;
     const remainingAmount = goal.targetAmount - totalSaved;

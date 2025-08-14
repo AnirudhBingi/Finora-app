@@ -9,6 +9,7 @@ import { useUserStore } from '../state/useUserStore';
 import { useExpenseStore } from '../state/useExpenseStore';
 import { useRideLoggerStore } from '../state/useRideLoggerStore';
 import { cn } from '../utils/cn';
+import { useUIStore } from '../state/useUIStore';
 import Animated, { FadeInUp } from 'react-native-reanimated';
 import * as Location from 'expo-location';
 import AddFavoriteRiderModal from '../components/AddFavoriteRiderModal';
@@ -55,12 +56,12 @@ export default function RideLoggerScreen() {
   const userId = currentUser?.id || '';
   const rideStats = getRideStats(userId);
 
+  const { showBanner } = useUIStore();
   useEffect(() => {
-    // Request location permissions
     (async () => {
       const { status } = await Location.requestForegroundPermissionsAsync();
       if (status !== 'granted') {
-        Alert.alert('Permission Required', 'Location permission is needed for ride tracking');
+        showBanner({ type: "warning", message: "Location permission is needed for ride tracking" });
       }
     })();
   }, []);
@@ -93,7 +94,7 @@ export default function RideLoggerScreen() {
       };
 
       addExpense(expense);
-      Alert.alert('Ride Logged!', `Added $${rider.rate.toFixed(2)} ride for ${rider.name}`);
+      showBanner({ type: "success", message: `Added ${rider.rate.toFixed(2)} ride for ${rider.name}` });
     } else {
       // Per-mile rate - start GPS tracking
       try {
@@ -104,9 +105,9 @@ export default function RideLoggerScreen() {
           rate: favoriteRiders.find(r => r.id === riderId)?.rate || 0.5,
           rateType: 'per_mile'
         });
-        Alert.alert('Ride Started!', 'GPS tracking enabled. Tap stop when you reach destination.');
+        showBanner({ type: "info", message: "GPS tracking enabled. Tap stop when you reach destination." });
       } catch (error) {
-        Alert.alert('Error', 'Could not start GPS tracking');
+        showBanner({ type: "error", message: "Could not start GPS tracking" });
       }
     }
   };
@@ -160,9 +161,9 @@ export default function RideLoggerScreen() {
       };
 
       addExpense(expense);
-      Alert.alert('Ride Completed!', `${rider?.name} owes you $${totalAmount.toFixed(2)} for ${distance.toFixed(1)} miles`);
+      showBanner({ type: "success", message: `${rider?.name || 'Rider'} owes you ${totalAmount.toFixed(2)} for ${distance.toFixed(1)} miles` });
     } catch (error) {
-      Alert.alert('Error', 'Could not complete ride tracking');
+      showBanner({ type: "error", message: "Could not complete ride tracking" });
     }
   };
 
@@ -181,7 +182,7 @@ export default function RideLoggerScreen() {
   function handleQuickAddFavorite(user: User) {
     const alreadyFavorite = favoriteRiders.some(r => r.id === user.id);
     if (alreadyFavorite) {
-      Alert.alert('Info', `${user.name} is already a favorite rider.`);
+      showBanner({ type: "info", message: `${user.name} is already a favorite rider.` });
       return;
     }
     addFavoriteRider({
@@ -195,7 +196,7 @@ export default function RideLoggerScreen() {
       totalEarnings: 0,
       createdAt: new Date()
     });
-    Alert.alert('Success', `${user.name} added as favorite rider!`);
+    showBanner({ type: "success", message: `${user.name} added as favorite rider!` });
   }
 
   return (
