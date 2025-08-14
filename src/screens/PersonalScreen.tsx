@@ -277,14 +277,14 @@ export default function PersonalScreen() {
   };
 
   const handleDeleteTransaction = (expense: PersonalExpense) => {
-    Alert.alert(
-      'Delete Transaction',
-      'Are you sure you want to delete this transaction?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Delete', style: 'destructive', onPress: () => deletePersonalExpense(expense.id) }
-      ]
-    );
+    useUIStore.getState().showConfirm({
+      title: "Delete Transaction",
+      message: "Are you sure you want to delete this transaction?",
+      variant: "destructive",
+      confirmText: "Delete",
+      cancelText: "Cancel",
+      onConfirm: () => deletePersonalExpense(expense.id)
+    });
   };
 
   const handleEditBudget = (budget: Budget) => {
@@ -293,14 +293,14 @@ export default function PersonalScreen() {
   };
 
   const handleDeleteBudget = (budget: Budget) => {
-    Alert.alert(
-      'Delete Budget',
-      `Are you sure you want to delete the ${budget.category} budget?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Delete', style: 'destructive', onPress: () => deleteBudget(budget.id) }
-      ]
-    );
+    useUIStore.getState().showConfirm({
+      title: "Delete Budget",
+      message: "Are you sure you want to delete the " + budget.category + " budget?",
+      variant: "destructive",
+      confirmText: "Delete",
+      cancelText: "Cancel",
+      onConfirm: () => deleteBudget(budget.id)
+    });
   };
 
   const handleEditGoal = (goal: FinancialGoal) => {
@@ -309,14 +309,14 @@ export default function PersonalScreen() {
   };
 
   const handleDeleteGoal = (goal: FinancialGoal) => {
-    Alert.alert(
-      'Delete Goal',
-      `Are you sure you want to delete the "${goal.title}" goal?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Delete', style: 'destructive', onPress: () => deleteGoal(goal.id) }
-      ]
-    );
+    useUIStore.getState().showConfirm({
+      title: "Delete Goal",
+      message: "Are you sure you want to delete the \"" + goal.title + "\" goal?",
+      variant: "destructive",
+      confirmText: "Delete",
+      cancelText: "Cancel",
+      onConfirm: () => deleteGoal(goal.id)
+    });
   };
 
   // Currency Selection Screen

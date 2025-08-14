@@ -1413,7 +1413,7 @@ class DataSyncService {
   // Subscriptions for personal expenses
   onPersonalExpensesChange(userId: string, callback: (expenses: PersonalExpense[]) => void, onError?: (error: any) => void) {
     const ref = collection(getFirestoreDb(), 'personalExpenses');
-    const q = query(ref, where('userId', '==', userId), orderBy('createdAt', 'desc'));
+    const q = query(ref, where('userId', '==', userId), orderBy('date', 'desc'));
     return onSnapshot(
       q,
       (snap) => {
@@ -1719,7 +1719,7 @@ class DataSyncService {
       const q = query(
         personalExpensesRef,
         where('userId', '==', userId),
-        orderBy('createdAt', 'desc')
+        orderBy('date', 'desc')
       );
       const querySnapshot = await getDocs(q);
       
