@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
+
 import {
   View,
   Text,
   TextInput,
   ScrollView,
   Pressable,
-  Alert,
   Dimensions,
   Animated,
   KeyboardAvoidingView,
@@ -15,7 +15,6 @@ import {
   Modal,
   FlatList,
   SafeAreaView,
-  TouchableOpacity,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -37,6 +36,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 // import * as Haptics from 'expo-haptics'; // Temporarily disabled
 import * as ImagePicker from 'expo-image-picker';
 import CurrencyService from '../services/CurrencyService';
+import { useUIStore } from '../state/useUIStore';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -99,6 +99,7 @@ const RevolutionaryPersonalFinanceModal: React.FC<RevolutionaryPersonalFinanceMo
 }) => {
   const { currentUser, settings } = useUserStore();
   const { addPersonalExpense, updatePersonalExpense } = useExpenseStore();
+  const { showBanner } = useUIStore();
   
   const isDark = settings.theme === 'dark';
 
@@ -177,18 +178,18 @@ const RevolutionaryPersonalFinanceModal: React.FC<RevolutionaryPersonalFinanceMo
   // Handle unsaved changes warning
   const handleClose = () => {
     if (hasUnsavedChanges) {
-      Alert.alert(
-        'Discard Changes?',
-        'You have unsaved changes. Are you sure you want to leave?',
-        [
-          { text: 'Keep Editing', style: 'cancel' },
-          {
-            text: 'Discard',
-            style: 'destructive',
-            onPress: () => onClose(),
-          },
-        ]
-      );
+      try {
+        useUIStore.getState().showConfirm({
+          title: "Discard changes?",
+          message: "You have unsaved changes.",
+          variant: "destructive",
+          confirmText: "Discard",
+          cancelText: "Keep Editing",
+          onConfirm: () => onClose(),
+        });
+      } catch {
+        onClose();
+      }
     } else {
       onClose();
     }
@@ -226,7 +227,7 @@ const RevolutionaryPersonalFinanceModal: React.FC<RevolutionaryPersonalFinanceMo
       }
     } catch (error) {
       console.error('Error selecting photo:', error);
-      Alert.alert('Error', 'Could not select photo. Please try again.');
+      try { useUIStore.getState().showBanner({ type: "error", message: "Could not select photo. Please try again." }); } catch {}
     }
   };
 
@@ -237,12 +238,12 @@ const RevolutionaryPersonalFinanceModal: React.FC<RevolutionaryPersonalFinanceMo
 
   const handleSave = async () => {
     if (!title.trim() || !amount.trim() || parseFloat(amount) <= 0) {
-      Alert.alert('Error', 'Please fill in title and amount');
+      try { useUIStore.getState().showBanner({ type: "error", message: "Please fill in title and amount" }); } catch {}
       return;
     }
 
     if (!currentUser?.id) {
-      Alert.alert('Error', 'User not found. Please try again.');
+      try { useUIStore.getState().showBanner({ type: "warning", message: "Sign in required to save transactions" }); } catch {}
       return;
     }
 
@@ -274,9 +275,8 @@ const RevolutionaryPersonalFinanceModal: React.FC<RevolutionaryPersonalFinanceMo
         };
 
         updatePersonalExpense(editExpense.id, updatedExpense);
-        Alert.alert('Success!', 'Transaction updated successfully', [
-          { text: 'OK', onPress: () => onClose() }
-        ]);
+        try { useUIStore.getState().showBanner({ type: "success", message: "Transaction updated successfully" }); } catch {}
+        onClose();
       } else {
         // Create new transaction
         const expense: PersonalExpense = {
@@ -295,12 +295,13 @@ const RevolutionaryPersonalFinanceModal: React.FC<RevolutionaryPersonalFinanceMo
         };
 
         addPersonalExpense(expense);
+        try { useUIStore.getState().showBanner({ type: "success", message: "Transaction added" }); } catch {}
         onClose();
       }
       
     } catch (error) {
       console.error('Error saving expense:', error);
-      Alert.alert('Error', 'Failed to save expense. Please try again.');
+      try { useUIStore.getState().showBanner({ type: "error", message: "Failed to save transaction. Please try again." }); } catch {}
     }
   };
 
@@ -343,7 +344,7 @@ const RevolutionaryPersonalFinanceModal: React.FC<RevolutionaryPersonalFinanceMo
               borderBottomWidth: 1,
               borderBottomColor: isDark ? '#374151' : '#E5E7EB',
             }}>
-              <TouchableOpacity
+              <Pressable
                 onPress={handleClose}
                 style={{
                   padding: 8,
@@ -352,13 +353,13 @@ const RevolutionaryPersonalFinanceModal: React.FC<RevolutionaryPersonalFinanceMo
                 }}
               >
                 <Ionicons name="close" size={24} color={isDark ? '#FFFFFF' : '#111827'} />
-              </TouchableOpacity>
+              </Pressable>
               <Text style={{
                 fontSize: 18,
                 fontWeight: '600',
                 color: isDark ? '#FFFFFF' : '#111827',
               }}>{editExpense ? 'Edit Transaction' : (selectedType === 'income' ? 'Add Income' : 'Add Expense')}</Text>
-              <TouchableOpacity
+              <Pressable
                 onPress={handleSave}
                 disabled={!title.trim() || !amount.trim() || parseFloat(amount) <= 0}
                 style={{
@@ -380,7 +381,7 @@ const RevolutionaryPersonalFinanceModal: React.FC<RevolutionaryPersonalFinanceMo
                 }}>
                   {editExpense ? 'Save' : (selectedType === 'income' ? 'Add' : 'Add')}
                 </Text>
-              </TouchableOpacity>
+              </Pressable>
             </View>
             
             {/* Pull to close indicator */}

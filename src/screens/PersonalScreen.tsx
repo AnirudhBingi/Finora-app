@@ -26,6 +26,8 @@ import { cn } from '../utils/cn';
 import Animated, { FadeInUp } from 'react-native-reanimated';
 import CurrencyService from '../services/CurrencyService';
 import FinancialCoachingCard from '../components/FinancialCoachingCard';
+import InlineBanner from '../components/InlineBanner';
+import { useUIStore } from '../state/useUIStore';
 
 import { ScreenTopBar } from '../components/TopBar';
 
@@ -57,6 +59,7 @@ export default function PersonalScreen() {
     deleteBudget,
     deleteGoal
   } = useExpenseStore();
+  const { banner, hideBanner } = useUIStore();
   
       // Modal states
     const [showAddIncomeModal, setShowAddIncomeModal] = useState(false);
@@ -414,6 +417,17 @@ export default function PersonalScreen() {
         rightIcon="swap-horizontal"
         onRightPress={() => setSelectedMode('selection')}
       />
+      {banner ? (
+        <View className="px-4 pt-2">
+          <InlineBanner
+            type={banner.type}
+            message={banner.message}
+            actionLabel={banner.actionLabel}
+            onAction={banner.onAction}
+            onClose={hideBanner}
+          />
+        </View>
+      ) : null}
       <ScrollView 
         className="flex-1" 
         showsVerticalScrollIndicator={false}

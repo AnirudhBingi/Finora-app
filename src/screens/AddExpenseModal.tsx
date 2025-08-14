@@ -3,9 +3,8 @@ import {
   View,
   Text,
   TextInput,
-  TouchableOpacity,
+  Pressable,
   ScrollView,
-  Alert,
   StyleSheet,
   SafeAreaView,
   Modal,
@@ -19,6 +18,7 @@ import { useUserStore } from '../state/useUserStore';
 import { useExpenseStore } from '../state/useExpenseStore';
 import { getCurrencySymbol, getCurrencyForMode } from '../utils/currencyUtils';
 import { PersonalExpense } from '../types';
+import { useUIStore } from '../state/useUIStore';
 
 const { width, height } = Dimensions.get('window');
 
@@ -54,16 +54,17 @@ const AddExpenseModal: React.FC<AddExpenseModalProps> = ({ visible, onClose, sel
 
   const handleSubmit = async () => {
     if (!title.trim() || !amount.trim()) {
-      Alert.alert('Error', 'Please fill in all required fields');
+      try { useUIStore.getState().showBanner({ type: "error", message: "Please fill in all required fields" }); } catch {}
       return;
     }
 
     const numAmount = parseFloat(amount);
     if (isNaN(numAmount) || numAmount <= 0) {
-      Alert.alert('Error', 'Please enter a valid amount');
+      try { useUIStore.getState().showBanner({ type: "error", message: "Please enter a valid amount" }); } catch {}
       return;
     }
 
+    if (!currentUser?.id) { try { useUIStore.getState().showBanner({ type: "warning", message: "Sign in to add expense" }); } catch {} return; }
     setLoading(true);
     try {
       const now = new Date();
@@ -75,7 +76,7 @@ const AddExpenseModal: React.FC<AddExpenseModalProps> = ({ visible, onClose, sel
         description: description.trim(),
         currency: getCurrencyForMode(selectedMode, settings.primaryCurrency, settings.homeCurrency),
         isHomeCountry: selectedMode === 'home',
-        userId: currentUser?.id || '1',
+        userId: currentUser.id,
         createdAt: now,
         type: 'expense',
         date: now,
@@ -83,14 +84,11 @@ const AddExpenseModal: React.FC<AddExpenseModalProps> = ({ visible, onClose, sel
 
       await addPersonalExpense(newExpense);
       
-      Alert.alert(
-        'Success! 🎉',
-        'Expense added successfully!',
-        [{ text: 'Great!', onPress: onClose }]
-      );
+      try { useUIStore.getState().showBanner({ type: "success", message: "Expense added successfully" }); } catch {}
+      onClose();
     } catch (error) {
       console.error('Error adding expense:', error);
-      Alert.alert('Error', 'Failed to add expense. Please try again.');
+      try { useUIStore.getState().showBanner({ type: "error", message: "Failed to add expense. Please try again." }); } catch {}
     } finally {
       setLoading(false);
     }
@@ -105,17 +103,18 @@ const AddExpenseModal: React.FC<AddExpenseModalProps> = ({ visible, onClose, sel
 
   const handleCancel = () => {
     if (title.trim() || amount.trim() || description.trim()) {
-      Alert.alert(
-        'Discard Changes?',
-        'You have unsaved changes. Are you sure you want to discard them?',
-        [
-          { text: 'Keep Editing', style: 'cancel' },
-          { text: 'Cancel', style: 'destructive', onPress: () => {
-            handleReset();
-            onClose();
-          }},
-        ]
-      );
+      try {
+        useUIStore.getState().showConfirm({
+          title: "Discard Changes?",
+          message: "You have unsaved changes. Are you sure you want to discard them?",
+          variant: "destructive",
+          confirmText: "Discard",
+          cancelText: "Keep Editing",
+          onConfirm: () => { handleReset(); onClose(); }
+        });
+      } catch {
+        onClose();
+      }
     } else {
       onClose();
     }
@@ -134,11 +133,11 @@ const AddExpenseModal: React.FC<AddExpenseModalProps> = ({ visible, onClose, sel
         >
           {/* Header */}
           <View style={styles.header}>
-            <TouchableOpacity onPress={handleCancel} style={styles.headerButton}>
+            <Pressable onPress={handleCancel} style={styles.headerButton}>
               <Ionicons name="close" size={24} color="#666" />
-            </TouchableOpacity>
+            </Pressable>
             <Text style={styles.headerTitle}>Add Expense</Text>
-            <TouchableOpacity 
+            <Pressable 
               onPress={handleSubmit} 
               style={[styles.headerButton, loading && styles.headerButtonDisabled]}
               disabled={loading}
@@ -148,7 +147,7 @@ const AddExpenseModal: React.FC<AddExpenseModalProps> = ({ visible, onClose, sel
               ) : (
                 <Text style={styles.saveButtonText}>Save</Text>
               )}
-            </TouchableOpacity>
+            </Pressable>
           </View>
 
           <ScrollView 
