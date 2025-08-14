@@ -1734,7 +1734,7 @@ class DataSyncService {
   // Community member location queries
   async getCommunityMembersByLocation(city: string, country: string): Promise<CommunityMember[]> {
     try {
-      const membersRef = collection(getFirestoreDb(), 'communityMembers');
+      const membersRef = collection(getFirestoreDb(), 'community_members');
       const q = query(
         membersRef,
         where('location.city', '==', city),
@@ -1765,9 +1765,9 @@ class DataSyncService {
       // Delete from all collections
       const collections = [
         'users',
-        'communityMembers',
+        'community_members',
         'dependencyScores',
-        'reliabilityScores',
+        'reliability_scores',
         'personalExpenses',
         'budgets',
         'financialGoals',
