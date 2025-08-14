@@ -17,9 +17,9 @@ import {
   DependencyScore,
   ReliabilityScore
 } from '../types';
-import { useUserStore } from '../state/useUserStore';
-import { useExpenseStore } from '../state/useExpenseStore';
-import { useChoreStore } from '../state/useChoreStore';
+// removed unused import useUserStore
+// removed unused import useExpenseStore
+// removed unused import useChoreStore
 
 export class CommunityIntegrationService {
   private usersCollection = collection(db, 'users');
@@ -159,12 +159,7 @@ export class CommunityIntegrationService {
         let sharedExpenses = 0;
         const sharedInterests: string[] = [];
 
-        // Check budget compatibility
-        if (user.settings?.monthlyBudget) {
-          const budgetDiff = Math.abs(user.settings.monthlyBudget - (preferences.budget.min + preferences.budget.max) / 2);
-          if (budgetDiff <= 200) compatibilityScore += 30;
-          else if (budgetDiff <= 500) compatibilityScore += 15;
-        }
+        // Check budget compatibility (no per-user monthly budget available in current User type)
 
         // Check shared expenses
         const sharedExpensesQuery = query(
@@ -181,16 +176,7 @@ export class CommunityIntegrationService {
           }
         });
 
-        // Check shared interests
-        if (user.settings?.interests) {
-          const userInterests = user.settings.interests;
-          preferences.lifestyle.forEach(interest => {
-            if (userInterests.includes(interest)) {
-              sharedInterests.push(interest);
-              compatibilityScore += 5;
-            }
-          });
-        }
+        // Check shared interests (not available on current User type). Skipping interest matching.
 
         // Add reliability score
         const reliabilityScore = await this.getUserReliabilityScore(user.id);
@@ -313,8 +299,8 @@ export class CommunityIntegrationService {
       // Sort trending items by engagement
       trendingItems.sort((a, b) => (b.likes + b.comments) - (a.likes + a.comments));
 
-      // Get recommended items based on user's interests and budget
-      const userBudget = user.settings?.monthlyBudget || 1000;
+      // Get recommended items based on budget (fallback default)
+      const userBudget = 1000;
       const recommendedItems = areaItems.filter(item => {
         if (item.marketplaceDetails) {
           const price = item.marketplaceDetails.price;

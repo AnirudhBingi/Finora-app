@@ -12,7 +12,8 @@ import {
   Image
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useTheme } from '../contexts/ThemeContext';
+import { useUIStore } from "../state/useUIStore";
+import { useTheme } from "../context/ThemeContext";
 import { useUserStore } from '../state/useUserStore';
 import { communityPostService } from '../services/communityPostService';
 import { CommunityPost } from '../types';
@@ -27,8 +28,10 @@ interface CreatePostModalProps {
 }
 
 export default function CreatePostModal({ visible, onClose, onPostCreated }: CreatePostModalProps) {
-  const { colors, isDark } = useTheme();
+  const { colors: themeColors, isDark } = useTheme();
+  const colors: any = { ...themeColors, text: themeColors.textPrimary, textSecondary: themeColors.textSecondary };
   const { currentUser } = useUserStore();
+  const { showBanner } = useUIStore();
   
   const [createType, setCreateType] = useState<'post' | 'marketplace' | 'room' | 'roommate'>('post');
   const [title, setTitle] = useState('');
@@ -99,7 +102,7 @@ export default function CreatePostModal({ visible, onClose, onPostCreated }: Cre
         setImages([...images, result.assets[0].uri]);
       }
     } catch (error) {
-      Alert.alert('Error', 'Failed to pick image');
+      showBanner({ type: "error", message: "Failed to pick image" });
     }
   };
 
@@ -109,26 +112,26 @@ export default function CreatePostModal({ visible, onClose, onPostCreated }: Cre
 
   const validateForm = (): boolean => {
     if (!title.trim() || !content.trim()) {
-      Alert.alert('Error', 'Please fill in all required fields');
+      showBanner({ type: "error", message: "Please fill in all required fields" });
       return false;
     }
 
     switch (createType) {
       case 'marketplace':
         if (!price.trim()) {
-          Alert.alert('Error', 'Please enter a price');
+          showBanner({ type: "error", message: "Please enter a price" });
           return false;
         }
         break;
       case 'room':
         if (!rent.trim()) {
-          Alert.alert('Error', 'Please enter rent amount');
+          showBanner({ type: "error", message: "Please enter rent amount" });
           return false;
         }
         break;
       case 'roommate':
         if (!budgetMin.trim() || !budgetMax.trim()) {
-          Alert.alert('Error', 'Please enter budget range');
+          showBanner({ type: "error", message: "Please enter budget range" });
           return false;
         }
         break;
@@ -147,7 +150,7 @@ export default function CreatePostModal({ visible, onClose, onPostCreated }: Cre
         userName: currentUser.name,
         userProfilePicture: currentUser.profilePicture,
         userReliabilityScore: 85, // Mock score - integrate with actual service
-        type: createType === 'room' ? 'accommodation' : createType === 'roommate' ? 'roommate_search' : createType,
+        type: createType === 'room' ? 'accommodation' : createType === 'roommate' ? 'roommate_search' : createType === 'post' ? 'general' : createType,
         title: title.trim(),
         content: content.trim(),
         images,
@@ -204,11 +207,11 @@ export default function CreatePostModal({ visible, onClose, onPostCreated }: Cre
       }
 
       const postId = await communityPostService.createPost(postData);
-      Alert.alert('Success', 'Post created successfully!');
+       showBanner({ type: "success", message: "Post created successfully" });
       onPostCreated(postId);
       handleClose();
     } catch (error) {
-      Alert.alert('Error', 'Failed to create post. Please try again.');
+       showBanner({ type: "error", message: "Failed to create post. Please try again." });
     } finally {
       setIsLoading(false);
     }
