@@ -57,14 +57,33 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 // Firebase configuration
 export const firebaseConfig = {
-  apiKey: "AIzaSyADPWbJhD3zMUjCPQwpKXNgA2np1kvpIZE",
-  authDomain: "billchop-f89a5.firebaseapp.com",
-  projectId: "billchop-f89a5",
-  storageBucket: "billchop-f89a5.appspot.com",
-  messagingSenderId: "443074497945",
-  appId: "1:443074497945:web:915665efaa86e6d14a5708",
-  measurementId: "G-50C6L2T57B"
+  apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY,
+  authDomain: process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN,
+  projectId: process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID,
+  storageBucket: process.env.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: process.env.EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID,
+  appId: process.env.EXPO_PUBLIC_FIREBASE_APP_ID,
+  measurementId: process.env.EXPO_PUBLIC_FIREBASE_MEASUREMENT_ID
 };
+
+// Validate environment variables
+const requiredEnvVars = [
+  'EXPO_PUBLIC_FIREBASE_API_KEY',
+  'EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN',
+  'EXPO_PUBLIC_FIREBASE_PROJECT_ID',
+  'EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET',
+  'EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID',
+  'EXPO_PUBLIC_FIREBASE_APP_ID'
+];
+
+requiredEnvVars.forEach(envVar => {
+  if (!process.env[envVar]) {
+    console.error(`❌ Missing required environment variable: ${envVar}`);
+    throw new Error(`Missing required environment variable: ${envVar}`);
+  }
+});
+
+console.log('✅ Firebase configuration loaded from environment variables');
 
 // Initialize Firebase
 const app = initializeApp(firebaseConfig);

@@ -18,7 +18,7 @@ import { useTheme } from '../context/ThemeContext';
 import Animated, { FadeInUp } from 'react-native-reanimated';
 import { BlurView } from 'expo-blur';
 import { cn } from '../utils/cn';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+
 
 export default function UserAccountScreen() {
   const navigation = useNavigation();
@@ -135,37 +135,8 @@ export default function UserAccountScreen() {
     );
   };
 
-  const handleSignOut = async () => {
-    Alert.alert(
-      'Sign Out',
-      'Are you sure you want to sign out?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Sign Out',
-          onPress: async () => {
-            setLoading(true);
-            try {
-              // Clear all stored authentication data
-              await AsyncStorage.removeItem('user_data');
-              await AsyncStorage.removeItem('auth_token');
-              await AsyncStorage.removeItem('onboarding_completed');
-              
-              // Clear user store and set signout flag
-              setCurrentUser(null);
-              setHasManuallySignedOut(true);
-              
-              console.log('✅ User signed out successfully');
-            } catch (error) {
-              Alert.alert('Error', 'Failed to sign out');
-            } finally {
-              setLoading(false);
-            }
-          }
-        }
-      ]
-    );
-  };
+  // Note: Sign out is handled through the main Settings screen
+  // This ensures a single, consistent logout path
 
   const renderSettingItem = (
     title: string,
@@ -382,10 +353,10 @@ export default function UserAccountScreen() {
         </Text>
 
         {renderSettingItem(
-          'Sign Out',
-          'Sign out of your account',
-          'log-out',
-          handleSignOut
+          'Account Settings',
+          'Manage your account preferences',
+          'settings',
+          () => navigation.navigate('Settings')
         )}
 
         {renderSettingItem(

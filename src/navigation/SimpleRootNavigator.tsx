@@ -49,13 +49,8 @@ export default function SimpleRootNavigator() {
             console.log('Expense subscriptions not initialized:', e); 
           }
           
-          // Store user data in AsyncStorage for persistence
-          try {
-            AsyncStorage.setItem('user_data', JSON.stringify(mapped));
-            AsyncStorage.setItem('auth_token', `token_${fbUser.uid}_${Date.now()}`);
-          } catch (e) {
-            console.warn('Failed to store user data:', e);
-          }
+          // Note: User data persistence is handled by the Firebase auth state listener
+          // No need to manually store in AsyncStorage here
         } else {
           // User is NOT authenticated with Firebase
           console.log('👋 User signed out, clearing all data');
@@ -73,13 +68,8 @@ export default function SimpleRootNavigator() {
             console.log('Failed to clear expense subscriptions:', e);
           }
           
-          // Clear AsyncStorage
-          try {
-            AsyncStorage.removeItem('user_data');
-            AsyncStorage.removeItem('auth_token');
-          } catch (e) {
-            console.warn('Failed to clear stored data:', e);
-          }
+          // Note: AsyncStorage clearing is handled by the Firebase auth state listener
+          // No need to manually clear here
         }
         
         setHasCheckedAuth(true);
