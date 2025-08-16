@@ -205,21 +205,6 @@ export default function SimpleRootNavigator() {
     console.log('🎯 SimpleRootNavigator rendering AppNavigator for user:', currentUser.name);
     return (
       <View style={{ flex: 1 }}>
-        {/* Add a simple logout button at the top for testing */}
-        <View style={{ 
-          position: 'absolute', 
-          top: 50, 
-          right: 20, 
-          zIndex: 1000,
-          backgroundColor: 'rgba(0,0,0,0.7)',
-          borderRadius: 20,
-          padding: 8
-        }}>
-          <TouchableOpacity onPress={handleUserLogout}>
-            <Text style={{ color: 'white', fontSize: 12 }}>Logout</Text>
-          </TouchableOpacity>
-        </View>
-        
         {/* Wrap AppNavigator with ThemeProvider */}
         <ThemeProvider>
           <AppNavigator />

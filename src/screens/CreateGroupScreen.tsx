@@ -45,12 +45,17 @@ export default function CreateGroupScreen() {
       return;
     }
 
+    if (!currentUser?.id) {
+      Alert.alert('Error', 'You must be signed in to create a group');
+      return;
+    }
+
     const newGroup: Group = {
       id: Date.now().toString(),
       name: groupName.trim(),
       description: description.trim(),
       members: selectedMembers,
-      createdBy: currentUser?.id || '',
+      createdBy: currentUser.id, // Use the current user ID (should be Firebase UID)
       createdAt: new Date(),
       isActive: true,
       type: groupType,
@@ -63,6 +68,7 @@ export default function CreateGroupScreen() {
     };
 
     try {
+      console.log('🔐 Creating group with user ID:', currentUser.id);
       await addGroup(newGroup);
       
       Alert.alert(
@@ -71,6 +77,7 @@ export default function CreateGroupScreen() {
         [{ text: 'OK', onPress: () => navigation.goBack() }]
       );
     } catch (error) {
+      console.error('❌ Group creation failed:', error);
       Alert.alert('Error', 'Failed to create group. Please try again.');
     }
   };

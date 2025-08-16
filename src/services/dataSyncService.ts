@@ -16,7 +16,7 @@ import {
   writeBatch,
   Timestamp
 } from 'firebase/firestore';
-import { db } from './firebase';
+import { db, getAuthInstance } from './firebase';
 
 // Lazy load Firebase db instance to prevent module-level initialization
 function getFirestoreDb() {
@@ -492,14 +492,43 @@ class DataSyncService {
   // Enhanced Groups with Firebase
   async createGroup(group: Group): Promise<string> {
     try {
-      const groupsRef = collection(getFirestoreDb(), 'groups');
-      const docRef = await addDoc(groupsRef, sanitizeForFirestore({
+      // Ensure we have a valid group with createdBy field
+      if (!group.createdBy) {
+        throw new Error('Group must have a createdBy field');
+      }
+
+      // Check Firebase authentication state
+      const auth = getAuthInstance();
+      const currentUser = auth.currentUser;
+      
+      if (!currentUser) {
+        throw new Error('User not authenticated with Firebase');
+      }
+
+      // Ensure the createdBy field matches the Firebase UID for security rules
+      const groupData = {
         ...group,
+        createdBy: currentUser.uid, // Use Firebase UID for security rules
+        members: group.members.map(memberId => 
+          memberId === group.createdBy ? currentUser.uid : memberId
+        ), // Update member IDs to use Firebase UIDs
         createdAt: serverTimestamp()
-      }));
+      };
+
+      console.log('🔐 Creating group in Firestore:', {
+        name: groupData.name,
+        createdBy: groupData.createdBy,
+        members: groupData.members,
+        firebaseUID: currentUser.uid
+      });
+
+      const groupsRef = collection(getFirestoreDb(), 'groups');
+      const docRef = await addDoc(groupsRef, sanitizeForFirestore(groupData));
+      
+      console.log('✅ Group created successfully with ID:', docRef.id);
       return docRef.id;
     } catch (error) {
-      console.error('Error creating group:', error);
+      console.error('❌ Error creating group in Firestore:', error);
       throw error;
     }
   }
@@ -690,14 +719,35 @@ class DataSyncService {
   // Enhanced Budget Management
   async createBudget(budget: Budget): Promise<string> {
     try {
-      const budgetsRef = collection(getFirestoreDb(), 'budgets');
-      const docRef = await addDoc(budgetsRef, sanitizeForFirestore({
+      // Check Firebase authentication state to ensure proper UID usage
+      const auth = getAuthInstance();
+      const currentUser = auth.currentUser;
+      
+      if (!currentUser) {
+        throw new Error('User not authenticated with Firebase');
+      }
+
+      // Ensure the userId field matches the Firebase UID for security rules
+      const budgetData = {
         ...budget,
+        userId: currentUser.uid, // Always use Firebase UID
         createdAt: serverTimestamp()
-      }));
+      };
+
+      console.log('🔐 Creating budget in Firestore:', {
+        name: budgetData.name,
+        amount: budgetData.amount,
+        userId: budgetData.userId,
+        firebaseUID: currentUser.uid
+      });
+
+      const budgetsRef = collection(getFirestoreDb(), 'budgets');
+      const docRef = await addDoc(budgetsRef, sanitizeForFirestore(budgetData));
+      
+      console.log('✅ Budget created successfully with ID:', docRef.id);
       return docRef.id;
     } catch (error) {
-      console.error('Error creating budget:', error);
+      console.error('❌ Error creating budget in Firestore:', error);
       throw error;
     }
   }
@@ -749,15 +799,36 @@ class DataSyncService {
   // Enhanced Financial Goals Management
   async createFinancialGoal(goal: FinancialGoal): Promise<string> {
     try {
-      const goalsRef = collection(getFirestoreDb(), 'financialGoals');
-      const docRef = await addDoc(goalsRef, sanitizeForFirestore({
+      // Check Firebase authentication state to ensure proper UID usage
+      const auth = getAuthInstance();
+      const currentUser = auth.currentUser;
+      
+      if (!currentUser) {
+        throw new Error('User not authenticated with Firebase');
+      }
+
+      // Ensure the userId field matches the Firebase UID for security rules
+      const goalData = {
         ...goal,
+        userId: currentUser.uid, // Always use Firebase UID
         createdAt: serverTimestamp(),
         targetDate: Timestamp.fromDate(goal.targetDate)
-      }));
+      };
+
+      console.log('🔐 Creating financial goal in Firestore:', {
+        name: goalData.name,
+        targetAmount: goalData.targetAmount,
+        userId: goalData.userId,
+        firebaseUID: currentUser.uid
+      });
+
+      const goalsRef = collection(getFirestoreDb(), 'financialGoals');
+      const docRef = await addDoc(goalsRef, sanitizeForFirestore(goalData));
+      
+      console.log('✅ Financial goal created successfully with ID:', docRef.id);
       return docRef.id;
     } catch (error) {
-      console.error('Error creating financial goal:', error);
+      console.error('❌ Error creating financial goal in Firestore:', error);
       throw error;
     }
   }
@@ -1356,169 +1427,300 @@ class DataSyncService {
 
   // Real-time Listeners
   onExpensesChange(userId: string, callback: (expenses: Expense[]) => void, onError?: (error: any) => void) {
-    const expensesRef = collection(getFirestoreDb(), 'expenses');
-    const q = query(
-      expensesRef,
-      where('splitBetween', 'array-contains', userId),
-      orderBy('createdAt', 'desc')
-    );
-    
-    return onSnapshot(
-      q,
-      (querySnapshot) => {
-        const expenses = querySnapshot.docs.map(doc => {
-          const data = doc.data();
-          return {
-            ...data,
-            id: doc.id,
-            createdAt: data.createdAt?.toDate() || new Date(),
-            date: data.date?.toDate() || new Date()
-          } as Expense;
-        });
-        callback(expenses);
-      },
-      (error) => {
-        onError?.(error);
+    try {
+      // Get Firebase authentication state to ensure proper UID usage
+      const auth = getAuthInstance();
+      const currentUser = auth.currentUser;
+      
+      if (!currentUser) {
+        console.warn('⚠️ User not authenticated with Firebase, cannot listen to expenses');
+        onError?.({ message: 'User not authenticated' });
+        return () => {}; // Return empty unsubscribe function
       }
-    );
+
+      // Use Firebase UID for the query to match security rules
+      const firebaseUID = currentUser.uid;
+      console.log('🔐 Setting up expenses listener with Firebase UID:', firebaseUID);
+
+      const expensesRef = collection(getFirestoreDb(), 'expenses');
+      const q = query(
+        expensesRef,
+        where('splitBetween', 'array-contains', firebaseUID),
+        orderBy('createdAt', 'desc')
+      );
+      
+      return onSnapshot(
+        q,
+        (querySnapshot) => {
+          const expenses = querySnapshot.docs.map(doc => {
+            const data = doc.data();
+            return {
+              ...data,
+              id: doc.id,
+              createdAt: data.createdAt?.toDate() || new Date(),
+              date: data.date?.toDate() || new Date()
+            } as Expense;
+          });
+          callback(expenses);
+        },
+        (error) => {
+          console.error('❌ Expenses listener error:', error);
+          onError?.(error);
+        }
+      );
+    } catch (error) {
+      console.error('❌ Error setting up expenses listener:', error);
+      onError?.(error);
+      return () => {}; // Return empty unsubscribe function
+    }
   }
 
   onGroupsChange(userId: string, callback: (groups: Group[]) => void, onError?: (error: any) => void) {
-    const groupsRef = collection(getFirestoreDb(), 'groups');
-    const q = query(
-      groupsRef,
-      where('members', 'array-contains', userId),
-      orderBy('createdAt', 'desc')
-    );
-    
-    return onSnapshot(
-      q,
-      (querySnapshot) => {
-        const groups = querySnapshot.docs.map(doc => {
-          const data = doc.data();
-          return {
-            ...data,
-            id: doc.id,
-            createdAt: data.createdAt?.toDate() || new Date()
-          } as Group;
-        });
-        callback(groups);
-      },
-      (error) => {
-        onError?.(error);
+    try {
+      // Get Firebase authentication state to ensure proper UID usage
+      const auth = getAuthInstance();
+      const currentUser = auth.currentUser;
+      
+      if (!currentUser) {
+        console.warn('⚠️ User not authenticated with Firebase, cannot listen to groups');
+        onError?.({ message: 'User not authenticated' });
+        return () => {}; // Return empty unsubscribe function
       }
-    );
+
+      // Use Firebase UID for the query to match security rules
+      const firebaseUID = currentUser.uid;
+      console.log('🔐 Setting up groups listener with Firebase UID:', firebaseUID);
+
+      const groupsRef = collection(getFirestoreDb(), 'groups');
+      const q = query(
+        groupsRef,
+        where('members', 'array-contains', firebaseUID),
+        orderBy('createdAt', 'desc')
+      );
+      
+      return onSnapshot(
+        q,
+        (querySnapshot) => {
+          const groups = querySnapshot.docs.map(doc => {
+            const data = doc.data();
+            return {
+              ...data,
+              id: doc.id,
+              createdAt: data.createdAt?.toDate() || new Date()
+            } as Group;
+          });
+          callback(groups);
+        },
+        (error) => {
+          console.error('❌ Groups listener error:', error);
+          onError?.(error);
+        }
+      );
+    } catch (error) {
+      console.error('❌ Error setting up groups listener:', error);
+      onError?.(error);
+      return () => {}; // Return empty unsubscribe function
+    }
   }
 
   // Subscriptions for personal expenses
   onPersonalExpensesChange(userId: string, callback: (expenses: PersonalExpense[]) => void, onError?: (error: any) => void) {
-    const ref = collection(getFirestoreDb(), 'personalExpenses');
-    const q = query(ref, where('userId', '==', userId), orderBy('date', 'desc'));
-    return onSnapshot(
-      q,
-      (snap) => {
-        const items = snap.docs.map(doc => {
-          const d = doc.data();
-          return {
-            ...d,
-            id: doc.id,
-            createdAt: d.createdAt?.toDate() || new Date(),
-            date: d.date?.toDate() || new Date()
-          } as PersonalExpense;
-        });
-        callback(items);
-      },
-      (error) => {
-        onError?.(error);
+    try {
+      // Get Firebase authentication state to ensure proper UID usage
+      const auth = getAuthInstance();
+      const currentUser = auth.currentUser;
+      
+      if (!currentUser) {
+        console.warn('⚠️ User not authenticated with Firebase, cannot listen to personal expenses');
+        onError?.({ message: 'User not authenticated' });
+        return () => {}; // Return empty unsubscribe function
       }
-    );
+
+      // Use Firebase UID for the query to match security rules
+      const firebaseUID = currentUser.uid;
+      console.log('🔐 Setting up personal expenses listener with Firebase UID:', firebaseUID);
+
+      const ref = collection(getFirestoreDb(), 'personalExpenses');
+      const q = query(ref, where('userId', '==', firebaseUID), orderBy('date', 'desc'));
+      return onSnapshot(
+        q,
+        (snap) => {
+          const items = snap.docs.map(doc => {
+            const d = doc.data();
+            return {
+              ...d,
+              id: doc.id,
+              createdAt: d.createdAt?.toDate() || new Date(),
+              date: d.date?.toDate() || new Date()
+            } as PersonalExpense;
+          });
+          callback(items);
+        },
+        (error) => {
+          console.error('❌ Personal expenses listener error:', error);
+          onError?.(error);
+        }
+      );
+    } catch (error) {
+      console.error('❌ Error setting up personal expenses listener:', error);
+      onError?.(error);
+      return () => {}; // Return empty unsubscribe function
+    }
   }
 
   // Subscriptions for budgets
   onBudgetsChange(userId: string, callback: (budgets: Budget[]) => void, onError?: (error: any) => void) {
-    const ref = collection(getFirestoreDb(), 'budgets');
-    const q = query(ref, where('userId', '==', userId), orderBy('createdAt', 'desc'));
-    return onSnapshot(
-      q,
-      (snap) => {
-        const items = snap.docs.map(doc => {
-          const d = doc.data();
-          return {
-            ...d,
-            id: doc.id,
-            createdAt: d.createdAt?.toDate() || new Date()
-          } as Budget;
-        });
-        callback(items);
-      },
-      (error) => {
-        onError?.(error);
+    try {
+      // Get Firebase authentication state to ensure proper UID usage
+      const auth = getAuthInstance();
+      const currentUser = auth.currentUser;
+      
+      if (!currentUser) {
+        console.warn('⚠️ User not authenticated with Firebase, cannot listen to budgets');
+        onError?.({ message: 'User not authenticated' });
+        return () => {}; // Return empty unsubscribe function
       }
-    );
+
+      // Use Firebase UID for the query to match security rules
+      const firebaseUID = currentUser.uid;
+      console.log('🔐 Setting up budgets listener with Firebase UID:', firebaseUID);
+
+      const ref = collection(getFirestoreDb(), 'budgets');
+      const q = query(ref, where('userId', '==', firebaseUID), orderBy('createdAt', 'desc'));
+      return onSnapshot(
+        q,
+        (snap) => {
+          const items = snap.docs.map(doc => {
+            const d = doc.data();
+            return {
+              ...d,
+              id: doc.id,
+              createdAt: d.createdAt?.toDate() || new Date()
+            } as Budget;
+          });
+          callback(items);
+        },
+        (error) => {
+          console.error('❌ Budgets listener error:', error);
+          onError?.(error);
+        }
+      );
+    } catch (error) {
+      console.error('❌ Error setting up budgets listener:', error);
+      onError?.(error);
+      return () => {}; // Return empty unsubscribe function
+    }
   }
 
   // Subscriptions for financial goals
   onFinancialGoalsChange(userId: string, callback: (goals: FinancialGoal[]) => void, onError?: (error: any) => void) {
-    const ref = collection(getFirestoreDb(), 'financialGoals');
-    const q = query(ref, where('userId', '==', userId), orderBy('createdAt', 'desc'));
-    return onSnapshot(
-      q,
-      (snap) => {
-        const items = snap.docs.map(doc => {
-          const d = doc.data();
-          return {
-            ...d,
-            id: doc.id,
-            createdAt: d.createdAt?.toDate() || new Date(),
-            targetDate: d.targetDate?.toDate() || new Date()
-          } as FinancialGoal;
+    try {
+      // Get Firebase authentication state to ensure proper UID usage
+      const auth = getAuthInstance();
+      const currentUser = auth.currentUser;
+      
+      if (!currentUser) {
+        console.warn('⚠️ User not authenticated with Firebase, cannot listen to financial goals');
+        onError?.({ message: 'User not authenticated' });
+        return () => {}; // Return empty unsubscribe function
+      }
+
+      // Use Firebase UID for the query to match security rules
+      const firebaseUID = currentUser.uid;
+      console.log('🔐 Setting up financial goals listener with Firebase UID:', firebaseUID);
+
+      const ref = collection(getFirestoreDb(), 'financialGoals');
+      const q = query(ref, where('userId', '==', firebaseUID), orderBy('createdAt', 'desc'));
+      return onSnapshot(
+        q,
+        (snap) => {
+          const items = snap.docs.map(doc => {
+            const d = doc.data();
+            return {
+              ...d,
+              id: doc.id,
+              createdAt: d.createdAt?.toDate() || new Date(),
+              targetDate: d.targetDate?.toDate() || new Date()
+            } as FinancialGoal;
         });
         callback(items);
       },
       (error) => {
+        console.error('❌ Financial goals listener error:', error);
         onError?.(error);
       }
     );
+  } catch (error) {
+    console.error('❌ Error setting up financial goals listener:', error);
+    onError?.(error);
+    return () => {}; // Return empty unsubscribe function
   }
+}
 
   // Subscriptions for settlements (both directions)
   onSettlementsChange(userId: string, callback: (transactions: Transaction[]) => void, onError?: (error: any) => void) {
-    const ref = collection(getFirestoreDb(), 'settlements');
-    const qFrom = query(ref, where('fromUserId', '==', userId), orderBy('createdAt', 'desc'));
-    const qTo = query(ref, where('toUserId', '==', userId), orderBy('createdAt', 'desc'));
+    try {
+      // Get Firebase authentication state to ensure proper UID usage
+      const auth = getAuthInstance();
+      const currentUser = auth.currentUser;
+      
+      if (!currentUser) {
+        console.warn('⚠️ User not authenticated with Firebase, cannot listen to settlements');
+        onError?.({ message: 'User not authenticated' });
+        return () => {}; // Return empty unsubscribe function
+      }
 
-    const toTx = (docSnap: any): Transaction => {
-      const d = docSnap.data();
-      return {
-        ...d,
-        id: docSnap.id,
-        date: d.createdAt?.toDate() || new Date(),
-        createdAt: d.createdAt?.toDate() || new Date(),
-        type: 'settlement'
-      } as Transaction;
-    };
+      // Use Firebase UID for the query to match security rules
+      const firebaseUID = currentUser.uid;
+      console.log('🔐 Setting up settlements listener with Firebase UID:', firebaseUID);
 
-    const txMap: Record<string, Transaction> = {};
+      const ref = collection(getFirestoreDb(), 'settlements');
+      const qFrom = query(ref, where('fromUserId', '==', firebaseUID), orderBy('createdAt', 'desc'));
+      const qTo = query(ref, where('toUserId', '==', firebaseUID), orderBy('createdAt', 'desc'));
 
-    const unsubFrom = onSnapshot(
-      qFrom,
-      (snap) => {
-        snap.docs.forEach(ds => { txMap[ds.id] = toTx(ds); });
-        callback(Object.values(txMap));
-      },
-      (error) => { onError?.(error); }
-    );
+      const toTx = (docSnap: any): Transaction => {
+        const d = docSnap.data();
+        return {
+          ...d,
+          id: docSnap.id,
+          date: d.createdAt?.toDate() || new Date(),
+          createdAt: d.createdAt?.toDate() || new Date(),
+          type: 'settlement'
+        } as Transaction;
+      };
 
-    const unsubTo = onSnapshot(
-      qTo,
-      (snap) => {
-        snap.docs.forEach(ds => { txMap[ds.id] = toTx(ds); });
-        callback(Object.values(txMap));
-      },
-      (error) => { onError?.(error); }
-    );
+      const txMap: Record<string, Transaction> = {};
 
-    return () => { unsubFrom(); unsubTo(); };
+      const unsubFrom = onSnapshot(
+        qFrom,
+        (snap) => {
+          snap.docs.forEach(ds => { txMap[ds.id] = toTx(ds); });
+          callback(Object.values(txMap));
+        },
+        (error) => { 
+          console.error('❌ Settlements from listener error:', error);
+          onError?.(error); 
+        }
+      );
+
+      const unsubTo = onSnapshot(
+        qTo,
+        (snap) => {
+          snap.docs.forEach(ds => { txMap[ds.id] = toTx(ds); });
+          callback(Object.values(txMap));
+        },
+        (error) => { 
+          console.error('❌ Settlements to listener error:', error);
+          onError?.(error); 
+        }
+      );
+
+      return () => { unsubFrom(); unsubTo(); };
+    } catch (error) {
+      console.error('❌ Error setting up settlements listener:', error);
+      onError?.(error);
+      return () => {}; // Return empty unsubscribe function
+    }
   }
 
   // Enhanced Batch Operations
@@ -1701,14 +1903,35 @@ class DataSyncService {
   // Enhanced Personal Expenses with Firebase
   async createPersonalExpense(expense: PersonalExpense): Promise<string> {
     try {
-      const personalExpensesRef = collection(getFirestoreDb(), 'personalExpenses');
-      const docRef = await addDoc(personalExpensesRef, sanitizeForFirestore({
+      // Check Firebase authentication state to ensure proper UID usage
+      const auth = getAuthInstance();
+      const currentUser = auth.currentUser;
+      
+      if (!currentUser) {
+        throw new Error('User not authenticated with Firebase');
+      }
+
+      // Ensure the userId field matches the Firebase UID for security rules
+      const expenseData = {
         ...expense,
+        userId: currentUser.uid, // Always use Firebase UID
         createdAt: serverTimestamp()
-      }));
+      };
+
+      console.log('🔐 Creating personal expense in Firestore:', {
+        title: expenseData.title,
+        amount: expenseData.amount,
+        userId: expenseData.userId,
+        firebaseUID: currentUser.uid
+      });
+
+      const personalExpensesRef = collection(getFirestoreDb(), 'personalExpenses');
+      const docRef = await addDoc(personalExpensesRef, sanitizeForFirestore(expenseData));
+      
+      console.log('✅ Personal expense created successfully with ID:', docRef.id);
       return docRef.id;
     } catch (error) {
-      console.error('Error creating personal expense:', error);
+      console.error('❌ Error creating personal expense in Firestore:', error);
       throw error;
     }
   }

@@ -18,7 +18,7 @@ service cloud.firestore {
       allow read: if request.auth != null &&
         (request.auth.uid in resource.data.members || resource.data.createdBy == request.auth.uid);
       allow write: if request.auth != null && resource.data.createdBy == request.auth.uid;
-      allow create: if request.auth != null;
+      allow create: if request.auth != null; // Allow any authenticated user to create groups
     }
 
     // Expenses - involved users can read; payer or creator can write; authed can create
