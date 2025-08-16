@@ -10,6 +10,8 @@ import { useUIStore } from './useUIStore';
 // Core subscriptions for expenses/budgets/personal/goals/settlements
 let coreUnsubs: Array<() => void> = [];
 import { calculateFriendBalances, calculateGroupBalances, calculateTotalBalances } from '../utils/balanceCalculator';
+import { getCurrentFirebaseUID } from '../utils/authUtils';
+import { withOptimisticUpdate, handleFirebaseError } from '../utils/loadingUtils';
 
 // Unified and mathematically correct balance calculation
 const calculateBalancesFromExpenses = (expenses: Expense[]): Balance[] => {

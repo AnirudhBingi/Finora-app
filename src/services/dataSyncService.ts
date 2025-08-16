@@ -1452,20 +1452,34 @@ class DataSyncService {
       return onSnapshot(
         q,
         (querySnapshot) => {
-          const expenses = querySnapshot.docs.map(doc => {
-            const data = doc.data();
-            return {
-              ...data,
-              id: doc.id,
-              createdAt: data.createdAt?.toDate() || new Date(),
-              date: data.date?.toDate() || new Date()
-            } as Expense;
-          });
-          callback(expenses);
+          // Check if user is still authenticated before processing data
+          try {
+            if (!getAuthInstance().currentUser) {
+              console.log('⚠️ User no longer authenticated, ignoring expenses update');
+              return;
+            }
+            const expenses = querySnapshot.docs.map(doc => {
+              const data = doc.data();
+              return {
+                ...data,
+                id: doc.id,
+                createdAt: data.createdAt?.toDate() || new Date(),
+                date: data.date?.toDate() || new Date()
+              } as Expense;
+            });
+            callback(expenses);
+          } catch (error) {
+            console.warn('⚠️ Expenses listener - user not authenticated, ignoring update');
+          }
         },
         (error) => {
-          console.error('❌ Expenses listener error:', error);
-          onError?.(error);
+          // Only log permission errors if they're not due to sign-out
+          if (error.code !== 'permission-denied') {
+            console.error('❌ Expenses listener error:', error);
+            onError?.(error);
+          } else {
+            console.log('ℹ️ Expenses listener permission denied - likely user signed out');
+          }
         }
       );
     } catch (error) {
@@ -1501,19 +1515,33 @@ class DataSyncService {
       return onSnapshot(
         q,
         (querySnapshot) => {
-          const groups = querySnapshot.docs.map(doc => {
-            const data = doc.data();
-            return {
-              ...data,
-              id: doc.id,
-              createdAt: data.createdAt?.toDate() || new Date()
-            } as Group;
-          });
-          callback(groups);
+          // Check if user is still authenticated before processing data
+          try {
+            if (!getAuthInstance().currentUser) {
+              console.log('⚠️ User no longer authenticated, ignoring groups update');
+              return;
+            }
+            const groups = querySnapshot.docs.map(doc => {
+              const data = doc.data();
+              return {
+                ...data,
+                id: doc.id,
+                createdAt: data.createdAt?.toDate() || new Date()
+              } as Group;
+            });
+            callback(groups);
+          } catch (error) {
+            console.warn('⚠️ Groups listener - user not authenticated, ignoring update');
+          }
         },
         (error) => {
-          console.error('❌ Groups listener error:', error);
-          onError?.(error);
+          // Only log permission errors if they're not due to sign-out
+          if (error.code !== 'permission-denied') {
+            console.error('❌ Groups listener error:', error);
+            onError?.(error);
+          } else {
+            console.log('ℹ️ Groups listener permission denied - likely user signed out');
+          }
         }
       );
     } catch (error) {
@@ -1545,20 +1573,34 @@ class DataSyncService {
       return onSnapshot(
         q,
         (snap) => {
-          const items = snap.docs.map(doc => {
-            const d = doc.data();
-            return {
-              ...d,
-              id: doc.id,
-              createdAt: d.createdAt?.toDate() || new Date(),
-              date: d.date?.toDate() || new Date()
-            } as PersonalExpense;
-          });
-          callback(items);
+          // Check if user is still authenticated before processing data
+          try {
+            if (!getAuthInstance().currentUser) {
+              console.log('⚠️ User no longer authenticated, ignoring personal expenses update');
+              return;
+            }
+            const items = snap.docs.map(doc => {
+              const d = doc.data();
+              return {
+                ...d,
+                id: doc.id,
+                createdAt: d.createdAt?.toDate() || new Date(),
+                date: d.date?.toDate() || new Date()
+              } as PersonalExpense;
+            });
+            callback(items);
+          } catch (error) {
+            console.warn('⚠️ Personal expenses listener - user not authenticated, ignoring update');
+          }
         },
         (error) => {
-          console.error('❌ Personal expenses listener error:', error);
-          onError?.(error);
+          // Only log permission errors if they're not due to sign-out
+          if (error.code !== 'permission-denied') {
+            console.error('❌ Personal expenses listener error:', error);
+            onError?.(error);
+          } else {
+            console.log('ℹ️ Personal expenses listener permission denied - likely user signed out');
+          }
         }
       );
     } catch (error) {
@@ -1590,19 +1632,33 @@ class DataSyncService {
       return onSnapshot(
         q,
         (snap) => {
-          const items = snap.docs.map(doc => {
-            const d = doc.data();
-            return {
-              ...d,
-              id: doc.id,
-              createdAt: d.createdAt?.toDate() || new Date()
-            } as Budget;
-          });
-          callback(items);
+          // Check if user is still authenticated before processing data
+          try {
+            if (!getAuthInstance().currentUser) {
+              console.log('⚠️ User no longer authenticated, ignoring budgets update');
+              return;
+            }
+            const items = snap.docs.map(doc => {
+              const d = doc.data();
+              return {
+                ...d,
+                id: doc.id,
+                createdAt: d.createdAt?.toDate() || new Date()
+              } as Budget;
+            });
+            callback(items);
+          } catch (error) {
+            console.warn('⚠️ Budgets listener - user not authenticated, ignoring update');
+          }
         },
         (error) => {
-          console.error('❌ Budgets listener error:', error);
-          onError?.(error);
+          // Only log permission errors if they're not due to sign-out
+          if (error.code !== 'permission-denied') {
+            console.error('❌ Budgets listener error:', error);
+            onError?.(error);
+          } else {
+            console.log('ℹ️ Budgets listener permission denied - likely user signed out');
+          }
         }
       );
     } catch (error) {
@@ -1631,25 +1687,39 @@ class DataSyncService {
 
       const ref = collection(getFirestoreDb(), 'financialGoals');
       const q = query(ref, where('userId', '==', firebaseUID), orderBy('createdAt', 'desc'));
-      return onSnapshot(
+             return onSnapshot(
         q,
         (snap) => {
-          const items = snap.docs.map(doc => {
-            const d = doc.data();
-            return {
-              ...d,
-              id: doc.id,
-              createdAt: d.createdAt?.toDate() || new Date(),
-              targetDate: d.targetDate?.toDate() || new Date()
-            } as FinancialGoal;
-        });
-        callback(items);
-      },
-      (error) => {
-        console.error('❌ Financial goals listener error:', error);
-        onError?.(error);
-      }
-    );
+          // Check if user is still authenticated before processing data
+          try {
+            if (!getAuthInstance().currentUser) {
+              console.log('⚠️ User no longer authenticated, ignoring financial goals update');
+              return;
+            }
+            const items = snap.docs.map(doc => {
+              const d = doc.data();
+              return {
+                ...d,
+                id: doc.id,
+                createdAt: d.createdAt?.toDate() || new Date(),
+                targetDate: d.targetDate?.toDate() || new Date()
+              } as FinancialGoal;
+            });
+            callback(items);
+          } catch (error) {
+            console.warn('⚠️ Financial goals listener - user not authenticated, ignoring update');
+          }
+        },
+        (error) => {
+          // Only log permission errors if they're not due to sign-out
+          if (error.code !== 'permission-denied') {
+            console.error('❌ Financial goals listener error:', error);
+            onError?.(error);
+          } else {
+            console.log('ℹ️ Financial goals listener permission denied - likely user signed out');
+          }
+        }
+      );
   } catch (error) {
     console.error('❌ Error setting up financial goals listener:', error);
     onError?.(error);
@@ -1694,24 +1764,52 @@ class DataSyncService {
       const unsubFrom = onSnapshot(
         qFrom,
         (snap) => {
-          snap.docs.forEach(ds => { txMap[ds.id] = toTx(ds); });
-          callback(Object.values(txMap));
+          // Check if user is still authenticated before processing data
+          try {
+            if (!getAuthInstance().currentUser) {
+              console.log('⚠️ User no longer authenticated, ignoring settlements update');
+              return;
+            }
+            snap.docs.forEach(ds => { txMap[ds.id] = toTx(ds); });
+            callback(Object.values(txMap));
+          } catch (error) {
+            console.warn('⚠️ Settlements listener - user not authenticated, ignoring update');
+          }
         },
         (error) => { 
-          console.error('❌ Settlements from listener error:', error);
-          onError?.(error); 
+          // Only log permission errors if they're not due to sign-out
+          if (error.code !== 'permission-denied') {
+            console.error('❌ Settlements from listener error:', error);
+            onError?.(error); 
+          } else {
+            console.log('ℹ️ Settlements listener permission denied - likely user signed out');
+          }
         }
       );
 
       const unsubTo = onSnapshot(
         qTo,
         (snap) => {
-          snap.docs.forEach(ds => { txMap[ds.id] = toTx(ds); });
-          callback(Object.values(txMap));
+          // Check if user is still authenticated before processing data
+          try {
+            if (!getAuthInstance().currentUser) {
+              console.log('⚠️ User no longer authenticated, ignoring settlements update');
+              return;
+            }
+            snap.docs.forEach(ds => { txMap[ds.id] = toTx(ds); });
+            callback(Object.values(txMap));
+          } catch (error) {
+            console.warn('⚠️ Settlements listener - user not authenticated, ignoring update');
+          }
         },
         (error) => { 
-          console.error('❌ Settlements to listener error:', error);
-          onError?.(error); 
+          // Only log permission errors if they're not due to sign-out
+          if (error.code !== 'permission-denied') {
+            console.error('❌ Settlements to listener error:', error);
+            onError?.(error); 
+          } else {
+            console.log('ℹ️ Settlements listener permission denied - likely user signed out');
+          }
         }
       );
 

@@ -19,7 +19,10 @@ export default function SimpleRootNavigator() {
     const checkAuthenticationState = async () => {
       // Subscribe to Firebase auth changes
       const unsub = firebaseAuthService.addAuthStateListener((fbUser) => {
+        console.log('🔐 Firebase auth state changed:', fbUser ? `User: ${fbUser.email || fbUser.uid}` : 'No user');
+        
         if (fbUser) {
+          // User is authenticated with Firebase
           const mapped = {
             id: fbUser.uid,
             name: fbUser.displayName || fbUser.email || 'User',
@@ -28,59 +31,68 @@ export default function SimpleRootNavigator() {
             isActive: true,
             joinedAt: new Date()
           };
+          
+          console.log('✅ Setting authenticated user:', mapped.name);
+          
+          // Update both stores
           const { setCurrentUser: setStoreUser } = useUserStore.getState();
           setStoreUser(mapped);
           setCurrentUser(mapped);
-          try {
-            const { subscribeCoreData } = require('../state/useExpenseStore');
-          } catch {}
+          
+          // Set up data subscriptions with Firebase UID
           try {
             const expenseStore = require('../state/useExpenseStore');
             const es = expenseStore.useExpenseStore.getState();
             es.subscribeCoreData(fbUser.uid);
             es.reconcileLocalData(fbUser.uid);
-          } catch (e) { console.log('Expense subscriptions not initialized:', e); }
+          } catch (e) { 
+            console.log('Expense subscriptions not initialized:', e); 
+          }
+          
+          // Store user data in AsyncStorage for persistence
+          try {
+            AsyncStorage.setItem('user_data', JSON.stringify(mapped));
+            AsyncStorage.setItem('auth_token', `token_${fbUser.uid}_${Date.now()}`);
+          } catch (e) {
+            console.warn('Failed to store user data:', e);
+          }
         } else {
+          // User is NOT authenticated with Firebase
+          console.log('👋 User signed out, clearing all data');
+          
+          // Clear both stores
           const { setCurrentUser: setStoreUser } = useUserStore.getState();
           setStoreUser(null);
           setCurrentUser(null);
+          
+          // Clear data subscriptions
           try {
             const expenseStore = require('../state/useExpenseStore');
             expenseStore.useExpenseStore.getState().unsubscribeCoreData();
-          } catch {}
+          } catch (e) {
+            console.log('Failed to clear expense subscriptions:', e);
+          }
+          
+          // Clear AsyncStorage
+          try {
+            AsyncStorage.removeItem('user_data');
+            AsyncStorage.removeItem('auth_token');
+          } catch (e) {
+            console.warn('Failed to clear stored data:', e);
+          }
         }
+        
         setHasCheckedAuth(true);
         setIsLoading(false);
       });
 
+      // Only check onboarding status, don't restore user from AsyncStorage
       try {
-        // Check if user has completed onboarding
         const onboardingCompleted = await AsyncStorage.getItem('onboarding_completed');
         
-        // Check if user is already authenticated
-        const storedUser = await AsyncStorage.getItem('user_data');
-        const storedToken = await AsyncStorage.getItem('auth_token');
-        
-        if (storedUser && storedToken) {
-          try {
-            const user = JSON.parse(storedUser);
-            console.log('✅ Found stored user:', user.name);
-            
-            // Initialize the user store with the stored user
-            const { setCurrentUser: setStoreUser } = useUserStore.getState();
-            setStoreUser(user);
-            
-            // Set local state
-            setCurrentUser(user);
-          } catch (parseError) {
-            console.error('❌ Error parsing stored user:', parseError);
-            // Clear corrupted data
-            await AsyncStorage.removeItem('user_data');
-            await AsyncStorage.removeItem('auth_token');
-          }
-        } else if (onboardingCompleted === 'true') {
-          console.log('✅ Onboarding completed, but no stored user - show login');
-          // User has completed onboarding but not logged in
+        if (onboardingCompleted === 'true') {
+          console.log('✅ Onboarding completed - waiting for Firebase auth');
+          // User has completed onboarding, wait for Firebase auth state
           setCurrentUser(null);
         } else {
           console.log('🆕 New user - show onboarding');
@@ -88,12 +100,8 @@ export default function SimpleRootNavigator() {
           setCurrentUser(null);
         }
       } catch (error) {
-        console.error('❌ Error checking authentication state:', error);
-        setError('Failed to check authentication state');
-      } finally {
-        setHasCheckedAuth(true);
-        setIsLoading(false);
-        console.log('✅ Authentication state check complete');
+        console.error('❌ Error checking onboarding status:', error);
+        setError('Failed to check onboarding status');
       }
     };
 
@@ -120,44 +128,25 @@ export default function SimpleRootNavigator() {
 
   // Handle user authentication success
   const handleUserAuthenticated = async (user: any) => {
-    console.log('🎉 User authenticated:', user);
+    console.log('🎉 User authenticated via login screen:', user);
     
-    try {
-      // Store user data and token for persistence
-      await AsyncStorage.setItem('user_data', JSON.stringify(user));
-      await AsyncStorage.setItem('auth_token', `token_${user.id}_${Date.now()}`);
-      
-      // Initialize the user store with the authenticated user
-      const { setCurrentUser: setStoreUser } = useUserStore.getState();
-      setStoreUser(user);
-      
-      // Set local state
-      setCurrentUser(user);
-    } catch (error) {
-      console.error('❌ Error storing user data:', error);
-      setError('Failed to save authentication state');
-    }
+    // Note: The Firebase auth state listener will handle setting the user
+    // This function is mainly for the login screen callback
+    // The actual user state will be set by the Firebase auth listener
   };
 
   const handleUserLogout = async () => {
-    console.log('👋 User logged out');
+    console.log('👋 User logging out...');
     
     try {
-      // Sign out of Firebase and clear stored authentication data
+      // Only sign out of Firebase - the auth state listener will handle everything else
       await firebaseAuthService.signOut();
-      await AsyncStorage.removeItem('user_data');
-      await AsyncStorage.removeItem('auth_token');
-      await AsyncStorage.removeItem('onboarding_completed');
       
-      // Clear the user store and set signout flag
-      const { setCurrentUser: setStoreUser, setHasManuallySignedOut } = useUserStore.getState();
-      setStoreUser(null);
+      // Set the manual signout flag for the user store
+      const { setHasManuallySignedOut } = useUserStore.getState();
       setHasManuallySignedOut(true);
       
-      // Clear local state
-      setCurrentUser(null);
-      
-      console.log('✅ Logout completed successfully');
+      console.log('✅ Logout initiated - Firebase auth listener will handle state cleanup');
     } catch (error) {
       console.error('❌ Error during logout:', error);
     }

@@ -134,20 +134,22 @@ export class FirebaseAuthService {
     return FirebaseAuthService.instance;
   }
 
-  private setupAuthStateListener() {
-    onAuthStateChanged(this.auth, (user) => {
-      this.currentUser = user;
-      this.authStateListeners.forEach(listener => listener(user));
-      
-      if (user) {
-        console.log('✅ User authenticated:', user.email);
-        // Update user's last active timestamp
-        this.updateUserLastActive(user.uid);
-      } else {
-        console.log('👋 User signed out');
-      }
-    });
-  }
+      private setupAuthStateListener() {
+      onAuthStateChanged(this.auth, (user) => {
+        console.log('🔐 Firebase Auth state changed:', user ? `User: ${user.email || user.uid}` : 'No user');
+        
+        this.currentUser = user;
+        this.authStateListeners.forEach(listener => listener(user));
+        
+        if (user) {
+          console.log('✅ User authenticated:', user.email || user.uid);
+          // Update user's last active timestamp
+          this.updateUserLastActive(user.uid);
+        } else {
+          console.log('👋 User signed out - clearing state');
+        }
+      });
+    }
 
   // Sign up with email and password
   async signUpWithEmail(email: string, password: string, displayName: string): Promise<{ success: boolean; user?: any; error?: string }> {
