@@ -363,7 +363,14 @@ export const useExpenseStore = create<ExpenseState>()(
       
       loadGroupsFromFirebase: async (userId: string) => {
         try {
-          const groups = await dataSyncService.getGroups(userId);
+          const fbUser = firebaseAuthService.getCurrentUser?.() || null;
+          if (!fbUser) {
+            console.warn('⚠️ No Firebase user found, cannot load groups');
+            set({ loading: false });
+            return;
+          }
+          const firebaseUID = fbUser.uid;
+          const groups = await dataSyncService.getGroups(firebaseUID);
           set({ groups, loading: false });
         } catch (error) {
           console.error('Failed to load groups from Firebase:', error);
@@ -450,25 +457,32 @@ export const useExpenseStore = create<ExpenseState>()(
       },
       
       addPersonalExpense: async (expense) => {
-        const fbUser = firebaseAuthService.getCurrentUser?.() || null;
-        if (!fbUser) { set({ loading: false }); throw new Error("Sign in required to add personal expenses"); }
-        const ensured: PersonalExpense = {
-          ...expense,
-          userId: expense.userId || fbUser.uid,
-          currency: expense.currency || 'USD',
-          date: expense.date || new Date(),
-          createdAt: expense.createdAt || new Date()
-        };
-        set((state) => ({ personalExpenses: [...state.personalExpenses, ensured], loading: true }));
         try {
-          const firebaseId = await dataSyncService.createPersonalExpense(ensured);
-          set((state) => ({
-            personalExpenses: state.personalExpenses.map(e => e.id === ensured.id ? { ...e, id: firebaseId } : e),
-            loading: false
-          }));
+          const firebaseUID = getCurrentFirebaseUID();
+          const ensured: PersonalExpense = {
+            ...expense,
+            userId: expense.userId || firebaseUID,
+            currency: expense.currency || 'USD',
+            date: expense.date || new Date(),
+            createdAt: expense.createdAt || new Date()
+          };
+
+          await withOptimisticUpdate(
+            (loading) => set({ loading }),
+            () => set((state) => ({ personalExpenses: [...state.personalExpenses, ensured] })),
+            async () => {
+              const firebaseId = await dataSyncService.createPersonalExpense(ensured);
+              set((state) => ({
+                personalExpenses: state.personalExpenses.map(e => e.id === ensured.id ? { ...e, id: firebaseId } : e)
+              }));
+              return firebaseId;
+            },
+            () => set((state) => ({ personalExpenses: state.personalExpenses.filter(e => e.id !== ensured.id) })),
+            (error) => handleFirebaseError(error, 'Personal expense creation')
+          );
         } catch (error) {
-          set((state) => ({ personalExpenses: state.personalExpenses.filter(e => e.id !== ensured.id), loading: false }));
-          console.error('Failed to add personal expense:', error);
+          handleFirebaseError(error, 'Personal expense creation');
+          throw error;
         }
       },
       
@@ -545,7 +559,14 @@ export const useExpenseStore = create<ExpenseState>()(
 
       loadBudgetsFromFirebase: async (userId: string) => {
         try {
-          const budgets = await dataSyncService.getBudgets(userId);
+          const fbUser = firebaseAuthService.getCurrentUser?.() || null;
+          if (!fbUser) {
+            console.warn('⚠️ No Firebase user found, cannot load budgets');
+            set({ loading: false });
+            return;
+          }
+          const firebaseUID = fbUser.uid;
+          const budgets = await dataSyncService.getBudgets(firebaseUID);
           set({ budgets, loading: false });
         } catch (error) {
           console.error('Failed to load budgets from Firebase:', error);
@@ -555,7 +576,14 @@ export const useExpenseStore = create<ExpenseState>()(
 
       loadPersonalExpensesFromFirebase: async (userId: string) => {
         try {
-          const personalExpenses = await dataSyncService.getPersonalExpenses(userId);
+          const fbUser = firebaseAuthService.getCurrentUser?.() || null;
+          if (!fbUser) {
+            console.warn('⚠️ No Firebase user found, cannot load personal expenses');
+            set({ loading: false });
+            return;
+          }
+          const firebaseUID = fbUser.uid;
+          const personalExpenses = await dataSyncService.getPersonalExpenses(firebaseUID);
           set({ personalExpenses, loading: false });
         } catch (error) {
           console.error('Failed to load personal expenses from Firebase:', error);
@@ -565,6 +593,17 @@ export const useExpenseStore = create<ExpenseState>()(
 
       subscribeCoreData: (userId: string) => {
         try {
+          // Get current Firebase user to ensure proper authentication
+          const fbUser = firebaseAuthService.getCurrentUser?.() || null;
+          if (!fbUser) {
+            console.warn('⚠️ No Firebase user found, cannot subscribe to data');
+            return;
+          }
+          
+          // Use Firebase UID for all subscriptions
+          const firebaseUID = fbUser.uid;
+          console.log('🔐 Setting up data subscriptions with Firebase UID:', firebaseUID);
+          
           coreUnsubs.forEach(u => u());
           coreUnsubs = [];
           let warned = false;
@@ -575,19 +614,19 @@ export const useExpenseStore = create<ExpenseState>()(
             }
             console.error('Subscription permission error:', err?.message || err);
           };
-          const unsubExpenses = dataSyncService.onExpensesChange(userId, (expenses) => {
+          const unsubExpenses = dataSyncService.onExpensesChange(firebaseUID, (expenses) => {
             set({ expenses, balances: calculateBalancesFromExpenses(expenses) });
           }, onPermError);
-          const unsubPersonal = dataSyncService.onPersonalExpensesChange(userId, (items) => {
+          const unsubPersonal = dataSyncService.onPersonalExpensesChange(firebaseUID, (items) => {
             set({ personalExpenses: items });
           }, onPermError);
-          const unsubBudgets = dataSyncService.onBudgetsChange(userId, (items) => {
+          const unsubBudgets = dataSyncService.onBudgetsChange(firebaseUID, (items) => {
             set({ budgets: items });
           }, onPermError);
-          const unsubGoals = dataSyncService.onFinancialGoalsChange(userId, (items) => {
+          const unsubGoals = dataSyncService.onFinancialGoalsChange(firebaseUID, (items) => {
             set({ financialGoals: items });
           }, onPermError);
-          const unsubSettle = dataSyncService.onSettlementsChange(userId, (txs) => {
+          const unsubSettle = dataSyncService.onSettlementsChange(firebaseUID, (txs) => {
             set({ transactions: txs });
           }, onPermError);
           coreUnsubs = [unsubExpenses, unsubPersonal, unsubBudgets, unsubGoals, unsubSettle];
@@ -817,38 +856,50 @@ export const useExpenseStore = create<ExpenseState>()(
       },
 
       reconcileLocalData: async (userId: string) => {
-        if (!userId) return;
-        const state = get();
-        const cutoff = Date.now() - 24 * 60 * 60 * 1000;
-        // Budgets
-        for (const b of state.budgets) {
-          if (b.userId !== userId && new Date(b.createdAt).getTime() >= cutoff) {
-            try {
-              const newId = await dataSyncService.createBudget({ ...b, userId });
-              set((s) => ({ budgets: s.budgets.map(x => x.id === b.id ? { ...x, id: newId, userId } : x) }));
-            } catch (e) { console.log('reconcile budget failed', e); }
+        try {
+          // Get current Firebase user to ensure proper authentication
+          const fbUser = firebaseAuthService.getCurrentUser?.() || null;
+          if (!fbUser) {
+            console.warn('⚠️ No Firebase user found, cannot reconcile data');
+            return;
           }
-        }
-        // Goals
-        for (const g of state.financialGoals) {
-          if (g.userId !== userId && new Date(g.createdAt).getTime() >= cutoff) {
-            try {
-              const newId = await dataSyncService.createFinancialGoal({ ...g, userId });
-              set((s) => ({ financialGoals: s.financialGoals.map(x => x.id === g.id ? { ...x, id: newId, userId } : x) }));
-            } catch (e) { console.log('reconcile goal failed', e); }
+          const firebaseUID = fbUser.uid;
+          console.log('🔄 Reconciling local data with Firebase UID:', firebaseUID);
+          
+          if (!firebaseUID) return;
+          const state = get();
+          const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+                  // Budgets
+          for (const b of state.budgets) {
+            if (b.userId !== firebaseUID && new Date(b.createdAt).getTime() >= cutoff) {
+              try {
+                const newId = await dataSyncService.createBudget({ ...b, userId: firebaseUID });
+                set((s) => ({ budgets: s.budgets.map(x => x.id === b.id ? { ...x, id: newId, userId: firebaseUID } : x) }));
+              } catch (e) { console.log('reconcile budget failed', e); }
+            }
           }
-        }
-        // Personal expenses
-        for (const p of state.personalExpenses) {
-          if (p.userId !== userId && new Date(p.createdAt).getTime() >= cutoff) {
-            try {
-              const newId = await dataSyncService.createPersonalExpense({ ...p, userId });
-              set((s) => ({ personalExpenses: s.personalExpenses.map(x => x.id === p.id ? { ...x, id: newId, userId } : x) }));
-            } catch (e) { console.log('reconcile personal expense failed', e); }
+          // Goals
+          for (const g of state.financialGoals) {
+            if (g.userId !== firebaseUID && new Date(g.createdAt).getTime() >= cutoff) {
+              try {
+                const newId = await dataSyncService.createBudget({ ...g, userId: firebaseUID });
+                set((s) => ({ financialGoals: s.financialGoals.map(x => x.id === g.id ? { ...x, id: newId, userId: firebaseUID } : x) }));
+              } catch (e) { console.log('reconcile goal failed', e); }
+            }
           }
+          // Personal expenses
+          for (const p of state.personalExpenses) {
+            if (p.userId !== firebaseUID && new Date(p.createdAt).getTime() >= cutoff) {
+              try {
+                const newId = await dataSyncService.createPersonalExpense({ ...p, userId: firebaseUID });
+                set((s) => ({ personalExpenses: s.personalExpenses.map(x => x.id === p.id ? { ...x, id: newId, userId: firebaseUID } : x) }));
+              } catch (e) { console.log('reconcile personal expense failed', e); }
+                         }
+           }
+        } catch (e) {
+          console.error('Failed to reconcile local data:', e);
         }
       },
-    }),
     {
       name: 'expense-storage',
       storage: {
