@@ -163,6 +163,7 @@ export default function EnhancedCommunityScreen() {
       }
     } finally {
       setRefreshing(false);
+      setIsLoading(false);
     }
   };
 
@@ -607,6 +608,19 @@ export default function EnhancedCommunityScreen() {
       </View>
     </Animated.View>
   );
+
+  if (isLoading) {
+    return (
+      <View
+        style={[
+          styles.container,
+          { backgroundColor: colors.background, justifyContent: "center", alignItems: "center" },
+        ]}
+      >
+        <Text style={[styles.loadingText, { color: colors.textPrimary }]}>Loading Community...</Text>
+      </View>
+    );
+  }
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
