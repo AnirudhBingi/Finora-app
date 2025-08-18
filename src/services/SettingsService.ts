@@ -47,6 +47,9 @@ export interface ExportData {
   groups: any[];
   settings: any;
   exportDate: Date;
+  summary?: any;
+  exportFormat?: string;
+  selectedCategories?: string[];
 }
 
 class SettingsService {
@@ -168,9 +171,15 @@ class SettingsService {
     }
   }
 
-  // Data Export
-  async exportUserData(userId: string): Promise<string | null> {
+  // Enhanced Data Export with multiple formats
+  async exportUserData(
+    userId: string,
+    format: "json" | "csv" = "json",
+    categories: string[] = ["all"],
+  ): Promise<string | null> {
     try {
+      console.log("🔄 Starting enhanced data export for user:", userId, "Format:", format, "Categories:", categories);
+
       // Collect all user data from Firebase
       const exportData: ExportData = {
         expenses: [],
@@ -181,76 +190,180 @@ class SettingsService {
         groups: [],
         settings: {},
         exportDate: new Date(),
+        summary: {},
+        exportFormat: format,
+        selectedCategories: categories,
+      };
+
+      // Helper function to check if category should be exported
+      const shouldExportCategory = (category: string) => {
+        return categories.includes("all") || categories.includes(category);
       };
 
       // Get expenses from Firebase
-      try {
-        const expenses = await dataSyncService.getUserExpenses(userId);
-        exportData.expenses = expenses;
-      } catch (e) {
-        console.log("Failed to export expenses:", e);
+      if (shouldExportCategory("expenses")) {
+        try {
+          const expenses = await dataSyncService.getUserExpenses(userId);
+          exportData.expenses = expenses;
+          exportData.summary.expenses = {
+            count: expenses.length,
+            totalAmount: expenses.reduce((sum: number, exp: any) => sum + (exp.amount || 0), 0),
+          };
+        } catch (e) {
+          console.log("Failed to export expenses:", e);
+        }
       }
 
       // Get chores from Firebase
-      try {
-        const chores = await dataSyncService.getUserChores(userId);
-        exportData.chores = chores;
-      } catch (e) {
-        console.log("Failed to export chores:", e);
+      if (shouldExportCategory("chores")) {
+        try {
+          const chores = await dataSyncService.getUserChores(userId);
+          exportData.chores = chores;
+          exportData.summary.chores = {
+            count: chores.length,
+            completedCount: chores.filter((c: any) => c.status === "completed").length,
+          };
+        } catch (e) {
+          console.log("Failed to export chores:", e);
+        }
       }
 
       // Get budgets from Firebase
-      try {
-        const budgets = await dataSyncService.getUserBudgets(userId);
-        exportData.budgets = budgets;
-      } catch (e) {
-        console.log("Failed to export budgets:", e);
+      if (shouldExportCategory("budgets")) {
+        try {
+          const budgets = await dataSyncService.getUserBudgets(userId);
+          exportData.budgets = budgets;
+          exportData.summary.budgets = {
+            count: budgets.length,
+            activeCount: budgets.filter((b: any) => b.isActive).length,
+          };
+        } catch (e) {
+          console.log("Failed to export budgets:", e);
+        }
       }
 
       // Get goals from Firebase
-      try {
-        const goals = await dataSyncService.getUserGoals(userId);
-        exportData.goals = goals;
-      } catch (e) {
-        console.log("Failed to export goals:", e);
+      if (shouldExportCategory("goals")) {
+        try {
+          const goals = await dataSyncService.getUserGoals(userId);
+          exportData.goals = goals;
+          exportData.summary.goals = {
+            count: goals.length,
+            completedCount: goals.filter((g: any) => g.isCompleted).length,
+          };
+        } catch (e) {
+          console.log("Failed to export goals:", e);
+        }
       }
 
       // Get friends from Firebase
-      try {
-        const friends = await dataSyncService.getFriendsList(userId);
-        exportData.friends = friends;
-      } catch (e) {
-        console.log("Failed to export friends:", e);
+      if (shouldExportCategory("social")) {
+        try {
+          const friends = await dataSyncService.getFriendsList(userId);
+          exportData.friends = friends;
+          exportData.summary.friends = {
+            count: friends.length,
+          };
+        } catch (e) {
+          console.log("Failed to export friends:", e);
+        }
       }
 
       // Get groups from Firebase
-      try {
-        const groups = await dataSyncService.getUserGroups(userId);
-        exportData.groups = groups;
-      } catch (e) {
-        console.log("Failed to export groups:", e);
+      if (shouldExportCategory("groups")) {
+        try {
+          const groups = await dataSyncService.getUserGroups(userId);
+          exportData.groups = groups;
+          exportData.summary.groups = {
+            count: groups.length,
+          };
+        } catch (e) {
+          console.log("Failed to export groups:", e);
+        }
       }
 
       // Get settings
-      try {
-        const privacySettings = await this.getPrivacySettings(userId);
-        exportData.settings = { privacy: privacySettings };
-      } catch (e) {
-        console.log("Failed to export settings:", e);
+      if (shouldExportCategory("settings")) {
+        try {
+          const privacySettings = await this.getPrivacySettings(userId);
+          exportData.settings = { privacy: privacySettings };
+        } catch (e) {
+          console.log("Failed to export settings:", e);
+        }
       }
 
-      // Convert to JSON string
-      const jsonData = JSON.stringify(exportData, null, 2);
+      let exportContent: string;
+      let fileExtension: string;
+
+      if (format === "csv") {
+        // Convert to CSV format
+        exportContent = this.convertToCSV(exportData);
+        fileExtension = "csv";
+      } else {
+        // Default JSON format
+        exportContent = JSON.stringify(exportData, null, 2);
+        fileExtension = "json";
+      }
 
       // Save to local storage for user to access
-      const fileName = `billchop-export-${userId}-${new Date().toISOString().split("T")[0]}.json`;
-      await AsyncStorage.setItem(fileName, jsonData);
+      const fileName = `billchop-export-${userId}-${new Date().toISOString().split("T")[0]}.${fileExtension}`;
+      await AsyncStorage.setItem(fileName, exportContent);
 
-      console.log("✅ Data export completed successfully");
+      console.log("✅ Enhanced data export completed successfully");
       return fileName;
     } catch (error) {
       console.error("❌ Error exporting user data:", error);
       return null;
+    }
+  }
+
+  // Convert data to CSV format
+  private convertToCSV(data: any): string {
+    try {
+      const csvRows: string[] = [];
+
+      // Add summary as first section
+      if (data.summary) {
+        csvRows.push("SUMMARY");
+        csvRows.push("Category,Count,Total Amount");
+        Object.entries(data.summary).forEach(([category, summary]: [string, any]) => {
+          if (summary.count !== undefined) {
+            const amount = summary.totalAmount !== undefined ? summary.totalAmount : summary.count;
+            csvRows.push(`${category},${summary.count},${amount}`);
+          }
+        });
+        csvRows.push(""); // Empty row for separation
+      }
+
+      // Add detailed data sections
+      Object.entries(data).forEach(([category, items]: [string, any]) => {
+        if (Array.isArray(items) && items.length > 0) {
+          csvRows.push(category.toUpperCase());
+
+          // Get headers from first item
+          const headers = Object.keys(items[0]);
+          csvRows.push(headers.join(","));
+
+          // Add data rows
+          items.forEach((item: any) => {
+            const row = headers.map((header) => {
+              const value = item[header];
+              // Handle special cases
+              if (value === null || value === undefined) return "";
+              if (typeof value === "object") return JSON.stringify(value);
+              return String(value);
+            });
+            csvRows.push(row.join(","));
+          });
+
+          csvRows.push(""); // Empty row for separation
+        }
+      });
+
+      return csvRows.join("\n");
+    } catch (error) {
+      console.error("Error converting to CSV:", error);
+      return JSON.stringify(data, null, 2); // Fallback to JSON
     }
   }
 

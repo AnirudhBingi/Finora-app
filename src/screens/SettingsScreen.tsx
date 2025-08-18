@@ -1,21 +1,21 @@
-import React, { useState } from 'react';
-import { View, Text, ScrollView, Pressable, Switch, Alert, ActivityIndicator } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
-import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { RootStackParamList } from '../navigation/AppNavigator';
-import { useUserStore } from '../state/useUserStore';
-import { useNotificationStore } from '../state/useNotificationStore';
-import { useTheme } from '../context/ThemeContext';
-import Animated, { FadeInUp } from 'react-native-reanimated';
-import ProfileEditModal from '../components/ProfileEditModal';
-import PrivacySettingsModal from '../components/PrivacySettingsModal';
-import CurrencySelectionModal from '../components/CurrencySelectionModal';
-import LanguageSelectionModal from '../components/LanguageSelectionModal';
-import { settingsService } from '../services/SettingsService';
-import { ScreenTopBar } from '../components/TopBar';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import React, { useState } from "react";
+import { View, Text, ScrollView, Pressable, Switch, Alert, ActivityIndicator } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Ionicons } from "@expo/vector-icons";
+import { useNavigation } from "@react-navigation/native";
+import { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import { RootStackParamList } from "../navigation/AppNavigator";
+import { useUserStore } from "../state/useUserStore";
+import { useNotificationStore } from "../state/useNotificationStore";
+import { useTheme } from "../context/ThemeContext";
+import Animated, { FadeInUp } from "react-native-reanimated";
+import ProfileEditModal from "../components/ProfileEditModal";
+import PrivacySettingsModal from "../components/PrivacySettingsModal";
+import CurrencySelectionModal from "../components/CurrencySelectionModal";
+import LanguageSelectionModal from "../components/LanguageSelectionModal";
+import { settingsService } from "../services/SettingsService";
+import { ScreenTopBar } from "../components/TopBar";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -26,15 +26,15 @@ export default function SettingsScreen() {
   const navigation = useNavigation<NavigationProp>();
   const { currentUser, settings, setSettings, setCurrentUser, setHasManuallySignedOut } = useUserStore();
   const { colors, isDark } = useTheme();
-  const { 
-    settings: notificationSettings, 
+  const {
+    settings: notificationSettings,
     updateSettings: updateNotificationSettings,
     updateCategorySettings,
-    clearAllNotifications 
+    clearAllNotifications,
   } = useNotificationStore();
-  
+
   const [expandedSection, setExpandedSection] = useState<string | null>(null);
-  
+
   // Modal states
   const [showProfileEdit, setShowProfileEdit] = useState(false);
   const [showPrivacySettings, setShowPrivacySettings] = useState(false);
@@ -48,12 +48,12 @@ export default function SettingsScreen() {
     setExpandedSection(expandedSection === section ? null : section);
   };
 
-  const SettingsSection = ({ 
-    title, 
-    icon, 
-    children, 
+  const SettingsSection = ({
+    title,
+    icon,
+    children,
     sectionKey,
-    color = colors.primary 
+    color = colors.primary,
   }: {
     title: string;
     icon: keyof typeof Ionicons.glyphMap;
@@ -61,19 +61,12 @@ export default function SettingsScreen() {
     sectionKey: string;
     color?: string;
   }) => (
-    <Animated.View 
-      entering={FadeInUp}
-      className="mb-4"
-      style={{ backgroundColor: colors.surface, borderRadius: 16 }}
-    >
-      <Pressable
-        onPress={() => toggleSection(sectionKey)}
-        className="p-4 flex-row items-center justify-between"
-      >
+    <Animated.View entering={FadeInUp} className="mb-4" style={{ backgroundColor: colors.surface, borderRadius: 16 }}>
+      <Pressable onPress={() => toggleSection(sectionKey)} className="p-4 flex-row items-center justify-between">
         <View className="flex-row items-center flex-1">
-          <View 
+          <View
             className="w-10 h-10 rounded-full items-center justify-center mr-3"
-            style={{ backgroundColor: color + '20' }}
+            style={{ backgroundColor: color + "20" }}
           >
             <Ionicons name={icon} size={20} color={color} />
           </View>
@@ -81,36 +74,32 @@ export default function SettingsScreen() {
             {title}
           </Text>
         </View>
-        <Ionicons 
-          name={expandedSection === sectionKey ? 'chevron-up' : 'chevron-down'} 
-          size={20} 
-          color={colors.textSecondary} 
+        <Ionicons
+          name={expandedSection === sectionKey ? "chevron-up" : "chevron-down"}
+          size={20}
+          color={colors.textSecondary}
         />
       </Pressable>
-      
-      {expandedSection === sectionKey && (
-        <View className="px-4 pb-4">
-          {children}
-        </View>
-      )}
+
+      {expandedSection === sectionKey && <View className="px-4 pb-4">{children}</View>}
     </Animated.View>
   );
 
-  const SettingsItem = ({ 
-    title, 
-    description, 
-    value, 
-    onToggle, 
+  const SettingsItem = ({
+    title,
+    description,
+    value,
+    onToggle,
     onPress,
-    type = 'switch',
-    loading = false
+    type = "switch",
+    loading = false,
   }: {
     title: string;
     description?: string;
     value?: boolean;
     onToggle?: (value: boolean) => void;
     onPress?: () => void;
-    type?: 'switch' | 'button';
+    type?: "switch" | "button";
     loading?: boolean;
   }) => (
     <Pressable
@@ -128,7 +117,7 @@ export default function SettingsScreen() {
           </Text>
         )}
       </View>
-      {type === 'switch' && onToggle && (
+      {type === "switch" && onToggle && (
         <Switch
           value={value}
           onValueChange={onToggle}
@@ -136,7 +125,7 @@ export default function SettingsScreen() {
           thumbColor={value ? colors.textInverse : colors.textSecondary}
         />
       )}
-      {type === 'button' && (
+      {type === "button" && (
         <View className="flex-row items-center">
           {loading && <ActivityIndicator size="small" color={colors.primary} style={{ marginRight: 8 }} />}
           <Ionicons name="chevron-forward" size={20} color={colors.textSecondary} />
@@ -146,52 +135,42 @@ export default function SettingsScreen() {
   );
 
   return (
-    <View 
+    <View
       className="flex-1"
-      style={{ 
-        backgroundColor: colors.background
+      style={{
+        backgroundColor: colors.background,
       }}
     >
       {/* Standardized Header */}
-      <ScreenTopBar 
-        title="Settings"
-        subtitle="Manage your account and preferences"
-      />
-      
-      <ScrollView 
-        className="flex-1" 
+      <ScreenTopBar title="Settings" subtitle="Manage your account and preferences" />
+
+      <ScrollView
+        className="flex-1"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ padding: 20, paddingBottom: 100 }}
       >
         {/* Profile & Account - Consolidated Section */}
-        <SettingsSection
-          title="Profile & Account"
-          icon="person-circle"
-          sectionKey="profile"
-          color={colors.primary}
-        >
+        <SettingsSection title="Profile & Account" icon="person-circle" sectionKey="profile" color={colors.primary}>
           {/* User Info Display */}
           <View className="space-y-3 mb-4">
             <View className="flex-row items-center py-3">
-              <View 
+              <View
                 className="w-12 h-12 rounded-full items-center justify-center mr-4"
                 style={{ backgroundColor: colors.primary }}
               >
-                <Text className="text-white font-bold text-lg">
-                  {currentUser?.name?.charAt(0) || 'A'}
-                </Text>
+                <Text className="text-white font-bold text-lg">{currentUser?.name?.charAt(0) || "A"}</Text>
               </View>
               <View className="flex-1">
                 <Text className="font-semibold" style={{ color: colors.textPrimary }}>
-                  {currentUser?.name || 'Alex Student'}
+                  {currentUser?.name || "Alex Student"}
                 </Text>
                 <Text className="text-sm" style={{ color: colors.textSecondary }}>
-                  {currentUser?.email || 'alex@example.com'}
+                  {currentUser?.email || "alex@example.com"}
                 </Text>
               </View>
             </View>
           </View>
-          
+
           {/* Profile Management */}
           <SettingsItem
             title="Edit Profile"
@@ -199,59 +178,59 @@ export default function SettingsScreen() {
             type="button"
             onPress={() => setShowProfileEdit(true)}
           />
-          
+
           <SettingsItem
             title="Account Settings"
             description="Manage your account, password, and security"
             type="button"
-            onPress={() => navigation.navigate('UserAccount')}
+            onPress={() => navigation.navigate("UserAccount")}
           />
-          
+
           <SettingsItem
             title="Privacy Settings"
             description="Control who can see your expenses and activities"
             type="button"
             onPress={() => setShowPrivacySettings(true)}
           />
-          
+
           <SettingsItem
             title="Security"
             description="Two-factor authentication and active sessions"
             type="button"
-            onPress={() => navigation.navigate('SecuritySettings')}
+            onPress={() => navigation.navigate("SecuritySettings")}
           />
-          
+
           {/* Sign Out - Separated for clarity */}
           <View className="mt-4 pt-4 border-t" style={{ borderColor: colors.border }}>
             <Pressable
               onPress={() => {
                 Alert.alert(
-                  'Sign Out',
-                  'Are you sure you want to sign out? You will need to sign in again to access your account.',
+                  "Sign Out",
+                  "Are you sure you want to sign out? You will need to sign in again to access your account.",
                   [
-                    { text: 'Cancel', style: 'cancel' },
-                    { 
-                      text: 'Sign Out', 
-                      style: 'destructive',
+                    { text: "Cancel", style: "cancel" },
+                    {
+                      text: "Sign Out",
+                      style: "destructive",
                       onPress: async () => {
                         try {
                           // Clear all stored authentication data
-                          await AsyncStorage.removeItem('user_data');
-                          await AsyncStorage.removeItem('auth_token');
-                          await AsyncStorage.removeItem('onboarding_completed');
-                          
+                          await AsyncStorage.removeItem("user_data");
+                          await AsyncStorage.removeItem("auth_token");
+                          await AsyncStorage.removeItem("onboarding_completed");
+
                           // Clear user store and set signout flag
                           setCurrentUser(null);
                           setHasManuallySignedOut(true);
-                          
-                          console.log('✅ User signed out successfully');
+
+                          console.log("✅ User signed out successfully");
                         } catch (error) {
-                          console.error('Error signing out:', error);
-                          Alert.alert('Error', 'Failed to sign out. Please try again.');
+                          console.error("Error signing out:", error);
+                          Alert.alert("Error", "Failed to sign out. Please try again.");
                         }
-                      }
-                    }
-                  ]
+                      },
+                    },
+                  ],
                 );
               }}
               className="flex-row items-center justify-between py-3"
@@ -270,19 +249,14 @@ export default function SettingsScreen() {
         </SettingsSection>
 
         {/* Notification Settings */}
-        <SettingsSection
-          title="Notifications"
-          icon="notifications"
-          sectionKey="notifications"
-          color={colors.secondary}
-        >
+        <SettingsSection title="Notifications" icon="notifications" sectionKey="notifications" color={colors.secondary}>
           <SettingsItem
             title="Enable Notifications"
             description="Turn on/off all notifications"
             value={notificationSettings.enabled}
             onToggle={(value) => updateNotificationSettings({ enabled: value })}
           />
-          
+
           {notificationSettings.enabled && (
             <>
               <Text className="text-lg font-semibold mt-4 mb-2" style={{ color: colors.textPrimary }}>
@@ -292,19 +266,25 @@ export default function SettingsScreen() {
                 title="New Expenses"
                 description="When someone adds a new expense"
                 value={notificationSettings.expenses.newExpense}
-                onToggle={(value) => updateCategorySettings('expenses', { ...notificationSettings.expenses, newExpense: value })}
+                onToggle={(value) =>
+                  updateCategorySettings("expenses", { ...notificationSettings.expenses, newExpense: value })
+                }
               />
               <SettingsItem
                 title="Payment Reminders"
                 description="Reminders to pay your share"
                 value={notificationSettings.expenses.paymentReminder}
-                onToggle={(value) => updateCategorySettings('expenses', { ...notificationSettings.expenses, paymentReminder: value })}
+                onToggle={(value) =>
+                  updateCategorySettings("expenses", { ...notificationSettings.expenses, paymentReminder: value })
+                }
               />
               <SettingsItem
                 title="Weekly Reports"
                 description="Summary of your weekly expenses"
                 value={notificationSettings.expenses.weeklyReport}
-                onToggle={(value) => updateCategorySettings('expenses', { ...notificationSettings.expenses, weeklyReport: value })}
+                onToggle={(value) =>
+                  updateCategorySettings("expenses", { ...notificationSettings.expenses, weeklyReport: value })
+                }
               />
 
               <Text className="text-lg font-semibold mt-4 mb-2" style={{ color: colors.textPrimary }}>
@@ -314,25 +294,33 @@ export default function SettingsScreen() {
                 title="Chore Assignments"
                 description="When you're assigned a new chore"
                 value={notificationSettings.chores.choreAssigned}
-                onToggle={(value) => updateCategorySettings('chores', { ...notificationSettings.chores, choreAssigned: value })}
+                onToggle={(value) =>
+                  updateCategorySettings("chores", { ...notificationSettings.chores, choreAssigned: value })
+                }
               />
               <SettingsItem
                 title="Chore Completions"
                 description="When others complete chores"
                 value={notificationSettings.chores.choreCompleted}
-                onToggle={(value) => updateCategorySettings('chores', { ...notificationSettings.chores, choreCompleted: value })}
+                onToggle={(value) =>
+                  updateCategorySettings("chores", { ...notificationSettings.chores, choreCompleted: value })
+                }
               />
               <SettingsItem
                 title="Overdue Reminders"
                 description="Reminders for overdue chores"
                 value={notificationSettings.chores.choreOverdue}
-                onToggle={(value) => updateCategorySettings('chores', { ...notificationSettings.chores, choreOverdue: value })}
+                onToggle={(value) =>
+                  updateCategorySettings("chores", { ...notificationSettings.chores, choreOverdue: value })
+                }
               />
               <SettingsItem
                 title="Points Earned"
                 description="When you earn chore points"
                 value={notificationSettings.chores.pointsEarned}
-                onToggle={(value) => updateCategorySettings('chores', { ...notificationSettings.chores, pointsEarned: value })}
+                onToggle={(value) =>
+                  updateCategorySettings("chores", { ...notificationSettings.chores, pointsEarned: value })
+                }
               />
 
               <Text className="text-lg font-semibold mt-4 mb-2" style={{ color: colors.textPrimary }}>
@@ -342,13 +330,17 @@ export default function SettingsScreen() {
                 title="Budget Warnings"
                 description="When you're close to budget limits"
                 value={notificationSettings.budgets.budgetWarning}
-                onToggle={(value) => updateCategorySettings('budgets', { ...notificationSettings.budgets, budgetWarning: value })}
+                onToggle={(value) =>
+                  updateCategorySettings("budgets", { ...notificationSettings.budgets, budgetWarning: value })
+                }
               />
               <SettingsItem
                 title="Budget Exceeded"
                 description="When you exceed budget limits"
                 value={notificationSettings.budgets.budgetExceeded}
-                onToggle={(value) => updateCategorySettings('budgets', { ...notificationSettings.budgets, budgetExceeded: value })}
+                onToggle={(value) =>
+                  updateCategorySettings("budgets", { ...notificationSettings.budgets, budgetExceeded: value })
+                }
               />
 
               <Text className="text-lg font-semibold mt-4 mb-2" style={{ color: colors.textPrimary }}>
@@ -358,13 +350,17 @@ export default function SettingsScreen() {
                 title="Goal Completed"
                 description="When you complete a financial goal"
                 value={notificationSettings.goals.goalCompleted}
-                onToggle={(value) => updateCategorySettings('goals', { ...notificationSettings.goals, goalCompleted: value })}
+                onToggle={(value) =>
+                  updateCategorySettings("goals", { ...notificationSettings.goals, goalCompleted: value })
+                }
               />
               <SettingsItem
                 title="Milestone Reached"
                 description="When you reach goal milestones"
                 value={notificationSettings.goals.milestoneReached}
-                onToggle={(value) => updateCategorySettings('goals', { ...notificationSettings.goals, milestoneReached: value })}
+                onToggle={(value) =>
+                  updateCategorySettings("goals", { ...notificationSettings.goals, milestoneReached: value })
+                }
               />
 
               <Text className="text-lg font-semibold mt-4 mb-2" style={{ color: colors.textPrimary }}>
@@ -374,42 +370,70 @@ export default function SettingsScreen() {
                 title="Sound"
                 description="Play notification sounds"
                 value={notificationSettings.general.sound}
-                onToggle={(value) => updateCategorySettings('general', { ...notificationSettings.general, sound: value })}
+                onToggle={(value) =>
+                  updateCategorySettings("general", { ...notificationSettings.general, sound: value })
+                }
               />
               <SettingsItem
                 title="Vibration"
                 description="Vibrate for notifications"
                 value={notificationSettings.general.vibration}
-                onToggle={(value) => updateCategorySettings('general', { ...notificationSettings.general, vibration: value })}
+                onToggle={(value) =>
+                  updateCategorySettings("general", { ...notificationSettings.general, vibration: value })
+                }
               />
+
+              <Text className="text-lg font-semibold mt-4 mb-2" style={{ color: colors.textPrimary }}>
+                🌙 Quiet Hours
+              </Text>
+              <SettingsItem
+                title="Enable Quiet Hours"
+                description="Reduce notifications during sleep hours"
+                value={notificationSettings.general.quietHours.enabled}
+                onToggle={(value) =>
+                  updateCategorySettings("general", {
+                    ...notificationSettings.general,
+                    quietHours: { ...notificationSettings.general.quietHours, enabled: value },
+                  })
+                }
+              />
+              {notificationSettings.general.quietHours.enabled && (
+                <>
+                  <View className="ml-4 mt-2 p-3 rounded-lg" style={{ backgroundColor: colors.surface + "20" }}>
+                    <Text className="text-sm font-medium mb-2" style={{ color: colors.textPrimary }}>
+                      Quiet Hours: {notificationSettings.general.quietHours.startTime} -{" "}
+                      {notificationSettings.general.quietHours.endTime}
+                    </Text>
+                    <Text className="text-xs" style={{ color: colors.textSecondary }}>
+                      Notifications will be reduced during these hours. Critical alerts (budget exceeded, security) will
+                      still show.
+                    </Text>
+                  </View>
+                </>
+              )}
             </>
           )}
         </SettingsSection>
 
         {/* App Preferences */}
-        <SettingsSection
-          title="App Preferences"
-          icon="options"
-          sectionKey="preferences"
-          color={colors.accent}
-        >
+        <SettingsSection title="App Preferences" icon="options" sectionKey="preferences" color={colors.accent}>
           <SettingsItem
             title="Dark Mode"
             description="Use dark theme throughout the app"
-            value={settings.theme === 'dark'}
-            onToggle={(value) => setSettings({ theme: value ? 'dark' : 'light' })}
+            value={settings.theme === "dark"}
+            onToggle={(value) => setSettings({ theme: value ? "dark" : "light" })}
           />
           <SettingsItem
             title="Accessibility"
             description="Font size, contrast, motion, and haptics"
             type="button"
-            onPress={() => navigation.navigate('AccessibilitySettings')}
+            onPress={() => navigation.navigate("AccessibilitySettings")}
           />
           <SettingsItem
             title="Community Preferences"
             description="Default tab and saved searches"
             type="button"
-            onPress={() => navigation.navigate('CommunityPreferences')}
+            onPress={() => navigation.navigate("CommunityPreferences")}
           />
           <SettingsItem
             title="Primary Currency"
@@ -425,19 +449,14 @@ export default function SettingsScreen() {
           />
           <SettingsItem
             title="Language"
-            description={`Current: ${settings.language === 'en' ? 'English' : settings.language}`}
+            description={`Current: ${settings.language === "en" ? "English" : settings.language}`}
             type="button"
             onPress={() => setShowLanguage(true)}
           />
         </SettingsSection>
 
         {/* Data & Privacy */}
-        <SettingsSection
-          title="Data & Privacy"
-          icon="shield-checkmark"
-          sectionKey="privacy"
-          color={colors.success}
-        >
+        <SettingsSection title="Data & Privacy" icon="shield-checkmark" sectionKey="privacy" color={colors.success}>
           <SettingsItem
             title="Export Data"
             description="Download all your data"
@@ -451,11 +470,11 @@ export default function SettingsScreen() {
                 if (filePath) {
                   await settingsService.shareExportedData(filePath);
                 } else {
-                  Alert.alert('Error', 'Failed to export data. Please try again.');
+                  Alert.alert("Error", "Failed to export data. Please try again.");
                 }
               } catch (error) {
-                console.error('Error exporting data:', error);
-                Alert.alert('Error', 'An unexpected error occurred while exporting data.');
+                console.error("Error exporting data:", error);
+                Alert.alert("Error", "An unexpected error occurred while exporting data.");
               } finally {
                 setExportingData(false);
               }
@@ -471,13 +490,13 @@ export default function SettingsScreen() {
               try {
                 const success = await settingsService.clearCache();
                 if (success) {
-                  Alert.alert('Success', 'Cache cleared successfully!');
+                  Alert.alert("Success", "Cache cleared successfully!");
                 } else {
-                  Alert.alert('Error', 'Failed to clear cache. Please try again.');
+                  Alert.alert("Error", "Failed to clear cache. Please try again.");
                 }
               } catch (error) {
-                console.error('Error clearing cache:', error);
-                Alert.alert('Error', 'An unexpected error occurred while clearing cache.');
+                console.error("Error clearing cache:", error);
+                Alert.alert("Error", "An unexpected error occurred while clearing cache.");
               } finally {
                 setClearingCache(false);
               }
@@ -486,43 +505,38 @@ export default function SettingsScreen() {
           <Pressable
             onPress={() => {
               Alert.alert(
-                'Clear All Notifications',
-                'This will delete all your notifications. This action cannot be undone.',
+                "Clear All Notifications",
+                "This will delete all your notifications. This action cannot be undone.",
                 [
-                  { text: 'Cancel', style: 'cancel' },
-                  { 
-                    text: 'Clear', 
-                    style: 'destructive',
-                    onPress: () => clearAllNotifications(currentUser?.id || '')
-                  }
-                ]
+                  { text: "Cancel", style: "cancel" },
+                  {
+                    text: "Clear",
+                    style: "destructive",
+                    onPress: () => clearAllNotifications(currentUser?.id || ""),
+                  },
+                ],
               );
             }}
             className="flex-row items-center justify-between py-3 border-b border-gray-700"
           >
             <View className="flex-1">
-                          <Text className="font-medium" style={{ color: colors.error }}>
-              Clear All Notifications
-            </Text>
-            <Text className="text-sm mt-1" style={{ color: colors.textSecondary }}>
-              Delete all notification history
-            </Text>
+              <Text className="font-medium" style={{ color: colors.error }}>
+                Clear All Notifications
+              </Text>
+              <Text className="text-sm mt-1" style={{ color: colors.textSecondary }}>
+                Delete all notification history
+              </Text>
             </View>
           </Pressable>
         </SettingsSection>
 
         {/* Support */}
-        <SettingsSection
-          title="Support & Help"
-          icon="help-circle"
-          sectionKey="support"
-          color={colors.secondary}
-        >
+        <SettingsSection title="Support & Help" icon="help-circle" sectionKey="support" color={colors.secondary}>
           <SettingsItem
             title="Help Center"
             description="Get help and find answers"
             type="button"
-            onPress={() => navigation.navigate('HelpCenter')}
+            onPress={() => navigation.navigate("HelpCenter")}
           />
           <SettingsItem
             title="Contact Support"
@@ -536,13 +550,13 @@ export default function SettingsScreen() {
             title="Legal Information"
             description="Terms of Service and Privacy Policy"
             type="button"
-            onPress={() => navigation.navigate('TermsOfService')}
+            onPress={() => navigation.navigate("TermsOfService")}
           />
           <SettingsItem
             title="Community Guidelines"
             description="Keep BillChop safe and helpful"
             type="button"
-            onPress={() => navigation.navigate('CommunityGuidelines')}
+            onPress={() => navigation.navigate("CommunityGuidelines")}
           />
           <SettingsItem
             title="Rate BillChop"
@@ -557,7 +571,10 @@ export default function SettingsScreen() {
             description={`Version ${settingsService.getAppVersion()}`}
             type="button"
             onPress={() => {
-              Alert.alert('App Version', `BillChop v${settingsService.getAppVersion()}\n\nThank you for using BillChop!`);
+              Alert.alert(
+                "App Version",
+                `BillChop v${settingsService.getAppVersion()}\n\nThank you for using BillChop!`,
+              );
             }}
           />
         </SettingsSection>
@@ -576,13 +593,13 @@ export default function SettingsScreen() {
       <PrivacySettingsModal
         visible={showPrivacySettings}
         onClose={() => setShowPrivacySettings(false)}
-        userId={currentUser?.id || ''}
+        userId={currentUser?.id || ""}
       />
 
       <CurrencySelectionModal
         visible={showPrimaryCurrency}
         onClose={() => setShowPrimaryCurrency(false)}
-        userId={currentUser?.id || ''}
+        userId={currentUser?.id || ""}
         currentCurrency={settings.primaryCurrency}
         type="primary"
         onCurrencyUpdated={(currency) => {
@@ -593,7 +610,7 @@ export default function SettingsScreen() {
       <CurrencySelectionModal
         visible={showHomeCurrency}
         onClose={() => setShowHomeCurrency(false)}
-        userId={currentUser?.id || ''}
+        userId={currentUser?.id || ""}
         currentCurrency={settings.homeCurrency}
         type="home"
         onCurrencyUpdated={(currency) => {
@@ -604,7 +621,7 @@ export default function SettingsScreen() {
       <LanguageSelectionModal
         visible={showLanguage}
         onClose={() => setShowLanguage(false)}
-        userId={currentUser?.id || ''}
+        userId={currentUser?.id || ""}
         currentLanguage={settings.language}
         onLanguageUpdated={(language) => {
           setSettings({ language });

@@ -240,6 +240,8 @@ export default function DashboardScreen() {
     icon: keyof typeof Ionicons.glyphMap;
     colors: [string, string];
     onPress: () => void;
+    isPinned?: boolean;
+    category: "financial" | "social" | "utilities" | "ai";
   }> = [
     {
       id: "split-bill",
@@ -247,6 +249,8 @@ export default function DashboardScreen() {
       icon: "people",
       colors: [THEME_COLORS.primary, THEME_COLORS.primaryLight],
       onPress: () => navigation.navigate("SplitBill", { editExpense: undefined }),
+      isPinned: true,
+      category: "social",
     },
     {
       id: "add-chore",
@@ -254,6 +258,8 @@ export default function DashboardScreen() {
       icon: "checkmark-circle",
       colors: [THEME_COLORS.secondary, THEME_COLORS.secondaryLight],
       onPress: () => setShowAddChoreModal(true),
+      isPinned: true,
+      category: "utilities",
     },
     {
       id: "add-expense",
@@ -261,6 +267,8 @@ export default function DashboardScreen() {
       icon: "remove-circle",
       colors: [THEME_COLORS.error, THEME_COLORS.errorLight],
       onPress: () => navigation.navigate("PersonalFinance", { initialType: "expense", selectedMode: "local" }),
+      isPinned: true,
+      category: "financial",
     },
     {
       id: "add-income",
@@ -268,6 +276,8 @@ export default function DashboardScreen() {
       icon: "add-circle",
       colors: [THEME_COLORS.success, THEME_COLORS.successLight],
       onPress: () => navigation.navigate("PersonalFinance", { initialType: "income", selectedMode: "local" }),
+      isPinned: true,
+      category: "financial",
     },
     {
       id: "scan-receipt",
@@ -275,6 +285,8 @@ export default function DashboardScreen() {
       icon: "camera",
       colors: [THEME_COLORS.accent, THEME_COLORS.accentLight],
       onPress: () => navigation.navigate("ReceiptScan"),
+      isPinned: false,
+      category: "financial",
     },
     {
       id: "ai-assistant",
@@ -282,20 +294,50 @@ export default function DashboardScreen() {
       icon: "sparkles",
       colors: ["#8B5CF6", "#A855F7"],
       onPress: () => navigation.navigate("AIChat"),
+      isPinned: false,
+      category: "ai",
     },
+    {
+      id: "check-balance",
+      title: "Check Balance",
+      icon: "wallet",
+      colors: ["#84CC16", "#A3E635"],
+      onPress: () => navigation.navigate("PersonalFinance" as any),
+      isPinned: false,
+      category: "financial",
+    },
+    {
+      id: "log-ride",
+      title: "Log Ride",
+      icon: "car",
+      colors: ["#06B6D4", "#22D3EE"],
+      onPress: () => setShowQuickRideModal(true),
+      isPinned: false,
+      category: "utilities",
+    },
+  ];
+
+  // Additional Quick Actions (Secondary)
+  const secondaryQuickActions: Array<{
+    id: string;
+    title: string;
+    icon: keyof typeof Ionicons.glyphMap;
+    colors: [string, string];
+    onPress: () => void;
+  }> = [
     {
       id: "user-guide",
       title: "User Guide",
       icon: "book",
       colors: ["#F59E0B", "#FBBF24"],
-      onPress: () => navigation.navigate("UserGuide"),
+      onPress: () => navigation.navigate("UserGuide" as any),
     },
     {
       id: "community",
       title: "Community",
       icon: "people-circle",
       colors: ["#10B981", "#34D399"],
-      onPress: () => navigation.navigate("CommunityFeed"),
+      onPress: () => navigation.navigate("CommunityFeed" as any),
     },
   ];
 
