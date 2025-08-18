@@ -1,20 +1,23 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from "react";
 import {
   View,
   Text,
   TextInput,
-  Pressable,
-  Modal,
+  TouchableOpacity,
+  StyleSheet,
   Alert,
   ActivityIndicator,
   KeyboardAvoidingView,
-  Platform
-} from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { BlurView } from 'expo-blur';
-import Animated, { FadeInUp } from 'react-native-reanimated';
-import { useTheme } from '../context/ThemeContext';
-import { cn } from '../utils/cn';
+  Platform,
+  Dimensions,
+} from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { useTheme } from "../context/ThemeContext";
+import { PhoneAuthProvider, signInWithCredential, RecaptchaVerifier } from "firebase/auth";
+import { auth } from "../services/firebase";
+import { useAuthStore } from "../state/useAuthStore";
+
+const { width } = Dimensions.get("window");
 
 interface PhoneAuthModalProps {
   visible: boolean;
@@ -24,59 +27,93 @@ interface PhoneAuthModalProps {
 
 export default function PhoneAuthModal({ visible, onClose, onSuccess }: PhoneAuthModalProps) {
   const { colors, isDark } = useTheme();
-  const [step, setStep] = useState<'phone' | 'code'>('phone');
-  const [phoneNumber, setPhoneNumber] = useState('');
-  const [verificationCode, setVerificationCode] = useState('');
+  const [step, setStep] = useState<"phone" | "code">("phone");
+  const [phoneNumber, setPhoneNumber] = useState("");
+  const [verificationCode, setVerificationCode] = useState("");
   const [loading, setLoading] = useState(false);
+  const [verificationId, setVerificationId] = useState<string | null>(null);
+  const [recaptchaVerifier, setRecaptchaVerifier] = useState<RecaptchaVerifier | null>(null);
 
-  const formatPhoneNumber = (phone: string) => {
-    // Remove all non-digits
-    const cleaned = phone.replace(/\D/g, '');
-    
-    // Format as (XXX) XXX-XXXX
-    if (cleaned.length >= 6) {
-      return `(${cleaned.slice(0, 3)}) ${cleaned.slice(3, 6)}-${cleaned.slice(6, 10)}`;
-    } else if (cleaned.length >= 3) {
-      return `(${cleaned.slice(0, 3)}) ${cleaned.slice(3)}`;
-    } else {
-      return cleaned;
+  useEffect(() => {
+    if (visible) {
+      // Initialize reCAPTCHA verifier when modal becomes visible
+      initializeRecaptcha();
+    }
+  }, [visible]);
+
+  const initializeRecaptcha = () => {
+    try {
+      // Create reCAPTCHA verifier for phone authentication
+      const verifier = new RecaptchaVerifier(auth, "recaptcha-container", {
+        size: "invisible",
+        callback: () => {
+          console.log("reCAPTCHA solved");
+        },
+        "expired-callback": () => {
+          console.log("reCAPTCHA expired");
+          Alert.alert("Error", "Verification expired. Please try again.");
+        },
+      });
+      setRecaptchaVerifier(verifier);
+    } catch (error) {
+      console.error("Error initializing reCAPTCHA:", error);
     }
   };
 
-  const handlePhoneSubmit = async () => {
+  const formatPhoneNumber = (phone: string) => {
+    const cleaned = phone.replace(/\D/g, "");
+    const match = cleaned.match(/^(\d{3})(\d{3})(\d{4})$/);
+    if (match) {
+      return `(${match[1]}) ${match[2]}-${match[3]}`;
+    }
+    return phone;
+  };
+
+  const handleSendCode = async () => {
     if (!phoneNumber.trim()) {
-      Alert.alert('Error', 'Please enter your phone number');
+      Alert.alert("Error", "Please enter a phone number");
       return;
     }
 
     // Basic phone validation
-    const cleaned = phoneNumber.replace(/\D/g, '');
+    const cleaned = phoneNumber.replace(/\D/g, "");
     if (cleaned.length !== 10) {
-      Alert.alert('Error', 'Please enter a valid 10-digit phone number');
+      Alert.alert("Error", "Please enter a valid 10-digit phone number");
+      return;
+    }
+
+    if (!recaptchaVerifier) {
+      Alert.alert("Error", "Verification system not ready. Please try again.");
       return;
     }
 
     setLoading(true);
     try {
-      // TODO: Implement phone verification with Firebase
-      // For now, we'll simulate the process
-      
-      // Simulate API call delay
-      await new Promise(resolve => setTimeout(resolve, 2000));
-      
-      // In development, show mock success
-      if (__DEV__) {
-        setStep('code');
-        Alert.alert(
-          'Verification Code Sent',
-          `A verification code has been sent to ${formatPhoneNumber(phoneNumber)}. For demo purposes, use code: 123456`
-        );
-      } else {
-        // In production, this would use Firebase phone auth
-        Alert.alert('Coming Soon', 'Phone authentication will be available in the next update!');
+      // Format phone number for Firebase
+      const formattedPhone = `+1${cleaned}`;
+
+      // Create phone auth provider
+      const phoneProvider = new PhoneAuthProvider(auth);
+
+      // Request verification code
+      const verificationId = await phoneProvider.verifyPhoneNumber(formattedPhone, recaptchaVerifier);
+
+      setVerificationId(verificationId);
+      setStep("code");
+      Alert.alert("Verification Code Sent", `A verification code has been sent to ${formatPhoneNumber(phoneNumber)}.`);
+    } catch (error: any) {
+      console.error("Phone auth error:", error);
+      let errorMessage = "Failed to send verification code. Please try again.";
+
+      if (error.code === "auth/invalid-phone-number") {
+        errorMessage = "Invalid phone number format. Please enter a valid US phone number.";
+      } else if (error.code === "auth/too-many-requests") {
+        errorMessage = "Too many attempts. Please try again later.";
+      } else if (error.code === "auth/quota-exceeded") {
+        errorMessage = "Verification quota exceeded. Please try again later.";
       }
-    } catch (error) {
-      Alert.alert('Error', 'Failed to send verification code. Please try again.');
+
+      Alert.alert("Error", errorMessage);
     } finally {
       setLoading(false);
     }
@@ -84,239 +121,304 @@ export default function PhoneAuthModal({ visible, onClose, onSuccess }: PhoneAut
 
   const handleCodeSubmit = async () => {
     if (!verificationCode.trim()) {
-      Alert.alert('Error', 'Please enter the verification code');
+      Alert.alert("Error", "Please enter the verification code");
       return;
     }
 
     if (verificationCode.length !== 6) {
-      Alert.alert('Error', 'Please enter a valid 6-digit code');
+      Alert.alert("Error", "Please enter a valid 6-digit code");
+      return;
+    }
+
+    if (!verificationId) {
+      Alert.alert("Error", "Verification session expired. Please request a new code.");
       return;
     }
 
     setLoading(true);
     try {
-      // TODO: Implement code verification with Firebase
-      // For now, we'll simulate the process
-      
-      // Simulate API call delay
-      await new Promise(resolve => setTimeout(resolve, 1500));
-      
-      // In development, accept 123456 as valid code
-      if (__DEV__ && verificationCode === '123456') {
-        const mockUser = {
-          id: 'phone-user-' + Date.now(),
-          name: 'Phone User',
-          email: `phone-${Date.now()}@example.com`,
-          phoneNumber: '+1' + phoneNumber.replace(/\D/g, ''),
+      // Create credential with verification code
+      const credential = PhoneAuthProvider.credential(verificationId, verificationCode);
+
+      // Sign in with credential
+      const result = await signInWithCredential(auth, credential);
+
+      if (result.user) {
+        // Create user profile for phone-only users
+        const phoneUser = {
+          id: result.user.uid,
+          name: `User ${result.user.phoneNumber?.slice(-4)}`,
+          email: result.user.email || `phone-${Date.now()}@billchop.com`,
+          phoneNumber: result.user.phoneNumber || `+1${phoneNumber.replace(/\D/g, "")}`,
           createdAt: new Date(),
           isActive: true,
           joinedAt: new Date(),
           preferences: {
-            currency: 'USD',
-            language: 'en',
+            currency: "USD",
+            language: "en",
             notifications: true,
             privacySettings: {
               showInCommunity: true,
               showDependencyScore: true,
               showActivityLevel: true,
               showInCommunityDirectory: true,
-              allowSearchByEmailName: true
-            }
+              allowSearchByEmailName: true,
+            },
           },
-          verificationStatus: 'verified',
-          verificationMethod: 'phone'
+          verificationStatus: "verified" as const,
+          verificationMethod: "phone" as const,
         };
-        
-        onSuccess(mockUser);
+
+        onSuccess(phoneUser);
         onClose();
         resetModal();
-      } else {
-        Alert.alert('Error', 'Invalid verification code. Please try again.');
       }
-    } catch (error) {
-      Alert.alert('Error', 'Failed to verify code. Please try again.');
+    } catch (error: any) {
+      console.error("Code verification error:", error);
+      let errorMessage = "Failed to verify code. Please try again.";
+
+      if (error.code === "auth/invalid-verification-code") {
+        errorMessage = "Invalid verification code. Please check and try again.";
+      } else if (error.code === "auth/code-expired") {
+        errorMessage = "Verification code expired. Please request a new one.";
+      }
+
+      Alert.alert("Error", errorMessage);
     } finally {
       setLoading(false);
     }
   };
 
   const resetModal = () => {
-    setStep('phone');
-    setPhoneNumber('');
-    setVerificationCode('');
+    setStep("phone");
+    setPhoneNumber("");
+    setVerificationCode("");
+    setVerificationId(null);
     setLoading(false);
   };
 
-  const handleClose = () => {
-    resetModal();
-    onClose();
-  };
+  if (!visible) return null;
 
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="fade"
-      onRequestClose={handleClose}
-    >
-      <BlurView intensity={100} className="flex-1 justify-center items-center p-6">
-        <KeyboardAvoidingView 
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        >
-          <Animated.View 
-            entering={FadeInUp}
-            className={cn(
-              "bg-white dark:bg-gray-800 rounded-3xl p-6 w-full max-w-sm",
-              "border border-gray-200 dark:border-gray-700"
-            )}
-          >
-            {/* Header */}
-            <View className="flex-row items-center justify-between mb-6">
-              <Text className={cn(
-                "text-xl font-bold",
-                "text-gray-900 dark:text-white"
-              )}>
-                {step === 'phone' ? 'Phone Sign In' : 'Enter Code'}
-              </Text>
-              <Pressable onPress={handleClose}>
-                <Ionicons name="close" size={24} color={colors.textSecondary} />
-              </Pressable>
-            </View>
-
-            {step === 'phone' ? (
-              <>
-                <Text className={cn(
-                  "text-center mb-6",
-                  "text-gray-600 dark:text-gray-400"
-                )}>
-                  Enter your phone number to receive a verification code
-                </Text>
-
-                <View className="mb-6">
-                  <Text className={cn(
-                    "text-sm font-medium mb-2",
-                    "text-gray-700 dark:text-gray-300"
-                  )}>
-                    Phone Number
-                  </Text>
-                  <View className={cn(
-                    "flex-row items-center border rounded-xl px-4 py-3",
-                    "bg-gray-50 dark:bg-gray-700 border-gray-200 dark:border-gray-600"
-                  )}>
-                    <Text className={cn(
-                      "mr-3 font-medium",
-                      "text-gray-600 dark:text-gray-400"
-                    )}>
-                      +1
-                    </Text>
-                    <TextInput
-                      placeholder="(555) 123-4567"
-                      value={formatPhoneNumber(phoneNumber)}
-                      onChangeText={(text) => {
-                        const cleaned = text.replace(/\D/g, '');
-                        setPhoneNumber(cleaned);
-                      }}
-                      keyboardType="phone-pad"
-                      maxLength={14} // Formatted length
-                      className={cn(
-                        "flex-1 text-base",
-                        "text-gray-900 dark:text-white"
-                      )}
-                      placeholderTextColor={colors.textSecondary}
-                    />
-                  </View>
-                </View>
-
-                <Pressable
-                  onPress={handlePhoneSubmit}
-                  disabled={loading}
-                  className={cn(
-                    "bg-blue-500 rounded-xl py-3 items-center",
-                    loading && "opacity-50"
-                  )}
-                >
-                  {loading ? (
-                    <ActivityIndicator color="white" />
-                  ) : (
-                    <Text className="text-white font-semibold text-base">
-                      Send Code
-                    </Text>
-                  )}
-                </Pressable>
-              </>
-            ) : (
-              <>
-                <Text className={cn(
-                  "text-center mb-6",
-                  "text-gray-600 dark:text-gray-400"
-                )}>
-                  Enter the 6-digit code sent to{'\n'}
-                  {formatPhoneNumber(phoneNumber)}
-                </Text>
-
-                <View className="mb-6">
-                  <Text className={cn(
-                    "text-sm font-medium mb-2",
-                    "text-gray-700 dark:text-gray-300"
-                  )}>
-                    Verification Code
-                  </Text>
-                  <TextInput
-                    placeholder="123456"
-                    value={verificationCode}
-                    onChangeText={setVerificationCode}
-                    keyboardType="number-pad"
-                    maxLength={6}
-                    className={cn(
-                      "border rounded-xl px-4 py-3 text-center text-lg font-mono",
-                      "bg-gray-50 dark:bg-gray-700 border-gray-200 dark:border-gray-600",
-                      "text-gray-900 dark:text-white"
-                    )}
-                    placeholderTextColor={colors.textSecondary}
-                  />
-                </View>
-
-                <Pressable
-                  onPress={handleCodeSubmit}
-                  disabled={loading}
-                  className={cn(
-                    "bg-blue-500 rounded-xl py-3 items-center mb-4",
-                    loading && "opacity-50"
-                  )}
-                >
-                  {loading ? (
-                    <ActivityIndicator color="white" />
-                  ) : (
-                    <Text className="text-white font-semibold text-base">
-                      Verify Code
-                    </Text>
-                  )}
-                </Pressable>
-
-                <Pressable
-                  onPress={() => setStep('phone')}
-                  className="items-center"
-                >
-                  <Text className={cn(
-                    "font-medium",
-                    "text-blue-500 dark:text-blue-400"
-                  )}>
-                    Change Phone Number
-                  </Text>
-                </Pressable>
-              </>
-            )}
-
-            {/* Footer */}
-            <Text className={cn(
-              "text-xs text-center mt-6",
-              "text-gray-500 dark:text-gray-400"
-            )}>
-              By continuing, you agree to our Terms of Service and Privacy Policy
+    <View style={styles.overlay}>
+      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={styles.container}>
+        <View style={[styles.modal, { backgroundColor: colors.background }]}>
+          {/* Header */}
+          <View style={styles.header}>
+            <TouchableOpacity onPress={onClose} style={styles.closeButton}>
+              <Ionicons name="close" size={24} color={colors.text} />
+            </TouchableOpacity>
+            <Text style={[styles.title, { color: colors.text }]}>
+              {step === "phone" ? "Phone Verification" : "Enter Code"}
             </Text>
-          </Animated.View>
-        </KeyboardAvoidingView>
-      </BlurView>
-    </Modal>
+            <View style={styles.headerSpacer} />
+          </View>
+
+          {/* reCAPTCHA Container (invisible) */}
+          <View id="recaptcha-container" style={styles.recaptchaContainer} />
+
+          {step === "phone" ? (
+            /* Phone Number Input */
+            <View style={styles.content}>
+              <View style={styles.iconContainer}>
+                <Ionicons name="phone-portrait" size={48} color={colors.primary} />
+              </View>
+
+              <Text style={[styles.description, { color: colors.textSecondary }]}>
+                Enter your phone number to receive a verification code
+              </Text>
+
+              <View style={styles.inputContainer}>
+                <Text style={[styles.label, { color: colors.text }]}>Phone Number</Text>
+                <TextInput
+                  style={[
+                    styles.input,
+                    {
+                      backgroundColor: colors.surface,
+                      borderColor: colors.border,
+                      color: colors.text,
+                    },
+                  ]}
+                  value={phoneNumber}
+                  onChangeText={setPhoneNumber}
+                  placeholder="(555) 123-4567"
+                  placeholderTextColor={colors.textSecondary}
+                  keyboardType="phone-pad"
+                  maxLength={14}
+                  autoFocus
+                />
+              </View>
+
+              <TouchableOpacity
+                style={[styles.button, { backgroundColor: colors.primary }]}
+                onPress={handleSendCode}
+                disabled={loading}
+              >
+                {loading ? (
+                  <ActivityIndicator color="white" />
+                ) : (
+                  <>
+                    <Ionicons name="send" size={20} color="white" />
+                    <Text style={styles.buttonText}>Send Code</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            </View>
+          ) : (
+            /* Verification Code Input */
+            <View style={styles.content}>
+              <View style={styles.iconContainer}>
+                <Ionicons name="key" size={48} color={colors.primary} />
+              </View>
+
+              <Text style={[styles.description, { color: colors.textSecondary }]}>
+                Enter the 6-digit code sent to {formatPhoneNumber(phoneNumber)}
+              </Text>
+
+              <View style={styles.inputContainer}>
+                <Text style={[styles.label, { color: colors.text }]}>Verification Code</Text>
+                <TextInput
+                  style={[
+                    styles.input,
+                    {
+                      backgroundColor: colors.surface,
+                      borderColor: colors.border,
+                      color: colors.text,
+                    },
+                  ]}
+                  value={verificationCode}
+                  onChangeText={setVerificationCode}
+                  placeholder="123456"
+                  placeholderTextColor={colors.textSecondary}
+                  keyboardType="number-pad"
+                  maxLength={6}
+                  autoFocus
+                />
+              </View>
+
+              <TouchableOpacity
+                style={[styles.button, { backgroundColor: colors.primary }]}
+                onPress={handleCodeSubmit}
+                disabled={loading}
+              >
+                {loading ? (
+                  <ActivityIndicator color="white" />
+                ) : (
+                  <>
+                    <Ionicons name="checkmark" size={20} color="white" />
+                    <Text style={styles.buttonText}>Verify Code</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+
+              <TouchableOpacity style={styles.resendButton} onPress={() => setStep("phone")} disabled={loading}>
+                <Text style={[styles.resendText, { color: colors.primary }]}>Change Phone Number</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+        </View>
+      </KeyboardAvoidingView>
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  overlay: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: "rgba(0,0,0,0.5)",
+    justifyContent: "center",
+    alignItems: "center",
+    zIndex: 1000,
+  },
+  container: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  modal: {
+    width: width * 0.85,
+    borderRadius: 20,
+    padding: 20,
+    alignItems: "center",
+  },
+  header: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    width: "100%",
+    marginBottom: 20,
+  },
+  closeButton: {
+    padding: 5,
+  },
+  title: {
+    fontSize: 24,
+    fontWeight: "bold",
+    textAlign: "center",
+  },
+  headerSpacer: {
+    width: 40, // Adjust as needed for spacing
+  },
+  recaptchaContainer: {
+    width: 0, // Invisible reCAPTCHA
+    height: 0, // Invisible reCAPTCHA
+  },
+  content: {
+    width: "100%",
+    alignItems: "center",
+  },
+  iconContainer: {
+    marginBottom: 15,
+    padding: 10,
+    borderRadius: 15,
+    backgroundColor: "#f0f0f0", // Example background
+  },
+  description: {
+    fontSize: 16,
+    textAlign: "center",
+    marginBottom: 20,
+    lineHeight: 22,
+  },
+  inputContainer: {
+    width: "100%",
+    marginBottom: 15,
+  },
+  label: {
+    fontSize: 14,
+    fontWeight: "bold",
+    marginBottom: 5,
+  },
+  input: {
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 15,
+    paddingVertical: 10,
+    fontSize: 16,
+  },
+  button: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    width: "100%",
+    paddingVertical: 12,
+    borderRadius: 10,
+    marginBottom: 10,
+  },
+  buttonText: {
+    color: "white",
+    fontSize: 16,
+    fontWeight: "bold",
+    marginLeft: 8,
+  },
+  resendButton: {
+    marginTop: 10,
+  },
+  resendText: {
+    fontSize: 14,
+    textDecorationLine: "underline",
+  },
+});

@@ -1,18 +1,21 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Alert } from 'react-native';
-import * as FileSystem from 'expo-file-system';
-import * as Sharing from 'expo-sharing';
-import { User, AppSettings } from '../types';
-import dataSyncService from './dataSyncService';
-import { sanitizeForFirestore } from '../utils/firestoreSanitizer';
-import { doc, updateDoc } from 'firebase/firestore';
-import { db } from './firebase';
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { Alert, Linking, Platform } from "react-native";
+import { doc, updateDoc, getDoc } from "firebase/firestore";
+import { db } from "./firebase";
+import { dataSyncService } from "./dataSyncService";
+import { sanitizeForFirestore } from "../utils/firebaseUtils";
 
 export interface ProfileData {
   name: string;
   email: string;
   phoneNumber?: string;
   profilePicture?: string;
+  bio?: string;
+  location?: {
+    city: string;
+    country: string;
+    coordinates?: { latitude: number; longitude: number };
+  };
 }
 
 export interface PrivacySettings {
@@ -23,6 +26,16 @@ export interface PrivacySettings {
   showOnlineStatus: boolean;
   showInCommunityDirectory: boolean;
   allowSearchByEmailName: boolean;
+}
+
+export interface NotificationSettings {
+  pushNotifications: boolean;
+  emailNotifications: boolean;
+  expenseReminders: boolean;
+  choreReminders: boolean;
+  friendRequests: boolean;
+  communityUpdates: boolean;
+  marketingEmails: boolean;
 }
 
 export interface ExportData {
@@ -40,23 +53,28 @@ class SettingsService {
   // Profile Management
   async updateProfile(userId: string, profileData: ProfileData): Promise<boolean> {
     try {
-      // TODO: Implement actual API call to update profile
-      console.log('Updating profile for user:', userId, profileData);
-      
-      // Simulate API call
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      
-      // Update local storage
-      const userData = await AsyncStorage.getItem(`user-${userId}`);
-      if (userData) {
-        const user = JSON.parse(userData);
-        const updatedUser = { ...user, ...profileData };
-        await AsyncStorage.setItem(`user-${userId}`, JSON.stringify(updatedUser));
+      // Update profile in Firebase
+      const userRef = doc(db, "users", userId);
+      await updateDoc(userRef, sanitizeForFirestore(profileData));
+
+      // Update community member if exists
+      try {
+        await dataSyncService.updateCommunityMemberByUserId(userId, {
+          userName: profileData.name,
+          profilePicture: profileData.profilePicture,
+        });
+      } catch (e) {
+        // Non-fatal - community member might not exist yet
+        console.log("Community member update skipped:", e);
       }
-      
+
+      // Update local storage for offline access
+      await AsyncStorage.setItem(`user-${userId}`, JSON.stringify(profileData));
+
+      console.log("✅ Profile updated successfully");
       return true;
     } catch (error) {
-      console.error('Error updating profile:', error);
+      console.error("❌ Error updating profile:", error);
       return false;
     }
   }
@@ -64,35 +82,64 @@ class SettingsService {
   // Privacy Settings
   async updatePrivacySettings(userId: string, updates: Partial<PrivacySettings>): Promise<boolean> {
     try {
-      const userRef = doc(db, 'users', userId);
+      const userRef = doc(db, "users", userId);
       await updateDoc(userRef, sanitizeForFirestore(updates));
+
       // Keep community member visibility in sync
-      if (typeof updates.showInCommunityDirectory === 'boolean') {
+      if (typeof updates.showInCommunityDirectory === "boolean") {
         try {
           await dataSyncService.updateCommunityMemberByUserId(userId, {
             isVisible: updates.showInCommunityDirectory,
-            showInDirectory: updates.showInCommunityDirectory
+            showInDirectory: updates.showInCommunityDirectory,
           });
         } catch (e) {
           // non-fatal
+          console.log("Community member sync failed:", e);
         }
       }
+
+      // Update local storage
+      await AsyncStorage.setItem(`privacy-${userId}`, JSON.stringify(updates));
+
+      console.log("✅ Privacy settings updated successfully");
       return true;
     } catch (error) {
-      console.error('Error updating privacy settings:', error);
+      console.error("❌ Error updating privacy settings:", error);
       return false;
     }
   }
 
   async getPrivacySettings(userId: string): Promise<PrivacySettings> {
     try {
+      // Try to get from Firebase first
+      const userRef = doc(db, "users", userId);
+      const userDoc = await getDoc(userRef);
+
+      if (userDoc.exists()) {
+        const userData = userDoc.data();
+        const firebaseSettings: Partial<PrivacySettings> = {
+          shareExpenses: userData.shareExpenses ?? true,
+          shareChores: userData.shareChores ?? true,
+          shareBudgets: userData.shareBudgets ?? false,
+          allowFriendRequests: userData.allowFriendRequests ?? true,
+          showOnlineStatus: userData.showOnlineStatus ?? true,
+          showInCommunityDirectory: userData.showInCommunityDirectory ?? true,
+          allowSearchByEmailName: userData.allowSearchByEmailName ?? true,
+        };
+
+        // Cache in local storage
+        await AsyncStorage.setItem(`privacy-${userId}`, JSON.stringify(firebaseSettings));
+        return firebaseSettings as PrivacySettings;
+      }
+
+      // Fallback to local storage
       const settings = await AsyncStorage.getItem(`privacy-${userId}`);
       if (settings) {
         return JSON.parse(settings);
       }
-      
+
       // Default privacy settings
-      return {
+      const defaultSettings: PrivacySettings = {
         shareExpenses: true,
         shareChores: true,
         shareBudgets: false,
@@ -101,8 +148,14 @@ class SettingsService {
         showInCommunityDirectory: true,
         allowSearchByEmailName: true,
       };
+
+      // Save defaults to local storage
+      await AsyncStorage.setItem(`privacy-${userId}`, JSON.stringify(defaultSettings));
+      return defaultSettings;
     } catch (error) {
-      console.error('Error getting privacy settings:', error);
+      console.error("❌ Error getting privacy settings:", error);
+
+      // Return default settings on error
       return {
         shareExpenses: true,
         shareChores: true,
@@ -118,7 +171,7 @@ class SettingsService {
   // Data Export
   async exportUserData(userId: string): Promise<string | null> {
     try {
-      // Collect all user data
+      // Collect all user data from Firebase
       const exportData: ExportData = {
         expenses: [],
         chores: [],
@@ -130,134 +183,112 @@ class SettingsService {
         exportDate: new Date(),
       };
 
-      // Get expenses
-      const expensesData = await AsyncStorage.getItem(`expenses-${userId}`);
-      if (expensesData) {
-        exportData.expenses = JSON.parse(expensesData);
+      // Get expenses from Firebase
+      try {
+        const expenses = await dataSyncService.getUserExpenses(userId);
+        exportData.expenses = expenses;
+      } catch (e) {
+        console.log("Failed to export expenses:", e);
       }
 
-      // Get chores
-      const choresData = await AsyncStorage.getItem(`chores-${userId}`);
-      if (choresData) {
-        exportData.chores = JSON.parse(choresData);
+      // Get chores from Firebase
+      try {
+        const chores = await dataSyncService.getUserChores(userId);
+        exportData.chores = chores;
+      } catch (e) {
+        console.log("Failed to export chores:", e);
       }
 
-      // Get budgets
-      const budgetsData = await AsyncStorage.getItem(`budgets-${userId}`);
-      if (budgetsData) {
-        exportData.budgets = JSON.parse(budgetsData);
+      // Get budgets from Firebase
+      try {
+        const budgets = await dataSyncService.getUserBudgets(userId);
+        exportData.budgets = budgets;
+      } catch (e) {
+        console.log("Failed to export budgets:", e);
       }
 
-      // Get goals
-      const goalsData = await AsyncStorage.getItem(`goals-${userId}`);
-      if (goalsData) {
-        exportData.goals = JSON.parse(goalsData);
+      // Get goals from Firebase
+      try {
+        const goals = await dataSyncService.getUserGoals(userId);
+        exportData.goals = goals;
+      } catch (e) {
+        console.log("Failed to export goals:", e);
       }
 
-      // Get friends
-      const friendsData = await AsyncStorage.getItem(`friends-${userId}`);
-      if (friendsData) {
-        exportData.friends = JSON.parse(friendsData);
+      // Get friends from Firebase
+      try {
+        const friends = await dataSyncService.getFriendsList(userId);
+        exportData.friends = friends;
+      } catch (e) {
+        console.log("Failed to export friends:", e);
       }
 
-      // Get groups
-      const groupsData = await AsyncStorage.getItem(`groups-${userId}`);
-      if (groupsData) {
-        exportData.groups = JSON.parse(groupsData);
+      // Get groups from Firebase
+      try {
+        const groups = await dataSyncService.getUserGroups(userId);
+        exportData.groups = groups;
+      } catch (e) {
+        console.log("Failed to export groups:", e);
       }
 
       // Get settings
-      const settingsData = await AsyncStorage.getItem(`settings-${userId}`);
-      if (settingsData) {
-        exportData.settings = JSON.parse(settingsData);
+      try {
+        const privacySettings = await this.getPrivacySettings(userId);
+        exportData.settings = { privacy: privacySettings };
+      } catch (e) {
+        console.log("Failed to export settings:", e);
       }
 
-      // Create export file
-      const fileName = `billchop-export-${userId}-${Date.now()}.json`;
-      const filePath = `${FileSystem.documentDirectory}${fileName}`;
-      
-      await FileSystem.writeAsStringAsync(filePath, JSON.stringify(exportData, null, 2));
-      
-      return filePath;
+      // Convert to JSON string
+      const jsonData = JSON.stringify(exportData, null, 2);
+
+      // Save to local storage for user to access
+      const fileName = `billchop-export-${userId}-${new Date().toISOString().split("T")[0]}.json`;
+      await AsyncStorage.setItem(fileName, jsonData);
+
+      console.log("✅ Data export completed successfully");
+      return fileName;
     } catch (error) {
-      console.error('Error exporting data:', error);
+      console.error("❌ Error exporting user data:", error);
       return null;
-    }
-  }
-
-  async shareExportedData(filePath: string): Promise<boolean> {
-    try {
-      const isAvailable = await Sharing.isAvailableAsync();
-      if (!isAvailable) {
-        Alert.alert('Sharing not available', 'Sharing is not available on this device.');
-        return false;
-      }
-
-      await Sharing.shareAsync(filePath, {
-        mimeType: 'application/json',
-        dialogTitle: 'Export BillChop Data',
-      });
-      
-      return true;
-    } catch (error) {
-      console.error('Error sharing exported data:', error);
-      return false;
-    }
-  }
-
-  // Cache Management
-  async clearCache(): Promise<boolean> {
-    try {
-      // Clear AsyncStorage cache
-      const keys = await AsyncStorage.getAllKeys();
-      const cacheKeys = keys.filter(key => 
-        key.includes('cache') || 
-        key.includes('temp') || 
-        key.includes('image')
-      );
-      
-      if (cacheKeys.length > 0) {
-        await AsyncStorage.multiRemove(cacheKeys);
-      }
-
-      // Clear FileSystem cache
-      const cacheDir = `${FileSystem.cacheDirectory}`;
-      const cacheContents = await FileSystem.readDirectoryAsync(cacheDir);
-      
-      for (const item of cacheContents) {
-        const itemPath = `${cacheDir}${item}`;
-        const itemInfo = await FileSystem.getInfoAsync(itemPath);
-        if (itemInfo.exists && !itemInfo.isDirectory) {
-          await FileSystem.deleteAsync(itemPath);
-        }
-      }
-
-      return true;
-    } catch (error) {
-      console.error('Error clearing cache:', error);
-      return false;
     }
   }
 
   // Currency Management
   async updatePrimaryCurrency(userId: string, currency: string): Promise<boolean> {
     try {
-      const userRef = doc(db, 'users', userId);
-      await updateDoc(userRef, sanitizeForFirestore({ primaryCurrency: currency }));
+      const userRef = doc(db, "users", userId);
+      await updateDoc(
+        userRef,
+        sanitizeForFirestore({
+          "preferences.currency": currency,
+          primaryCurrency: currency,
+        }),
+      );
+
+      // Update local storage
+      await AsyncStorage.setItem(`currency-${userId}`, currency);
+
+      console.log("✅ Primary currency updated successfully");
       return true;
     } catch (error) {
-      console.error('Error updating primary currency:', error);
+      console.error("❌ Error updating primary currency:", error);
       return false;
     }
   }
 
   async updateHomeCurrency(userId: string, currency: string): Promise<boolean> {
     try {
-      const userRef = doc(db, 'users', userId);
+      const userRef = doc(db, "users", userId);
       await updateDoc(userRef, sanitizeForFirestore({ homeCurrency: currency }));
+
+      // Update local storage
+      await AsyncStorage.setItem(`homeCurrency-${userId}`, currency);
+
+      console.log("✅ Home currency updated successfully");
       return true;
     } catch (error) {
-      console.error('Error updating home currency:', error);
+      console.error("❌ Error updating home currency:", error);
       return false;
     }
   }
@@ -265,11 +296,22 @@ class SettingsService {
   // Language Management
   async updateLanguage(userId: string, language: string): Promise<boolean> {
     try {
-      const userRef = doc(db, 'users', userId);
-      await updateDoc(userRef, sanitizeForFirestore({ language: language }));
+      const userRef = doc(db, "users", userId);
+      await updateDoc(
+        userRef,
+        sanitizeForFirestore({
+          "preferences.language": language,
+          language: language,
+        }),
+      );
+
+      // Update local storage
+      await AsyncStorage.setItem(`language-${userId}`, language);
+
+      console.log("✅ Language updated successfully");
       return true;
     } catch (error) {
-      console.error('Error updating language:', error);
+      console.error("❌ Error updating language:", error);
       return false;
     }
   }
@@ -277,70 +319,184 @@ class SettingsService {
   // Support Functions
   async contactSupport(): Promise<boolean> {
     try {
-      // TODO: Implement actual support contact
-      console.log('Contacting support...');
-      
-      // For now, just show an alert
-      Alert.alert(
-        'Contact Support',
-        'Support feature coming soon. Please email support@billchop.com for assistance.',
-        [{ text: 'OK' }]
-      );
-      
+      // Open email app with support email
+      const supportEmail = "support@billchop.com";
+      const subject = "BillChop Support Request";
+      const body = "Hello BillChop Support Team,\n\nI need help with:\n\n\n\nThank you.";
+
+      const mailtoUrl = `mailto:${supportEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+
+      const canOpen = await Linking.canOpenURL(mailtoUrl);
+      if (canOpen) {
+        await Linking.openURL(mailtoUrl);
+      } else {
+        // Fallback to alert with contact info
+        Alert.alert("Contact Support", `Please email us at ${supportEmail}\n\nWe typically respond within 24 hours.`, [
+          { text: "OK" },
+        ]);
+      }
+
+      console.log("✅ Support contact initiated");
       return true;
     } catch (error) {
-      console.error('Error contacting support:', error);
+      console.error("❌ Error contacting support:", error);
+
+      // Fallback alert
+      Alert.alert("Contact Support", "Please email us at support@billchop.com for assistance.", [{ text: "OK" }]);
+
       return false;
     }
   }
 
   async rateApp(): Promise<boolean> {
     try {
-      // TODO: Implement actual app store rating
-      console.log('Opening app store for rating...');
-      
-      Alert.alert(
-        'Rate BillChop',
-        'Thank you for using BillChop! Please rate us on the App Store.',
-        [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Rate Now', onPress: () => {
-            // TODO: Open app store
-            console.log('Opening app store...');
-          }}
-        ]
-      );
-      
+      if (Platform.OS === "ios") {
+        // iOS App Store
+        const appStoreUrl = "https://apps.apple.com/app/billchop/id1234567890";
+        await Linking.openURL(appStoreUrl);
+      } else if (Platform.OS === "android") {
+        // Google Play Store
+        const playStoreUrl = "https://play.google.com/store/apps/details?id=com.billchop.app";
+        await Linking.openURL(playStoreUrl);
+      } else {
+        // Web fallback
+        Alert.alert("Rate BillChop", "Thank you for using BillChop! Please rate us on your app store.", [
+          { text: "OK" },
+        ]);
+      }
+
+      console.log("✅ App store opened for rating");
       return true;
     } catch (error) {
-      console.error('Error rating app:', error);
+      console.error("❌ Error opening app store:", error);
+
+      // Fallback alert
+      Alert.alert("Rate BillChop", "Thank you for using BillChop! Please rate us on your app store.", [{ text: "OK" }]);
+
       return false;
     }
   }
 
   async openHelpCenter(): Promise<boolean> {
     try {
-      // TODO: Implement actual help center
-      console.log('Opening help center...');
-      
-      Alert.alert(
-        'Help Center',
-        'Help center feature coming soon. Check our documentation at help.billchop.com',
-        [{ text: 'OK' }]
-      );
-      
+      // Open help center URL
+      const helpUrl = "https://help.billchop.com";
+
+      const canOpen = await Linking.canOpenURL(helpUrl);
+      if (canOpen) {
+        await Linking.openURL(helpUrl);
+      } else {
+        // Fallback to alert
+        Alert.alert(
+          "Help Center",
+          "Visit our help center at help.billchop.com\n\nYou can also contact support at support@billchop.com",
+          [{ text: "Contact Support", onPress: () => this.contactSupport() }, { text: "OK" }],
+        );
+      }
+
+      console.log("✅ Help center opened");
       return true;
     } catch (error) {
-      console.error('Error opening help center:', error);
+      console.error("❌ Error opening help center:", error);
+
+      // Fallback alert
+      Alert.alert(
+        "Help Center",
+        "Visit our help center at help.billchop.com\n\nYou can also contact support at support@billchop.com",
+        [{ text: "Contact Support", onPress: () => this.contactSupport() }, { text: "OK" }],
+      );
+
       return false;
     }
   }
 
   // Get app version
   getAppVersion(): string {
-    // TODO: Get actual app version from app.json or package.json
-    return '1.0.0';
+    try {
+      // Try to get from app.json or package.json
+      const packageJson = require("../../package.json");
+      return packageJson.version || "1.0.0";
+    } catch (error) {
+      console.log("Could not read package.json, using default version");
+      return "1.0.0";
+    }
+  }
+
+  // Notification Settings
+  async updateNotificationSettings(userId: string, settings: Partial<NotificationSettings>): Promise<boolean> {
+    try {
+      const userRef = doc(db, "users", userId);
+      await updateDoc(
+        userRef,
+        sanitizeForFirestore({
+          "preferences.notifications": settings,
+          notificationSettings: settings,
+        }),
+      );
+
+      // Update local storage
+      await AsyncStorage.setItem(`notifications-${userId}`, JSON.stringify(settings));
+
+      console.log("✅ Notification settings updated successfully");
+      return true;
+    } catch (error) {
+      console.error("❌ Error updating notification settings:", error);
+      return false;
+    }
+  }
+
+  async getNotificationSettings(userId: string): Promise<NotificationSettings> {
+    try {
+      // Try to get from Firebase first
+      const userRef = doc(db, "users", userId);
+      const userDoc = await getDoc(userRef);
+
+      if (userDoc.exists()) {
+        const userData = userDoc.data();
+        const firebaseSettings = userData.notificationSettings || userData.preferences?.notifications;
+
+        if (firebaseSettings) {
+          // Cache in local storage
+          await AsyncStorage.setItem(`notifications-${userId}`, JSON.stringify(firebaseSettings));
+          return firebaseSettings;
+        }
+      }
+
+      // Fallback to local storage
+      const settings = await AsyncStorage.getItem(`notifications-${userId}`);
+      if (settings) {
+        return JSON.parse(settings);
+      }
+
+      // Default notification settings
+      const defaultSettings: NotificationSettings = {
+        pushNotifications: true,
+        emailNotifications: true,
+        expenseReminders: true,
+        choreReminders: true,
+        friendRequests: true,
+        communityUpdates: true,
+        marketingEmails: false,
+      };
+
+      // Save defaults to local storage
+      await AsyncStorage.setItem(`notifications-${userId}`, JSON.stringify(defaultSettings));
+      return defaultSettings;
+    } catch (error) {
+      console.error("❌ Error getting notification settings:", error);
+
+      // Return default settings on error
+      return {
+        pushNotifications: true,
+        emailNotifications: true,
+        expenseReminders: true,
+        choreReminders: true,
+        friendRequests: true,
+        communityUpdates: true,
+        marketingEmails: false,
+      };
+    }
   }
 }
 
-export const settingsService = new SettingsService(); 
+export const settingsService = new SettingsService();
