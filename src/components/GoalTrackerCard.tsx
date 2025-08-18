@@ -239,7 +239,7 @@ export default function GoalTrackerCard({ selectedMode, currentCurrency }: GoalT
       <View className="flex-row items-center justify-between mb-4">
         <Text className={cn("text-lg font-semibold", isDark ? "text-white" : "text-gray-900")}>🎯 Financial Goals</Text>
         <Pressable
-          onPress={() => navigation.navigate("CreatePersonalGoal")}
+          onPress={() => navigation.navigate("PersonalFinance", { initialType: "expense", selectedMode: "local" })}
           className="flex-row items-center bg-green-500 px-3 py-2 rounded-xl"
         >
           <Ionicons name="add" size={16} color="white" style={{ marginRight: 4 }} />
@@ -265,7 +265,7 @@ export default function GoalTrackerCard({ selectedMode, currentCurrency }: GoalT
             Set goals to track your progress across all income sources
           </Text>
           <Pressable
-            onPress={() => navigation.navigate("CreatePersonalGoal")}
+            onPress={() => navigation.navigate("PersonalFinance", { initialType: "expense", selectedMode: "local" })}
             className="mt-4 bg-green-500 px-6 py-3 rounded-xl"
           >
             <Text className="text-white font-semibold">Create First Goal</Text>

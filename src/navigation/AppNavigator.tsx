@@ -30,6 +30,9 @@ import ListingDetailScreen from "../screens/ListingDetailScreen";
 import SecuritySettingsScreen from "../screens/SecuritySettingsScreen";
 import AccessibilitySettingsScreen from "../screens/AccessibilitySettingsScreen";
 import CommunityPreferencesScreen from "../screens/CommunityPreferencesScreen";
+import ChatScreen from "../screens/ChatScreen";
+import CreateListingScreen from "../screens/CreateListingScreen";
+import UserGuideScreen from "../screens/UserGuideScreen";
 
 // Detail Screens
 import ExpenseDetailScreen from "../screens/ExpenseDetailScreen";
@@ -96,10 +99,9 @@ export type RootStackParamList = {
   CreateListing: undefined;
   ListingDetail: { itemType: "room" | "marketplace"; item: any };
   Search: undefined;
-  CreatePersonalBudget: undefined;
-  CreatePersonalGoal: undefined;
   CommunityFeed: undefined;
   UserProfile: { userId?: string; initialTab?: string };
+  UserGuide: undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -459,6 +461,40 @@ export default function AppNavigator() {
         options={{
           headerShown: true,
           title: "Community Preferences",
+        }}
+      />
+
+      {/* Additional Missing Screens */}
+      <Stack.Screen
+        name="Chat"
+        component={ChatScreen}
+        options={{
+          headerShown: true,
+          title: "Chat",
+        }}
+      />
+      <Stack.Screen
+        name="CreateListing"
+        component={CreateListingScreen}
+        options={{
+          headerShown: true,
+          title: "Create Listing",
+        }}
+      />
+      <Stack.Screen
+        name="UserProfile"
+        component={UserProfileScreen}
+        options={{
+          headerShown: true,
+          title: "User Profile",
+        }}
+      />
+      <Stack.Screen
+        name="UserGuide"
+        component={UserGuideScreen}
+        options={{
+          headerShown: false,
+          title: "User Guide",
         }}
       />
     </Stack.Navigator>

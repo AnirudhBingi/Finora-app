@@ -246,7 +246,7 @@ export default function DashboardScreen() {
       title: "Split Bill",
       icon: "people",
       colors: [THEME_COLORS.primary, THEME_COLORS.primaryLight],
-      onPress: () => navigation.navigate("SplitBill"),
+      onPress: () => navigation.navigate("SplitBill", { editExpense: undefined }),
     },
     {
       id: "add-chore",
@@ -282,6 +282,13 @@ export default function DashboardScreen() {
       icon: "sparkles",
       colors: ["#8B5CF6", "#A855F7"],
       onPress: () => navigation.navigate("AIChat"),
+    },
+    {
+      id: "user-guide",
+      title: "User Guide",
+      icon: "book",
+      colors: ["#F59E0B", "#FBBF24"],
+      onPress: () => navigation.navigate("UserGuide"),
     },
     {
       id: "community",
@@ -351,7 +358,9 @@ export default function DashboardScreen() {
               <View className="space-y-4">
                 {/* Personal Balance Card */}
                 <Pressable
-                  onPress={() => navigation.navigate("Personal")}
+                  onPress={() =>
+                    navigation.navigate("PersonalFinance", { initialType: "expense", selectedMode: "local" })
+                  }
                   className="rounded-3xl overflow-hidden"
                   style={{
                     backgroundColor: THEME_COLORS.primary,
