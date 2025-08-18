@@ -639,6 +639,7 @@ export default function EnhancedCommunityScreen() {
             onPress={() => setShowCreateModal(true)}
           >
             <Ionicons name="add" size={24} color="white" />
+            <Ionicons name="flash" size={16} color="white" style={styles.createButtonIcon} />
           </TouchableOpacity>
         </View>
       </View>
@@ -704,6 +705,10 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
+  loadingText: {
+    fontSize: 18,
+    fontWeight: "600",
+  },
   header: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -732,6 +737,12 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     justifyContent: "center",
     alignItems: "center",
+    position: "relative",
+  },
+  createButtonIcon: {
+    position: "absolute",
+    top: -2,
+    right: -2,
   },
   searchContainer: {
     flexDirection: "row",
