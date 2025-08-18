@@ -716,6 +716,7 @@ const styles = StyleSheet.create({
   },
   categoryTabsContent: {
     paddingHorizontal: 20,
+    alignItems: "flex-start",
   },
   categoryTab: {
     paddingHorizontal: 16,
@@ -723,17 +724,22 @@ const styles = StyleSheet.create({
     marginRight: 12,
     borderRadius: 12,
     alignItems: "center",
-    minWidth: 80,
+    justifyContent: "center",
+    minWidth: 100,
+    maxWidth: 120,
+    height: 80,
   },
   categoryTabText: {
     fontSize: 14,
     fontWeight: "600",
-    marginTop: 4,
+    marginTop: 6,
+    textAlign: "center",
   },
   categoryDescription: {
     fontSize: 10,
     textAlign: "center",
-    marginTop: 2,
+    marginTop: 4,
+    lineHeight: 12,
   },
   content: {
     flex: 1,
@@ -760,14 +766,17 @@ const styles = StyleSheet.create({
   statsGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 12,
+    gap: 16,
+    justifyContent: "space-between",
   },
   statCard: {
     flex: 1,
-    minWidth: "45%",
+    minWidth: width > 768 ? "22%" : "45%",
+    maxWidth: width > 768 ? "22%" : "45%",
     padding: 16,
     borderRadius: 12,
     alignItems: "center",
+    marginBottom: 8,
   },
   statValue: {
     fontSize: 24,
@@ -798,10 +807,12 @@ const styles = StyleSheet.create({
   },
   benchmarkCards: {
     flexDirection: "row",
-    gap: 12,
+    gap: 16,
+    justifyContent: "space-between",
   },
   benchmarkCard: {
     flex: 1,
+    minWidth: width > 768 ? "48%" : "45%",
     padding: 16,
     borderRadius: 12,
     alignItems: "center",
@@ -838,13 +849,15 @@ const styles = StyleSheet.create({
   quickActionsGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 12,
+    gap: 16,
+    justifyContent: "space-between",
   },
   quickActionCard: {
-    width: "45%",
+    width: width > 768 ? "22%" : "45%",
     padding: 20,
     borderRadius: 16,
     alignItems: "center",
+    marginBottom: 16,
   },
   quickActionLabel: {
     fontSize: 14,
@@ -925,10 +938,14 @@ const styles = StyleSheet.create({
   },
   marketplaceGrid: {
     marginBottom: 20,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 12,
+    justifyContent: "space-between",
   },
   marketplaceCard: {
-    flex: 1,
-    margin: 4,
+    width: width > 768 ? "23%" : "48%",
+    marginBottom: 12,
     borderRadius: 12,
     overflow: "hidden",
   },
@@ -956,10 +973,11 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   roomCard: {
-    flexDirection: "row",
+    flexDirection: width > 768 ? "column" : "row",
     padding: 16,
     borderRadius: 16,
     marginBottom: 16,
+    width: width > 768 ? "48%" : "100%",
   },
   roomImage: {
     width: 80,
