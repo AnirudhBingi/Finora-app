@@ -1,52 +1,52 @@
-import React from 'react';
-import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { Ionicons } from '@expo/vector-icons';
-import { useAuthStore } from '../state/useAuthStore';
+import React from "react";
+import { createNativeStackNavigator } from "@react-navigation/native-stack";
+import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
+import { Ionicons } from "@expo/vector-icons";
+import { useAuthStore } from "../state/useAuthStore";
 
 // Main App Screens
-import DashboardScreen from '../screens/DashboardScreen';
-import ExpensesScreen from '../screens/ExpensesScreen';
-import ChoresScreen from '../screens/ChoresScreen';
-import PersonalScreen from '../screens/PersonalScreen';
-import UserProfileScreen from '../screens/UserProfileScreen';
-import SplitBillScreen from '../screens/SplitBillScreen';
-import AnalyticsScreen from '../screens/AnalyticsScreen';
-import CommunityScreen from '../screens/CommunityScreen';
-import RideLoggerScreen from '../screens/RideLoggerScreen';
+import DashboardScreen from "../screens/DashboardScreen";
+import ExpensesScreen from "../screens/ExpensesScreen";
+import ChoresScreen from "../screens/ChoresScreen";
+import PersonalScreen from "../screens/PersonalScreen";
+import UserProfileScreen from "../screens/UserProfileScreen";
+import SplitBillScreen from "../screens/SplitBillScreen";
+import AnalyticsScreen from "../screens/AnalyticsScreen";
+import CommunityScreen from "../screens/CommunityScreen";
+import RideLoggerScreen from "../screens/RideLoggerScreen";
 
-// Modal Screens
-import CreateBudgetModal from '../screens/CreateBudgetModal';
-import CreateGoalModal from '../screens/CreateGoalModal';
-import EditBudgetModal from '../screens/EditBudgetModal';
-import EditGoalModal from '../screens/EditGoalModal';
-import AddExpenseModal from '../screens/AddExpenseModal';
-import AddChoreModal from '../screens/AddChoreModal';
-import AddIncomeModal from '../screens/AddIncomeModal';
-import GoalManagerModal from '../screens/GoalManagerModal';
-import BudgetManagerModal from '../screens/BudgetManagerModal';
+// Missing Screen Imports
+import AIChatScreen from "../screens/AIChatScreen";
+import AddFriendScreen from "../screens/AddFriendScreen";
+import CreateRideScreen from "../screens/CreateRideScreen";
+import RideLogScreen from "../screens/RideLogScreen";
+import NotificationCenterScreen from "../screens/NotificationCenterScreen";
+import FriendRequestsScreen from "../screens/FriendRequestsScreen";
+import SearchScreen from "../screens/SearchScreen";
+import CommunityFeedScreen from "../screens/CommunityFeedScreen";
+import ListingDetailScreen from "../screens/ListingDetailScreen";
 
 // Detail Screens
-import ExpenseDetailScreen from '../screens/ExpenseDetailScreen';
-import ExpenseHistoryScreen from '../screens/ExpenseHistoryScreen';
-import GroupDetailScreen from '../screens/GroupDetailScreen';
-import FriendDetailScreen from '../screens/FriendDetailScreen';
-import CreateGroupScreen from '../screens/CreateGroupScreen';
-import EditChoreScreen from '../screens/EditChoreScreen';
-import SettleUpScreen from '../screens/SettleUpScreen';
-import ReceiptScanScreen from '../screens/ReceiptScanScreen';
+import ExpenseDetailScreen from "../screens/ExpenseDetailScreen";
+import ExpenseHistoryScreen from "../screens/ExpenseHistoryScreen";
+import GroupDetailScreen from "../screens/GroupDetailScreen";
+import FriendDetailScreen from "../screens/FriendDetailScreen";
+import CreateGroupScreen from "../screens/CreateGroupScreen";
+import EditChoreScreen from "../screens/EditChoreScreen";
+import SettleUpScreen from "../screens/SettleUpScreen";
+import ReceiptScanScreen from "../screens/ReceiptScanScreen";
 
 // Utility Screens
-import SettingsScreen from '../screens/SettingsScreen';
-import HelpCenterScreen from '../screens/HelpCenterScreen';
-import TermsOfServiceScreen from '../screens/TermsOfServiceScreen';
-import CommunityGuidelinesScreen from '../screens/CommunityGuidelinesScreen';
-import OnboardingChecklistScreen from '../screens/OnboardingChecklistScreen';
+import SettingsScreen from "../screens/SettingsScreen";
+import HelpCenterScreen from "../screens/HelpCenterScreen";
+import TermsOfServiceScreen from "../screens/TermsOfServiceScreen";
+import CommunityGuidelinesScreen from "../screens/CommunityGuidelinesScreen";
+import OnboardingChecklistScreen from "../screens/OnboardingChecklistScreen";
 
 // Types
 export type RootStackParamList = {
   MainTabs: undefined;
-  
+
   // Main App Screens
   Dashboard: undefined;
   Expenses: undefined;
@@ -57,18 +57,7 @@ export type RootStackParamList = {
   Analytics: undefined;
   Community: undefined;
   RideLogger: undefined;
-  
-  // Modal Screens
-  CreateBudget: { selectedMode?: 'local' | 'home' };
-  CreateGoal: { selectedMode?: 'local' | 'home' };
-  EditBudget: { budgetId: string; prefill?: any };
-  EditGoal: { goalId: string; prefill?: any };
-  AddExpense: undefined;
-  AddChore: undefined;
-  AddIncome: undefined;
-  GoalManager: { selectedMode?: 'local' | 'home'; goalId?: string; prefill?: any };
-  BudgetManager: { selectedMode?: 'local' | 'home'; budgetId?: string; prefill?: any };
-  
+
   // Detail Screens
   ExpenseDetail: { expenseId: string };
   ExpenseHistory: undefined;
@@ -78,13 +67,34 @@ export type RootStackParamList = {
   EditChore: { choreId: string };
   SettleUp: { groupId?: string; friendId?: string };
   ReceiptScan: undefined;
-  
+
   // Utility Screens
   Settings: undefined;
   HelpCenter: undefined;
   TermsOfService: undefined;
   CommunityGuidelines: undefined;
   OnboardingChecklist: undefined;
+
+  // Missing Routes (Found in navigation calls)
+  AIChat: undefined;
+  AddFriend: undefined;
+  CreateRide: { selectedPassenger?: any; rideDescription?: string };
+  RideLog: undefined;
+  PersonalFinance: { initialType?: "expense" | "income"; selectedMode?: "local" | "home" };
+  Split: undefined;
+  UserAccount: undefined;
+  SecuritySettings: undefined;
+  AccessibilitySettings: undefined;
+  CommunityPreferences: undefined;
+  NotificationCenter: undefined;
+  FriendRequests: undefined;
+  Chat: { otherUserId: string };
+  CreateListing: undefined;
+  ListingDetail: { itemType: "room" | "marketplace"; item: any };
+  Search: undefined;
+  CreatePersonalBudget: undefined;
+  CreatePersonalGoal: undefined;
+  CommunityFeed: undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -93,7 +103,7 @@ const Tab = createBottomTabNavigator();
 // Bottom Tab Navigator
 function MainTabNavigator() {
   const { currentUser } = useAuthStore();
-  
+
   return (
     <Tab.Navigator
       screenOptions={({ route }) => ({
@@ -101,33 +111,33 @@ function MainTabNavigator() {
           let iconName: keyof typeof Ionicons.glyphMap;
 
           switch (route.name) {
-            case 'Dashboard':
-              iconName = focused ? 'home' : 'home-outline';
+            case "Dashboard":
+              iconName = focused ? "home" : "home-outline";
               break;
-            case 'Expenses':
-              iconName = focused ? 'card' : 'card-outline';
+            case "Expenses":
+              iconName = focused ? "card" : "card-outline";
               break;
-            case 'Chores':
-              iconName = focused ? 'list' : 'list-outline';
+            case "Chores":
+              iconName = focused ? "list" : "list-outline";
               break;
-            case 'Personal':
-              iconName = focused ? 'person' : 'person-outline';
+            case "Personal":
+              iconName = focused ? "person" : "person-outline";
               break;
-            case 'Profile':
-              iconName = focused ? 'settings' : 'settings-outline';
+            case "Profile":
+              iconName = focused ? "settings" : "settings-outline";
               break;
             default:
-              iconName = 'help-outline';
+              iconName = "help-outline";
           }
 
           return <Ionicons name={iconName} size={size} color={color} />;
         },
-        tabBarActiveTintColor: '#3B82F6',
-        tabBarInactiveTintColor: '#6B7280',
+        tabBarActiveTintColor: "#3B82F6",
+        tabBarInactiveTintColor: "#6B7280",
         tabBarStyle: {
-          backgroundColor: '#FFFFFF',
+          backgroundColor: "#FFFFFF",
           borderTopWidth: 1,
-          borderTopColor: '#E5E7EB',
+          borderTopColor: "#E5E7EB",
           paddingBottom: 5,
           paddingTop: 5,
           height: 60,
@@ -135,31 +145,11 @@ function MainTabNavigator() {
         headerShown: false,
       })}
     >
-      <Tab.Screen 
-        name="Dashboard" 
-        component={DashboardScreen}
-        options={{ title: 'Home' }}
-      />
-      <Tab.Screen 
-        name="Expenses" 
-        component={ExpensesScreen}
-        options={{ title: 'Expenses' }}
-      />
-      <Tab.Screen 
-        name="Chores" 
-        component={ChoresScreen}
-        options={{ title: 'Tasks' }}
-      />
-      <Tab.Screen 
-        name="Personal" 
-        component={PersonalScreen}
-        options={{ title: 'Finance' }}
-      />
-      <Tab.Screen 
-        name="Profile" 
-        component={UserProfileScreen}
-        options={{ title: 'Profile' }}
-      />
+      <Tab.Screen name="Dashboard" component={DashboardScreen} options={{ title: "Home" }} />
+      <Tab.Screen name="Expenses" component={ExpensesScreen} options={{ title: "Expenses" }} />
+      <Tab.Screen name="Chores" component={ChoresScreen} options={{ title: "Tasks" }} />
+      <Tab.Screen name="Personal" component={PersonalScreen} options={{ title: "Finance" }} />
+      <Tab.Screen name="Profile" component={UserProfileScreen} options={{ title: "Profile" }} />
     </Tab.Navigator>
   );
 }
@@ -171,206 +161,197 @@ export default function AppNavigator() {
       initialRouteName="MainTabs"
       screenOptions={{
         headerShown: false,
-        presentation: 'modal',
+        presentation: "modal",
       }}
     >
       {/* Main Tab Navigator */}
       <Stack.Screen name="MainTabs" component={MainTabNavigator} />
-      
+
       {/* Main App Screens */}
       <Stack.Screen name="SplitBill" component={SplitBillScreen} />
       <Stack.Screen name="Analytics" component={AnalyticsScreen} />
       <Stack.Screen name="Community" component={CommunityScreen} />
       <Stack.Screen name="RideLogger" component={RideLoggerScreen} />
-      
-      {/* Modal Screens */}
-      <Stack.Screen 
-        name="CreateBudget" 
-        component={CreateBudgetModal}
-        options={{ 
-          presentation: 'modal',
-          headerShown: true,
-          title: 'Create Budget'
-        }}
-      />
-      <Stack.Screen 
-        name="CreateGoal" 
-        component={CreateGoalModal}
-        options={{ 
-          presentation: 'modal',
-          headerShown: true,
-          title: 'Create Goal'
-        }}
-      />
-      <Stack.Screen 
-        name="EditBudget" 
-        component={EditBudgetModal}
-        options={{ 
-          presentation: 'modal',
-          headerShown: true,
-          title: 'Edit Budget'
-        }}
-      />
-      <Stack.Screen 
-        name="EditGoal" 
-        component={EditGoalModal}
-        options={{ 
-          presentation: 'modal',
-          headerShown: true,
-          title: 'Edit Goal'
-        }}
-      />
-      <Stack.Screen 
-        name="AddExpense" 
-        component={AddExpenseModal}
-        options={{ 
-          presentation: 'modal',
-          headerShown: true,
-          title: 'Add Expense'
-        }}
-      />
-      <Stack.Screen 
-        name="AddChore" 
-        component={AddChoreModal}
-        options={{ 
-          presentation: 'modal',
-          headerShown: true,
-          title: 'Add Task'
-        }}
-      />
-      <Stack.Screen 
-        name="AddIncome" 
-        component={AddIncomeModal}
-        options={{ 
-          presentation: 'modal',
-          headerShown: true,
-          title: 'Add Income'
-        }}
-      />
-      <Stack.Screen 
-        name="GoalManager" 
-        component={GoalManagerModal}
-        options={{ 
-          presentation: 'modal',
-          headerShown: true,
-          title: 'Manage Goals'
-        }}
-      />
-      <Stack.Screen 
-        name="BudgetManager" 
-        component={BudgetManagerModal}
-        options={{ 
-          presentation: 'modal',
-          headerShown: true,
-          title: 'Manage Budgets'
-        }}
-      />
-      
+
       {/* Detail Screens */}
-      <Stack.Screen 
-        name="ExpenseDetail" 
+      <Stack.Screen
+        name="ExpenseDetail"
         component={ExpenseDetailScreen}
-        options={{ 
+        options={{
           headerShown: true,
-          title: 'Expense Details'
+          title: "Expense Details",
         }}
       />
-      <Stack.Screen 
-        name="ExpenseHistory" 
+      <Stack.Screen
+        name="ExpenseHistory"
         component={ExpenseHistoryScreen}
-        options={{ 
+        options={{
           headerShown: true,
-          title: 'Expense History'
+          title: "Expense History",
         }}
       />
-      <Stack.Screen 
-        name="GroupDetail" 
+      <Stack.Screen
+        name="GroupDetail"
         component={GroupDetailScreen}
-        options={{ 
+        options={{
           headerShown: true,
-          title: 'Group Details'
+          title: "Group Details",
         }}
       />
-      <Stack.Screen 
-        name="FriendDetail" 
+      <Stack.Screen
+        name="FriendDetail"
         component={FriendDetailScreen}
-        options={{ 
+        options={{
           headerShown: true,
-          title: 'Friend Details'
+          title: "Friend Details",
         }}
       />
-      <Stack.Screen 
-        name="CreateGroup" 
+      <Stack.Screen
+        name="CreateGroup"
         component={CreateGroupScreen}
-        options={{ 
+        options={{
           headerShown: true,
-          title: 'Create Group'
+          title: "Create Group",
         }}
       />
-      <Stack.Screen 
-        name="EditChore" 
+      <Stack.Screen
+        name="EditChore"
         component={EditChoreScreen}
-        options={{ 
+        options={{
           headerShown: true,
-          title: 'Edit Task'
+          title: "Edit Task",
         }}
       />
-      <Stack.Screen 
-        name="SettleUp" 
+      <Stack.Screen
+        name="SettleUp"
         component={SettleUpScreen}
-        options={{ 
+        options={{
           headerShown: true,
-          title: 'Settle Up'
+          title: "Settle Up",
         }}
       />
-      <Stack.Screen 
-        name="ReceiptScan" 
+      <Stack.Screen
+        name="ReceiptScan"
         component={ReceiptScanScreen}
-        options={{ 
+        options={{
           headerShown: true,
-          title: 'Scan Receipt'
+          title: "Scan Receipt",
         }}
       />
-      
+
       {/* Utility Screens */}
-      <Stack.Screen 
-        name="Settings" 
+      <Stack.Screen
+        name="Settings"
         component={SettingsScreen}
-        options={{ 
+        options={{
           headerShown: true,
-          title: 'Settings'
+          title: "Settings",
         }}
       />
-      <Stack.Screen 
-        name="HelpCenter" 
+      <Stack.Screen
+        name="HelpCenter"
         component={HelpCenterScreen}
-        options={{ 
+        options={{
           headerShown: true,
-          title: 'Help Center'
+          title: "Help Center",
         }}
       />
-      <Stack.Screen 
-        name="TermsOfService" 
+      <Stack.Screen
+        name="TermsOfService"
         component={TermsOfServiceScreen}
-        options={{ 
+        options={{
           headerShown: true,
-          title: 'Legal Information'
+          title: "Legal Information",
         }}
       />
-      <Stack.Screen 
-        name="CommunityGuidelines" 
+      <Stack.Screen
+        name="CommunityGuidelines"
         component={CommunityGuidelinesScreen}
-        options={{ 
+        options={{
           headerShown: true,
-          title: 'Community Guidelines'
+          title: "Community Guidelines",
         }}
       />
-      <Stack.Screen 
-        name="OnboardingChecklist" 
+      <Stack.Screen
+        name="OnboardingChecklist"
         component={OnboardingChecklistScreen}
-        options={{ 
+        options={{
           headerShown: true,
-          title: 'Onboarding Checklist'
+          title: "Onboarding Checklist",
+        }}
+      />
+
+      {/* Missing Screen Routes */}
+      <Stack.Screen
+        name="AIChat"
+        component={AIChatScreen}
+        options={{
+          headerShown: true,
+          title: "AI Chat",
+        }}
+      />
+      <Stack.Screen
+        name="AddFriend"
+        component={AddFriendScreen}
+        options={{
+          headerShown: true,
+          title: "Add Friend",
+        }}
+      />
+      <Stack.Screen
+        name="CreateRide"
+        component={CreateRideScreen}
+        options={{
+          headerShown: true,
+          title: "Create Ride",
+        }}
+      />
+      <Stack.Screen
+        name="RideLog"
+        component={RideLogScreen}
+        options={{
+          headerShown: true,
+          title: "Ride Log",
+        }}
+      />
+      <Stack.Screen
+        name="NotificationCenter"
+        component={NotificationCenterScreen}
+        options={{
+          headerShown: true,
+          title: "Notifications",
+        }}
+      />
+      <Stack.Screen
+        name="FriendRequests"
+        component={FriendRequestsScreen}
+        options={{
+          headerShown: true,
+          title: "Friend Requests",
+        }}
+      />
+      <Stack.Screen
+        name="Search"
+        component={SearchScreen}
+        options={{
+          headerShown: true,
+          title: "Search",
+        }}
+      />
+      <Stack.Screen
+        name="CommunityFeed"
+        component={CommunityFeedScreen}
+        options={{
+          headerShown: true,
+          title: "Community Feed",
+        }}
+      />
+      <Stack.Screen
+        name="ListingDetail"
+        component={ListingDetailScreen}
+        options={{
+          headerShown: true,
+          title: "Listing Details",
         }}
       />
     </Stack.Navigator>
