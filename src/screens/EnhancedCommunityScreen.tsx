@@ -705,6 +705,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 15,
     paddingVertical: 12,
     borderRadius: 12,
+    maxWidth: width > 768 ? 600 : "100%",
+    alignSelf: width > 768 ? "center" : "stretch",
   },
   searchInput: {
     flex: 1,
@@ -744,6 +746,8 @@ const styles = StyleSheet.create({
   content: {
     flex: 1,
     paddingHorizontal: 20,
+    maxWidth: width > 768 ? 800 : "100%",
+    alignSelf: width > 768 ? "center" : "stretch",
   },
   contentSection: {
     marginBottom: 30,
@@ -971,6 +975,10 @@ const styles = StyleSheet.create({
   },
   roomsList: {
     marginBottom: 20,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 16,
+    justifyContent: "space-between",
   },
   roomCard: {
     flexDirection: width > 768 ? "column" : "row",
@@ -980,14 +988,16 @@ const styles = StyleSheet.create({
     width: width > 768 ? "48%" : "100%",
   },
   roomImage: {
-    width: 80,
-    height: 80,
+    width: width > 768 ? "100%" : 80,
+    height: width > 768 ? 120 : 80,
     borderRadius: 8,
-    marginRight: 12,
+    marginRight: width > 768 ? 0 : 12,
+    marginBottom: width > 768 ? 12 : 0,
   },
   roomInfo: {
     flex: 1,
-    justifyContent: "center",
+    justifyContent: width > 768 ? "flex-start" : "center",
+    paddingLeft: width > 768 ? 0 : 0,
   },
   roomTitle: {
     fontSize: 16,
@@ -1004,8 +1014,13 @@ const styles = StyleSheet.create({
   },
   roommatesList: {
     marginBottom: 20,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 16,
+    justifyContent: "space-between",
   },
   roommateCard: {
+    width: width > 768 ? "48%" : "100%",
     padding: 16,
     borderRadius: 16,
     marginBottom: 16,
