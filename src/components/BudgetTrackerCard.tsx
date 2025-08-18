@@ -169,7 +169,7 @@ export default function BudgetTrackerCard({ selectedMode, currentCurrency }: Bud
       <View className="flex-row items-center justify-between mb-4">
         <Text className={cn("text-lg font-semibold", isDark ? "text-white" : "text-gray-900")}>📊 Active Budgets</Text>
         <Pressable
-          onPress={() => navigation.navigate("CreatePersonalBudget" as never)}
+          onPress={() => navigation.navigate("CreatePersonalBudget")}
           className="flex-row items-center bg-blue-500 px-3 py-2 rounded-xl"
         >
           <Ionicons name="add" size={16} color="white" style={{ marginRight: 4 }} />
@@ -195,7 +195,7 @@ export default function BudgetTrackerCard({ selectedMode, currentCurrency }: Bud
             Create budgets to track your spending across personal and group expenses
           </Text>
           <Pressable
-            onPress={() => navigation.navigate("CreatePersonalBudget" as never)}
+            onPress={() => navigation.navigate("CreatePersonalBudget")}
             className="mt-4 bg-blue-500 px-6 py-3 rounded-xl"
           >
             <Text className="text-white font-semibold">Create First Budget</Text>

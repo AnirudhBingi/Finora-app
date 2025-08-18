@@ -4,6 +4,7 @@ import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../state/useAuthStore";
 import { Pressable, View, Platform } from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
 
 // Main App Screens
 import DashboardScreen from "../screens/DashboardScreen";
@@ -26,6 +27,9 @@ import FriendRequestsScreen from "../screens/FriendRequestsScreen";
 import SearchScreen from "../screens/SearchScreen";
 import CommunityFeedScreen from "../screens/CommunityFeedScreen";
 import ListingDetailScreen from "../screens/ListingDetailScreen";
+import SecuritySettingsScreen from "../screens/SecuritySettingsScreen";
+import AccessibilitySettingsScreen from "../screens/AccessibilitySettingsScreen";
+import CommunityPreferencesScreen from "../screens/CommunityPreferencesScreen";
 
 // Detail Screens
 import ExpenseDetailScreen from "../screens/ExpenseDetailScreen";
@@ -50,8 +54,9 @@ export type RootStackParamList = {
 
   // Main App Screens
   Dashboard: undefined;
-  Expenses: undefined;
+  Split: undefined;
   Chores: undefined;
+  PersonalFinance: { initialType?: "expense" | "income"; selectedMode?: "local" | "home" };
   Personal: undefined;
   Profile: undefined;
   SplitBill: { editExpense?: any };
@@ -81,8 +86,6 @@ export type RootStackParamList = {
   AddFriend: undefined;
   CreateRide: { selectedPassenger?: any; rideDescription?: string };
   RideLog: undefined;
-  PersonalFinance: { initialType?: "expense" | "income"; selectedMode?: "local" | "home" };
-  Split: undefined;
   UserAccount: undefined;
   SecuritySettings: undefined;
   AccessibilitySettings: undefined;
@@ -96,6 +99,7 @@ export type RootStackParamList = {
   CreatePersonalBudget: undefined;
   CreatePersonalGoal: undefined;
   CommunityFeed: undefined;
+  UserProfile: { userId?: string; initialTab?: string };
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -115,20 +119,17 @@ function MainTabNavigator() {
             case "Dashboard":
               iconName = focused ? "home" : "home-outline";
               break;
-            case "Expenses":
-              iconName = focused ? "card" : "card-outline";
+            case "Split":
+              iconName = focused ? "people" : "people-outline";
               break;
             case "Chores":
               iconName = focused ? "list" : "list-outline";
               break;
-            case "Personal":
-              iconName = focused ? "person" : "person-outline";
-              break;
-            case "Profile":
-              iconName = focused ? "settings" : "settings-outline";
+            case "PersonalFinance":
+              iconName = focused ? "card" : "card-outline";
               break;
             case "Community":
-              iconName = focused ? "people" : "people-outline";
+              iconName = focused ? "people-circle" : "people-circle-outline";
               break;
             default:
               iconName = "help-outline";
@@ -151,8 +152,8 @@ function MainTabNavigator() {
       })}
     >
       <Tab.Screen name="Dashboard" component={DashboardScreen} options={{ title: "Home" }} />
-      <Tab.Screen name="Expenses" component={ExpensesScreen} options={{ title: "Expenses" }} />
-      {/* Center Community Button */}
+      <Tab.Screen name="Split" component={ExpensesScreen} options={{ title: "Split" }} />
+      {/* Center Community Button - Next Generation Visually Stunning */}
       <Tab.Screen
         name="Community"
         component={CommunityScreen}
@@ -168,27 +169,70 @@ function MainTabNavigator() {
                 {
                   alignItems: "center",
                   justifyContent: "center",
-                  width: 64,
-                  height: 64,
-                  borderRadius: 32,
-                  marginTop: Platform.select({ ios: -10, android: -12, default: -10 }),
-                  backgroundColor: "#10B981",
-                  shadowColor: "#10B981",
+                  width: 80,
+                  height: 80,
+                  borderRadius: 40,
+                  marginTop: Platform.select({ ios: -20, android: -25, default: -20 }),
+                  backgroundColor: "transparent",
+                  shadowColor: "#000",
+                  shadowOffset: { width: 0, height: 8 },
                   shadowOpacity: 0.3,
-                  shadowRadius: 8,
-                  elevation: 6,
+                  shadowRadius: 16,
+                  elevation: 12,
                 },
-                pressed && { opacity: 0.85 },
+                pressed && {
+                  opacity: 0.9,
+                  transform: [{ scale: 0.95 }],
+                },
               ]}
             >
-              <Ionicons name="people" size={28} color="#FFFFFF" />
+              {/* Outer Glow Ring */}
+              <View
+                style={{
+                  position: "absolute",
+                  width: 80,
+                  height: 80,
+                  borderRadius: 40,
+                  backgroundColor: "transparent",
+                  borderWidth: 3,
+                  borderColor: "#10B981",
+                  opacity: 0.3,
+                }}
+              />
+              {/* Main Button with Gradient */}
+              <LinearGradient
+                colors={["#10B981", "#059669", "#047857"]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={{
+                  width: 70,
+                  height: 70,
+                  borderRadius: 35,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  borderWidth: 4,
+                  borderColor: "#FFFFFF",
+                }}
+              >
+                <Ionicons name="people-circle" size={36} color="#FFFFFF" />
+              </LinearGradient>
+              {/* Inner Glow */}
+              <View
+                style={{
+                  position: "absolute",
+                  width: 60,
+                  height: 60,
+                  borderRadius: 30,
+                  backgroundColor: "rgba(16, 185, 129, 0.2)",
+                  opacity: 0.6,
+                }}
+              />
             </Pressable>
           ),
         }}
       />
       <Tab.Screen name="Chores" component={ChoresScreen} options={{ title: "Tasks" }} />
-      <Tab.Screen name="Personal" component={PersonalScreen} options={{ title: "Finance" }} />
-      <Tab.Screen name="Profile" component={UserProfileScreen} options={{ title: "Profile" }} />
+      <Tab.Screen name="PersonalFinance" component={PersonalScreen} options={{ title: "Finance" }} />
     </Tab.Navigator>
   );
 }
@@ -391,6 +435,30 @@ export default function AppNavigator() {
         options={{
           headerShown: true,
           title: "Listing Details",
+        }}
+      />
+      <Stack.Screen
+        name="SecuritySettings"
+        component={SecuritySettingsScreen}
+        options={{
+          headerShown: true,
+          title: "Security Settings",
+        }}
+      />
+      <Stack.Screen
+        name="AccessibilitySettings"
+        component={AccessibilitySettingsScreen}
+        options={{
+          headerShown: true,
+          title: "Accessibility Settings",
+        }}
+      />
+      <Stack.Screen
+        name="CommunityPreferences"
+        component={CommunityPreferencesScreen}
+        options={{
+          headerShown: true,
+          title: "Community Preferences",
         }}
       />
     </Stack.Navigator>

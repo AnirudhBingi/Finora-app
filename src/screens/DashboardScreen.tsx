@@ -380,7 +380,7 @@ export default function DashboardScreen() {
                 {/* Split Balances Row - Consistent Card Style */}
                 <View className="flex-row justify-between space-x-4">
                   <Pressable
-                    onPress={() => navigation.navigate("SplitBill")}
+                    onPress={() => navigation.navigate("Split")}
                     className="flex-1 rounded-3xl overflow-hidden"
                     style={{
                       backgroundColor: THEME_COLORS.success,
@@ -401,7 +401,7 @@ export default function DashboardScreen() {
                     <Ionicons name="chevron-forward" size={18} color="white" />
                   </Pressable>
                   <Pressable
-                    onPress={() => navigation.navigate("SplitBill")}
+                    onPress={() => navigation.navigate("Split")}
                     className="flex-1 rounded-3xl overflow-hidden"
                     style={{
                       backgroundColor: THEME_COLORS.error,
