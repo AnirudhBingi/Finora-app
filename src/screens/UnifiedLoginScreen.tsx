@@ -9,12 +9,13 @@ import {
   Platform,
   ScrollView,
   ActivityIndicator,
-  StatusBar
+  StatusBar,
+  StyleSheet
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { firebaseAuthService } from '../services/firebase';
+import { useAuthStore } from '../state/useAuthStore';
 
 interface LoginScreenProps {
   onAuthSuccess: (user: any) => void;
@@ -31,6 +32,8 @@ export default function UnifiedLoginScreen({ onAuthSuccess }: LoginScreenProps) 
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState<{[key: string]: string}>({});
+
+  const { signIn, signUp, signInAsGuest, resetPassword } = useAuthStore();
 
   console.log('🎯 UnifiedLoginScreen rendering in mode:', authMode);
 
@@ -69,28 +72,29 @@ export default function UnifiedLoginScreen({ onAuthSuccess }: LoginScreenProps) 
     if (!validateForm()) return;
     setLoading(true);
     try {
+      let result;
+      
       if (authMode === 'signin') {
-        const res = await firebaseAuthService.signInWithEmail(email, password);
-        if (res.success && res.user) {
-          onAuthSuccess(res.user);
-          return;
-        }
-        setErrors({ general: res.error || 'Sign in failed' });
+        result = await signIn(email, password);
       } else if (authMode === 'signup') {
-        const res = await firebaseAuthService.signUpWithEmail(email, password, name);
-        if (res.success && res.user) {
-          onAuthSuccess(res.user);
-          return;
-        }
-        setErrors({ general: res.error || 'Sign up failed' });
+        result = await signUp(email, password, name);
       } else if (authMode === 'forgot') {
-        const res = await firebaseAuthService.resetPassword(email);
-        if (res.success) {
-          setErrors({ general: 'Password reset email sent.' });
-        } else {
-          setErrors({ general: res.error || 'Reset failed' });
+        result = await resetPassword(email);
+        if (result.success) {
+          Alert.alert('Success', 'Password reset email sent. Please check your inbox.');
+          setAuthMode('signin');
         }
+        setLoading(false);
+        return;
       }
+
+      if (result?.success && result.user) {
+        onAuthSuccess(result.user);
+      } else {
+        setErrors({ general: result?.error || 'Authentication failed' });
+      }
+    } catch (error) {
+      setErrors({ general: 'An unexpected error occurred' });
     } finally {
       setLoading(false);
     }
@@ -99,295 +103,363 @@ export default function UnifiedLoginScreen({ onAuthSuccess }: LoginScreenProps) 
   const handleQuickDemo = async () => {
     setLoading(true);
     try {
-      const res = await firebaseAuthService.signInAsGuest();
-      if (res.success && res.user) {
-        onAuthSuccess(res.user);
+      const result = await signInAsGuest();
+      if (result.success && result.user) {
+        onAuthSuccess(result.user);
       } else {
-        setErrors({ general: res.error || 'Demo sign in failed' });
+        setErrors({ general: result?.error || 'Demo sign in failed' });
       }
+    } catch (error) {
+      setErrors({ general: 'Demo sign in failed' });
     } finally {
       setLoading(false);
     }
   };
 
-  const getButtonText = () => {
-    switch (authMode) {
-      case 'signin': return 'Sign In';
-      case 'signup': return 'Create Account';
-      case 'forgot': return 'Send Reset Email';
-    }
-  };
+  const clearErrors = () => setErrors({});
 
-  const getTitle = () => {
+  const renderForm = () => {
     switch (authMode) {
-      case 'signin': return 'Welcome Back!';
-      case 'signup': return 'Join BillChop!';
-      case 'forgot': return 'Reset Password';
-    }
-  };
+      case 'signin':
+        return (
+          <>
+            <TextInput
+              style={styles.input}
+              placeholder="Email"
+              value={email}
+              onChangeText={(text) => { setEmail(text); clearErrors(); }}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+            {errors.email && <Text style={styles.errorText}>{errors.email}</Text>}
+            
+            <View style={styles.passwordContainer}>
+              <TextInput
+                style={[styles.input, styles.passwordInput]}
+                placeholder="Password"
+                value={password}
+                onChangeText={(text) => { setPassword(text); clearErrors(); }}
+                secureTextEntry={!showPassword}
+                autoCapitalize="none"
+              />
+              <TouchableOpacity
+                style={styles.eyeButton}
+                onPress={() => setShowPassword(!showPassword)}
+              >
+                <Ionicons 
+                  name={showPassword ? 'eye-off' : 'eye'} 
+                  size={20} 
+                  color="#6B7280" 
+                />
+              </TouchableOpacity>
+            </View>
+            {errors.password && <Text style={styles.errorText}>{errors.password}</Text>}
+          </>
+        );
 
-  const getSubtitle = () => {
-    switch (authMode) {
-      case 'signin': return 'Sign in to continue your BillChop journey';
-      case 'signup': return 'Create your account and start splitting smarter';
-      case 'forgot': return 'Enter your email to receive reset instructions';
+      case 'signup':
+        return (
+          <>
+            <TextInput
+              style={styles.input}
+              placeholder="Full Name"
+              value={name}
+              onChangeText={(text) => { setName(text); clearErrors(); }}
+              autoCapitalize="words"
+            />
+            {errors.name && <Text style={styles.errorText}>{errors.name}</Text>}
+            
+            <TextInput
+              style={styles.input}
+              placeholder="Email"
+              value={email}
+              onChangeText={(text) => { setEmail(text); clearErrors(); }}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+            {errors.email && <Text style={styles.errorText}>{errors.email}</Text>}
+            
+            <View style={styles.passwordContainer}>
+              <TextInput
+                style={[styles.input, styles.passwordInput]}
+                placeholder="Password"
+                value={password}
+                onChangeText={(text) => { setPassword(text); clearErrors(); }}
+                secureTextEntry={!showPassword}
+                autoCapitalize="none"
+              />
+              <TouchableOpacity
+                style={styles.eyeButton}
+                onPress={() => setShowPassword(!showPassword)}
+              >
+                <Ionicons 
+                  name={showPassword ? 'eye-off' : 'eye'} 
+                  size={20} 
+                  color="#6B7280" 
+                />
+              </TouchableOpacity>
+            </View>
+            {errors.password && <Text style={styles.errorText}>{errors.password}</Text>}
+            
+            <TextInput
+              style={styles.input}
+              placeholder="Confirm Password"
+              value={confirmPassword}
+              onChangeText={(text) => { setConfirmPassword(text); clearErrors(); }}
+              secureTextEntry={!showPassword}
+              autoCapitalize="none"
+            />
+            {errors.confirmPassword && <Text style={styles.errorText}>{errors.confirmPassword}</Text>}
+          </>
+        );
+
+      case 'forgot':
+        return (
+          <>
+            <TextInput
+              style={styles.input}
+              placeholder="Email"
+              value={email}
+              onChangeText={(text) => { setEmail(text); clearErrors(); }}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+            {errors.email && <Text style={styles.errorText}>{errors.email}</Text>}
+          </>
+        );
     }
   };
 
   return (
-    <View style={{ flex: 1 }}>
+    <SafeAreaView style={styles.container}>
       <StatusBar barStyle="light-content" />
+      
       <LinearGradient
         colors={['#667eea', '#764ba2']}
-        style={{ flex: 1 }}
+        style={styles.gradient}
       >
-        <SafeAreaView style={{ flex: 1 }}>
-          <KeyboardAvoidingView 
-            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-            style={{ flex: 1 }}
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.keyboardView}
+        >
+          <ScrollView 
+            contentContainerStyle={styles.scrollContent}
+            showsVerticalScrollIndicator={false}
           >
-            <ScrollView 
-              contentContainerStyle={{ flexGrow: 1, padding: 24 }}
-              showsVerticalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-            >
-              {/* Header */}
-              <View style={{ alignItems: 'center', paddingTop: 48, paddingBottom: 32 }}>
-                <View style={{ 
-                  backgroundColor: 'rgba(255,255,255,0.2)', 
-                  borderRadius: 24, 
-                  padding: 24, 
-                  marginBottom: 24 
-                }}>
-                  <Ionicons name="wallet" size={48} color="#FFFFFF" />
-                </View>
-                <Text style={{ color: '#FFFFFF', fontSize: 36, fontWeight: 'bold', marginBottom: 8 }}>
-                  BillChop
-                </Text>
-                <Text style={{ color: 'rgba(255,255,255,0.8)', fontSize: 16, textAlign: 'center' }}>
-                  Smart expense splitting for modern life
-                </Text>
-              </View>
+            {/* Header */}
+            <View style={styles.header}>
+              <Text style={styles.title}>BillChop</Text>
+              <Text style={styles.subtitle}>
+                {authMode === 'signin' && 'Welcome back!'}
+                {authMode === 'signup' && 'Create your account'}
+                {authMode === 'forgot' && 'Reset your password'}
+              </Text>
+            </View>
 
-              {/* Quick Demo Button */}
+            {/* Form */}
+            <View style={styles.form}>
+              {renderForm()}
+              
+              {errors.general && (
+                <Text style={styles.errorText}>{errors.general}</Text>
+              )}
+
+              {/* Action Button */}
               <TouchableOpacity
-                onPress={handleQuickDemo}
+                style={[styles.actionButton, loading && styles.actionButtonDisabled]}
+                onPress={handleAuth}
                 disabled={loading}
-                style={{
-                  backgroundColor: '#10B981',
-                  borderRadius: 16,
-                  paddingVertical: 16,
-                  paddingHorizontal: 24,
-                  alignItems: 'center',
-                  marginBottom: 24
-                }}
               >
-                <Text style={{ color: '#FFFFFF', fontSize: 18, fontWeight: 'bold' }}>
-                  🚀 Try Demo Now
-                </Text>
-                <Text style={{ color: 'rgba(255,255,255,0.8)', fontSize: 14, marginTop: 4 }}>
-                  Instant access to all features
-                </Text>
+                {loading ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.actionButtonText}>
+                    {authMode === 'signin' && 'Sign In'}
+                    {authMode === 'signup' && 'Create Account'}
+                    {authMode === 'forgot' && 'Send Reset Email'}
+                  </Text>
+                )}
               </TouchableOpacity>
 
-              {/* Form Container */}
-              <View style={{ 
-                backgroundColor: 'rgba(255,255,255,0.1)', 
-                borderRadius: 24, 
-                padding: 24, 
-                marginBottom: 24 
-              }}>
-                {/* Mode Header */}
-                <View style={{ alignItems: 'center', marginBottom: 24 }}>
-                  <Text style={{ color: '#FFFFFF', fontSize: 24, fontWeight: 'bold', marginBottom: 8 }}>
-                    {getTitle()}
-                  </Text>
-                  <Text style={{ color: 'rgba(255,255,255,0.8)', textAlign: 'center' }}>
-                    {getSubtitle()}
-                  </Text>
-                </View>
-
-                {/* Form Fields */}
-                {authMode === 'signup' && (
-                  <View style={{ marginBottom: 16 }}>
-                    <TextInput
-                      placeholder="Full Name"
-                      placeholderTextColor="rgba(255,255,255,0.7)"
-                      value={name}
-                      onChangeText={setName}
-                      style={{
-                        backgroundColor: 'rgba(255,255,255,0.1)',
-                        borderRadius: 16,
-                        paddingHorizontal: 16,
-                        paddingVertical: 16,
-                        color: '#FFFFFF',
-                        fontSize: 16,
-                        borderWidth: 1,
-                        borderColor: 'rgba(255,255,255,0.2)'
-                      }}
-                    />
-                    {errors.name && (
-                      <Text style={{ color: '#FCA5A5', fontSize: 14, marginTop: 8, marginLeft: 16 }}>
-                        {errors.name}
-                      </Text>
-                    )}
-                  </View>
-                )}
-
-                <View style={{ marginBottom: 16 }}>
-                  <TextInput
-                    placeholder="Email Address"
-                    placeholderTextColor="rgba(255,255,255,0.7)"
-                    value={email}
-                    onChangeText={setEmail}
-                    keyboardType="email-address"
-                    autoCapitalize="none"
-                    style={{
-                      backgroundColor: 'rgba(255,255,255,0.1)',
-                      borderRadius: 16,
-                      paddingHorizontal: 16,
-                      paddingVertical: 16,
-                      color: '#FFFFFF',
-                      fontSize: 16,
-                      borderWidth: 1,
-                      borderColor: 'rgba(255,255,255,0.2)'
-                    }}
-                  />
-                  {errors.email && (
-                    <Text style={{ color: '#FCA5A5', fontSize: 14, marginTop: 8, marginLeft: 16 }}>
-                      {errors.email}
-                    </Text>
-                  )}
-                </View>
-
-                {authMode !== 'forgot' && (
-                  <View style={{ marginBottom: 16 }}>
-                    <View style={{
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      backgroundColor: 'rgba(255,255,255,0.1)',
-                      borderRadius: 16,
-                      paddingHorizontal: 16,
-                      paddingVertical: 16,
-                      borderWidth: 1,
-                      borderColor: 'rgba(255,255,255,0.2)'
-                    }}>
-                      <TextInput
-                        placeholder="Password"
-                        placeholderTextColor="rgba(255,255,255,0.7)"
-                        value={password}
-                        onChangeText={setPassword}
-                        secureTextEntry={!showPassword}
-                        style={{
-                          flex: 1,
-                          color: '#FFFFFF',
-                          fontSize: 16
-                        }}
-                      />
-                      <TouchableOpacity onPress={() => setShowPassword(!showPassword)}>
-                        <Ionicons 
-                          name={showPassword ? 'eye-off' : 'eye'} 
-                          size={20} 
-                          color="rgba(255,255,255,0.7)" 
-                        />
-                      </TouchableOpacity>
-                    </View>
-                    {errors.password && (
-                      <Text style={{ color: '#FCA5A5', fontSize: 14, marginTop: 8, marginLeft: 16 }}>
-                        {errors.password}
-                      </Text>
-                    )}
-                  </View>
-                )}
-
-                {authMode === 'signup' && (
-                  <View style={{ marginBottom: 24 }}>
-                    <TextInput
-                      placeholder="Confirm Password"
-                      placeholderTextColor="rgba(255,255,255,0.7)"
-                      value={confirmPassword}
-                      onChangeText={setConfirmPassword}
-                      secureTextEntry={!showPassword}
-                      style={{
-                        backgroundColor: 'rgba(255,255,255,0.1)',
-                        borderRadius: 16,
-                        paddingHorizontal: 16,
-                        paddingVertical: 16,
-                        color: '#FFFFFF',
-                        fontSize: 16,
-                        borderWidth: 1,
-                        borderColor: 'rgba(255,255,255,0.2)'
-                      }}
-                    />
-                    {errors.confirmPassword && (
-                      <Text style={{ color: '#FCA5A5', fontSize: 14, marginTop: 8, marginLeft: 16 }}>
-                        {errors.confirmPassword}
-                      </Text>
-                    )}
-                  </View>
-                )}
-
-                {/* Main Action Button */}
+              {/* Demo Button */}
+              {authMode === 'signin' && (
                 <TouchableOpacity
-                  onPress={handleAuth}
+                  style={styles.demoButton}
+                  onPress={handleQuickDemo}
                   disabled={loading}
-                  style={{
-                    backgroundColor: '#FFFFFF',
-                    borderRadius: 16,
-                    paddingVertical: 16,
-                    paddingHorizontal: 24,
-                    alignItems: 'center',
-                    marginBottom: 16,
-                    opacity: loading ? 0.6 : 1
-                  }}
                 >
-                  {loading ? (
-                    <ActivityIndicator color="#667eea" size="small" />
-                  ) : (
-                    <Text style={{ color: '#667eea', fontSize: 18, fontWeight: 'bold' }}>
-                      {getButtonText()}
-                    </Text>
-                  )}
+                  <Text style={styles.demoButtonText}>Try Demo</Text>
                 </TouchableOpacity>
-              </View>
+              )}
 
-              {/* Mode Switching */}
-              <View style={{ alignItems: 'center', paddingBottom: 32 }}>
-                {authMode === 'signin' && (
-                  <View style={{ alignItems: 'center' }}>
-                    <TouchableOpacity onPress={() => setAuthMode('forgot')} style={{ marginBottom: 16 }}>
-                      <Text style={{ color: 'rgba(255,255,255,0.8)', fontWeight: '500' }}>
-                        Forgot your password?
-                      </Text>
+              {/* Mode Switcher */}
+              <View style={styles.modeSwitcher}>
+                {authMode === 'signin' ? (
+                  <>
+                    <Text style={styles.modeText}>Don't have an account? </Text>
+                    <TouchableOpacity onPress={() => setAuthMode('signup')}>
+                      <Text style={styles.modeLink}>Sign Up</Text>
                     </TouchableOpacity>
-                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                      <Text style={{ color: 'rgba(255,255,255,0.8)' }}>Don't have an account? </Text>
-                      <TouchableOpacity onPress={() => setAuthMode('signup')}>
-                        <Text style={{ color: '#FFFFFF', fontWeight: '600' }}>Sign Up</Text>
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                )}
-
-                {authMode === 'signup' && (
-                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                    <Text style={{ color: 'rgba(255,255,255,0.8)' }}>Already have an account? </Text>
+                  </>
+                ) : authMode === 'signup' ? (
+                  <>
+                    <Text style={styles.modeText}>Already have an account? </Text>
                     <TouchableOpacity onPress={() => setAuthMode('signin')}>
-                      <Text style={{ color: '#FFFFFF', fontWeight: '600' }}>Sign In</Text>
+                      <Text style={styles.modeLink}>Sign In</Text>
                     </TouchableOpacity>
-                  </View>
-                )}
-
-                {authMode === 'forgot' && (
-                  <TouchableOpacity onPress={() => setAuthMode('signin')}>
-                    <Text style={{ color: '#FFFFFF', fontWeight: '600' }}>Back to Sign In</Text>
-                  </TouchableOpacity>
+                  </>
+                ) : (
+                  <>
+                    <Text style={styles.modeText}>Remember your password? </Text>
+                    <TouchableOpacity onPress={() => setAuthMode('signin')}>
+                      <Text style={styles.modeLink}>Sign In</Text>
+                    </TouchableOpacity>
+                  </>
                 )}
               </View>
-            </ScrollView>
-          </KeyboardAvoidingView>
-        </SafeAreaView>
+
+              {/* Forgot Password */}
+              {authMode === 'signin' && (
+                <TouchableOpacity
+                  style={styles.forgotButton}
+                  onPress={() => setAuthMode('forgot')}
+                >
+                  <Text style={styles.forgotButtonText}>Forgot Password?</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
       </LinearGradient>
-    </View>
+    </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+  gradient: {
+    flex: 1,
+  },
+  keyboardView: {
+    flex: 1,
+  },
+  scrollContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    paddingHorizontal: 24,
+    paddingVertical: 40,
+  },
+  header: {
+    alignItems: 'center',
+    marginBottom: 40,
+  },
+  title: {
+    fontSize: 32,
+    fontWeight: 'bold',
+    color: '#FFFFFF',
+    marginBottom: 8,
+  },
+  subtitle: {
+    fontSize: 16,
+    color: '#E5E7EB',
+    textAlign: 'center',
+  },
+  form: {
+    backgroundColor: 'rgba(255, 255, 255, 0.95)',
+    borderRadius: 16,
+    padding: 24,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.1,
+    shadowRadius: 12,
+    elevation: 8,
+  },
+  input: {
+    backgroundColor: '#F9FAFB',
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    borderRadius: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    fontSize: 16,
+    marginBottom: 16,
+    color: '#111827',
+  },
+  passwordContainer: {
+    position: 'relative',
+    marginBottom: 16,
+  },
+  passwordInput: {
+    marginBottom: 0,
+    paddingRight: 50,
+  },
+  eyeButton: {
+    position: 'absolute',
+    right: 16,
+    top: 12,
+    padding: 4,
+  },
+  actionButton: {
+    backgroundColor: '#3B82F6',
+    borderRadius: 8,
+    paddingVertical: 16,
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  actionButtonDisabled: {
+    backgroundColor: '#9CA3AF',
+  },
+  actionButtonText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  demoButton: {
+    backgroundColor: 'transparent',
+    borderWidth: 1,
+    borderColor: '#3B82F6',
+    borderRadius: 8,
+    paddingVertical: 16,
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  demoButtonText: {
+    color: '#3B82F6',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  modeSwitcher: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  modeText: {
+    color: '#6B7280',
+    fontSize: 14,
+  },
+  modeLink: {
+    color: '#3B82F6',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  forgotButton: {
+    alignItems: 'center',
+  },
+  forgotButtonText: {
+    color: '#6B7280',
+    fontSize: 14,
+    textDecorationLine: 'underline',
+  },
+  errorText: {
+    color: '#EF4444',
+    fontSize: 14,
+    marginBottom: 16,
+    textAlign: 'center',
+  },
+});

@@ -533,16 +533,10 @@ export default function SettingsScreen() {
             }}
           />
           <SettingsItem
-            title="Privacy Policy"
-            description="How we handle your data"
+            title="Legal Information"
+            description="Terms of Service and Privacy Policy"
             type="button"
-            onPress={() => navigation.navigate('PrivacyPolicy')}
-          />
-          <SettingsItem
-            title="Terms of Service"
-            description="Your agreement with BillChop"
-            type="button"
-            onPress={() => navigation.navigate('Terms')}
+            onPress={() => navigation.navigate('TermsOfService')}
           />
           <SettingsItem
             title="Community Guidelines"

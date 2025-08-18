@@ -28,7 +28,7 @@ import Animated, {
   useAnimatedGestureHandler
 } from 'react-native-reanimated';
 import { BlurView } from 'expo-blur';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useAuthStore } from '../state/useAuthStore';
 
 const { width, height } = Dimensions.get('window');
 
@@ -53,13 +53,9 @@ interface OnboardingStep {
 
 export default function WelcomeOnboardingScreen({ onComplete }: OnboardingScreenProps) {
   const [currentStep, setCurrentStep] = useState(0);
-  // TEMPORARILY DISABLED: const { currentUser, settings } = useUserStore();
+  const { completeOnboarding } = useAuthStore();
   
-  // Safe fallback for now
-  const currentUser = { name: 'Demo User' };
-  const settings = { theme: 'light' as const };
-  
-  console.log('🎯 WelcomeOnboardingScreen rendering with user:', currentUser.name);
+  console.log('🎯 WelcomeOnboardingScreen rendering');
   
   const translateX = useSharedValue(0);
   const scale = useSharedValue(1);
@@ -67,7 +63,7 @@ export default function WelcomeOnboardingScreen({ onComplete }: OnboardingScreen
   const onboardingSteps: OnboardingStep[] = [
     {
       id: 'welcome',
-      title: `Welcome, ${currentUser?.name?.split(' ')[0] || 'Friend'}! 👋`,
+      title: 'Welcome to BillChop! 👋',
       subtitle: 'Ready to revolutionize how you split expenses?',
       description: 'BillChop makes sharing costs with friends, roommates, and groups effortless and fun.',
       icon: 'wallet',
@@ -99,346 +95,332 @@ export default function WelcomeOnboardingScreen({ onComplete }: OnboardingScreen
       subtitle: 'Connect with people around you',
       description: 'Find roommates, split travel costs, discover local deals, and build meaningful connections.',
       icon: 'people',
-      gradient: ['#a8edea', '#fed6e3'] as [string, string],
+      gradient: ['#4facfe', '#00f2fe'] as [string, string],
       features: [
-        'Find roommates nearby',
-        'Join group expenses',
-        'Community marketplace',
-        'Social leaderboards'
+        'Find roommates & travel buddies',
+        'Local community marketplace',
+        'Trust scores & reliability ratings',
+        'Shared accommodation search'
       ]
     },
     {
-      id: 'chores',
-      title: 'ChoreQuest Gaming 🎮',
-      subtitle: 'Turn household tasks into fun challenges',
-      description: 'Gamify your shared responsibilities with points, badges, and friendly competition.',
-      icon: 'trophy',
-      gradient: ['#ff9a9e', '#fecfef'] as [string, string],
+      id: 'smart-splitting',
+      title: 'Smart Expense Splitting 🧠',
+      subtitle: 'Multiple ways to split, zero confusion',
+      description: 'Choose from equal splits, percentages, custom amounts, or let AI suggest the fairest split.',
+      icon: 'calculator',
+      gradient: ['#43e97b', '#38f9d7'] as [string, string],
       features: [
-        'Points for completing chores',
-        'Friend leaderboards',
-        'Achievement badges',
-        'Smart task assignments'
+        'Equal, percentage, or custom splits',
+        'AI-powered split suggestions',
+        'Real-time balance calculations',
+        'Automatic debt tracking'
       ]
     },
     {
       id: 'personal-finance',
-      title: 'Smart Money Management 💰',
-      subtitle: 'Perfect for international students',
-      description: 'Manage expenses in multiple currencies with AI-powered insights and budgeting tools.',
-      icon: 'analytics',
-      gradient: ['#667eea', '#764ba2'] as [string, string],
+      title: 'Personal Finance Mastery 💰',
+      subtitle: 'Track your spending and reach your goals',
+      description: 'Set budgets, track expenses, and achieve your financial goals with intelligent insights.',
+      icon: 'trending-up',
+      gradient: ['#ff9a9e', '#fecfef'] as [string, string],
       features: [
-        'Dual-currency support',
-        'Smart budgeting alerts',
-        'Spending insights',
-        'Goal tracking'
+        'Smart budget tracking',
+        'Spending insights & analytics',
+        'Financial goal setting',
+        'AI-powered financial coaching'
       ]
-    },
-    {
-      id: 'ready',
-      title: 'You\'re All Set! 🚀',
-      subtitle: 'Time to start your BillChop journey',
-      description: 'Everything is ready. Let\'s create your first expense or find some friends to split with!',
-      icon: 'checkmark-circle',
-      gradient: ['#667eea', '#764ba2'] as [string, string],
-      features: [
-        'Invite friends via email, SMS, or QR',
-        'Create your first group',
-        'Scan your first receipt',
-        'Join the community'
-      ],
-      action: {
-        title: 'Start Exploring',
-        description: 'Jump into BillChop and discover all features',
-        onPress: () => completeOnboarding()
-      }
     }
   ];
 
-  const currentStepData = onboardingSteps[currentStep];
-
-  // Simplified gesture handler to prevent crashes
-  const gestureHandler = useAnimatedGestureHandler({
-    onStart: (_, context: any) => {
-      context.startX = translateX.value;
-    },
-    onActive: (event, context) => {
-      // Limit the translation to prevent extreme values
-      const newValue = context.startX + event.translationX;
-      translateX.value = Math.max(-width * 0.5, Math.min(width * 0.5, newValue));
-    },
-    onEnd: (event) => {
-      try {
-        const shouldGoNext = event.translationX < -width * 0.3 && currentStep < onboardingSteps.length - 1;
-        const shouldGoPrev = event.translationX > width * 0.3 && currentStep > 0;
-        
-        if (shouldGoNext) {
-          translateX.value = withTiming(-width);
-          // Use a longer delay to ensure animation completes
-          setTimeout(() => {
-            try {
-              nextStep();
-            } catch (error) {
-              console.log('Error in nextStep:', error);
-            }
-          }, 300);
-        } else if (shouldGoPrev) {
-          translateX.value = withTiming(width);
-          setTimeout(() => {
-            try {
-              prevStep();
-            } catch (error) {
-              console.log('Error in prevStep:', error);
-            }
-          }, 300);
-        } else {
-          translateX.value = withSpring(0);
-        }
-      } catch (error) {
-        console.log('Error in gesture handler:', error);
-        // Reset position on error
-        translateX.value = withSpring(0);
-      }
+  const handleComplete = async () => {
+    try {
+      await completeOnboarding();
+      onComplete();
+    } catch (error) {
+      console.error('Failed to complete onboarding:', error);
+      Alert.alert('Error', 'Failed to complete onboarding. Please try again.');
     }
-  });
-
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: translateX.value },
-      { scale: scale.value }
-    ]
-  }));
+  };
 
   const nextStep = () => {
-    try {
-      if (currentStep < onboardingSteps.length - 1) {
-        setCurrentStep(currentStep + 1);
-        translateX.value = withSpring(0);
-        scale.value = withSpring(0.9, undefined, () => {
-          scale.value = withSpring(1);
-        });
-      }
-    } catch (error) {
-      console.log('Error in nextStep:', error);
-      // Fallback: just reset position
-      translateX.value = withSpring(0);
+    if (currentStep < onboardingSteps.length - 1) {
+      setCurrentStep(currentStep + 1);
+    } else {
+      handleComplete();
     }
   };
 
   const prevStep = () => {
-    try {
-      if (currentStep > 0) {
-        setCurrentStep(currentStep - 1);
-        translateX.value = withSpring(0);
-      }
-    } catch (error) {
-      console.log('Error in prevStep:', error);
-      // Fallback: just reset position
-      translateX.value = withSpring(0);
+    if (currentStep > 0) {
+      setCurrentStep(currentStep - 1);
     }
   };
 
-  const skipToEnd = () => {
-    try {
-      setCurrentStep(onboardingSteps.length - 1);
-      translateX.value = withSpring(0);
-    } catch (error) {
-      console.log('Error in skipToEnd:', error);
-      translateX.value = withSpring(0);
-    }
-  };
-
-  const completeOnboarding = async () => {
-    try {
-      await AsyncStorage.setItem('onboarding_completed', 'true');
-      onComplete();
-    } catch (error) {
-      console.error('Error completing onboarding:', error);
-      onComplete(); // Complete anyway
-    }
-  };
-
-  // Auto-progress for demonstration (optional)
-  useEffect(() => {
-    if (currentStep === 0) {
-      const timer = setTimeout(() => {
-        // Auto-progress after 5 seconds on welcome screen
-        // nextStep();
-      }, 5000);
-      return () => clearTimeout(timer);
-    }
-  }, [currentStep]);
+  const currentStepData = onboardingSteps[currentStep];
+  const isLastStep = currentStep === onboardingSteps.length - 1;
+  const progress = (currentStep + 1) / onboardingSteps.length;
 
   return (
-    <View style={StyleSheet.absoluteFill}>
+    <SafeAreaView style={styles.container}>
       <StatusBar barStyle="light-content" />
+      
       <LinearGradient
         colors={currentStepData.gradient}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={StyleSheet.absoluteFill}
+        style={styles.gradient}
       >
-        <SafeAreaView style={{ flex: 1 }}>
-          {/* Progress Indicator */}
+        {/* Progress Bar */}
+        <View style={styles.progressContainer}>
+          <View style={styles.progressBar}>
+            <View style={[styles.progressFill, { width: `${progress * 100}%` }]} />
+          </View>
+          <Text style={styles.progressText}>
+            {currentStep + 1} of {onboardingSteps.length}
+          </Text>
+        </View>
+
+        {/* Main Content */}
+        <View style={styles.content}>
+          {/* Icon */}
           <Animated.View 
-            entering={FadeInUp}
-            className="flex-row justify-center items-center px-6 py-4"
+            entering={FadeInDown.delay(200)}
+            style={styles.iconContainer}
           >
-            {onboardingSteps.map((_, index) => (
-              <View
-                key={index}
-                className={`h-2 rounded-full mx-1 ${
-                  index === currentStep ? 'bg-white w-8' : 'bg-white/30 w-2'
-                }`}
-              />
-            ))}
-            <Pressable 
-              onPress={skipToEnd}
-              className="ml-auto"
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            >
-              <Text className="text-white/80 font-medium">Skip</Text>
-            </Pressable>
+            <BlurView intensity={20} style={styles.iconBlur}>
+              <Ionicons name={currentStepData.icon} size={48} color="#FFFFFF" />
+            </BlurView>
           </Animated.View>
 
-          {/* Main Content */}
-          <View style={{ flex: 1 }}>
-            <PanGestureHandler onGestureEvent={gestureHandler}>
-              <Animated.View style={[{ flex: 1 }, animatedStyle]} className="px-6">
-                <ScrollView 
-                  contentContainerStyle={{ flexGrow: 1 }}
-                  showsVerticalScrollIndicator={false}
-                >
-                  {/* Icon */}
-                  <Animated.View 
-                    entering={FadeInUp.delay(200)}
-                    className="items-center py-12"
-                  >
-                    <BlurView intensity={20} className="rounded-full p-8 mb-6">
-                      <Ionicons 
-                        name={currentStepData.icon} 
-                        size={80} 
-                        color="#FFFFFF" 
-                      />
-                    </BlurView>
-                  </Animated.View>
+          {/* Title & Subtitle */}
+          <Animated.View 
+            entering={FadeInUp.delay(400)}
+            style={styles.textContainer}
+          >
+            <Text style={styles.title}>{currentStepData.title}</Text>
+            <Text style={styles.subtitle}>{currentStepData.subtitle}</Text>
+            <Text style={styles.description}>{currentStepData.description}</Text>
+          </Animated.View>
 
-                  {/* Title & Subtitle */}
-                  <Animated.View 
-                    entering={FadeInUp.delay(400)}
-                    className="items-center mb-8"
-                  >
-                    <Text className="text-3xl font-bold text-white text-center mb-4">
-                      {currentStepData.title}
-                    </Text>
-                    <Text className="text-xl text-white/90 text-center mb-6 font-medium">
-                      {currentStepData.subtitle}
-                    </Text>
-                    <Text className="text-lg text-white/80 text-center leading-6">
-                      {currentStepData.description}
-                    </Text>
-                  </Animated.View>
+          {/* Features */}
+          <Animated.View 
+            entering={FadeInUp.delay(600)}
+            style={styles.featuresContainer}
+          >
+            {currentStepData.features.map((feature, index) => (
+              <View key={index} style={styles.featureItem}>
+                <View style={styles.featureIcon}>
+                  <Ionicons name="checkmark-circle" size={20} color="#10B981" />
+                </View>
+                <Text style={styles.featureText}>{feature}</Text>
+              </View>
+            ))}
+          </Animated.View>
 
-                  {/* Features List */}
-                  <Animated.View 
-                    entering={FadeInUp.delay(600)}
-                    className="mb-8"
-                  >
-                    <BlurView intensity={20} className="rounded-3xl p-6">
-                      <Text className="text-white font-bold text-lg mb-4 text-center">
-                        Key Features:
-                      </Text>
-                      {currentStepData.features.map((feature, index) => (
-                        <Animated.View 
-                          key={feature}
-                          entering={SlideInRight.delay(700 + index * 100)}
-                          className="flex-row items-center mb-3"
-                        >
-                          <View className="bg-white/20 rounded-full p-2 mr-4">
-                            <Ionicons name="checkmark" size={16} color="#FFFFFF" />
-                          </View>
-                          <Text className="text-white font-medium text-16 flex-1">
-                            {feature}
-                          </Text>
-                        </Animated.View>
-                      ))}
-                    </BlurView>
-                  </Animated.View>
+          {/* Action Button (if exists) */}
+          {currentStepData.action && (
+            <Animated.View 
+              entering={FadeInUp.delay(800)}
+              style={styles.actionContainer}
+            >
+              <TouchableOpacity
+                style={styles.actionButton}
+                onPress={currentStepData.action.onPress}
+              >
+                <Text style={styles.actionButtonText}>{currentStepData.action.title}</Text>
+                <Text style={styles.actionButtonSubtext}>{currentStepData.action.description}</Text>
+              </TouchableOpacity>
+            </Animated.View>
+          )}
+        </View>
 
-                  {/* Action Button */}
-                  {currentStepData.action && (
-                    <Animated.View 
-                      entering={FadeInUp.delay(800)}
-                      className="mb-8"
-                    >
-                      <TouchableOpacity
-                        onPress={currentStepData.action.onPress}
-                        style={{
-                          backgroundColor: 'white',
-                          paddingVertical: 16,
-                          paddingHorizontal: 32,
-                          borderRadius: 16,
-                          alignItems: 'center'
-                        }}
-                      >
-                        <Text style={{ color: '#667eea', fontSize: 18, fontWeight: 'bold', marginBottom: 4 }}>
-                          {currentStepData.action.title}
-                        </Text>
-                        <Text style={{ color: '#667eea', fontSize: 14, textAlign: 'center', opacity: 0.8 }}>
-                          {currentStepData.action.description}
-                        </Text>
-                      </TouchableOpacity>
-                    </Animated.View>
-                  )}
+        {/* Navigation */}
+        <View style={styles.navigation}>
+          {/* Back Button */}
+          {currentStep > 0 && (
+            <TouchableOpacity
+              style={styles.navButton}
+              onPress={prevStep}
+            >
+              <Ionicons name="chevron-back" size={24} color="#FFFFFF" />
+            </TouchableOpacity>
+          )}
 
-                  {/* Navigation Controls */}
-                  <Animated.View 
-                    entering={FadeInUp.delay(1000)}
-                    className="flex-row justify-between items-center pb-8"
-                  >
-                    <TouchableOpacity
-                      onPress={prevStep}
-                      disabled={currentStep === 0}
-                      style={{
-                        backgroundColor: currentStep === 0 ? 'rgba(255,255,255,0.3)' : 'rgba(255,255,255,0.2)',
-                        paddingVertical: 12,
-                        paddingHorizontal: 24,
-                        borderRadius: 12,
-                        opacity: currentStep === 0 ? 0.5 : 1
-                      }}
-                    >
-                      <Text style={{ color: 'white', fontWeight: '600' }}>
-                        Previous
-                      </Text>
-                    </TouchableOpacity>
+          {/* Next/Complete Button */}
+          <TouchableOpacity
+            style={[styles.navButton, styles.primaryNavButton]}
+            onPress={nextStep}
+          >
+            <Text style={styles.navButtonText}>
+              {isLastStep ? 'Get Started' : 'Next'}
+            </Text>
+            <Ionicons 
+              name={isLastStep ? 'rocket' : 'chevron-forward'} 
+              size={20} 
+              color="#FFFFFF" 
+            />
+          </TouchableOpacity>
+        </View>
 
-                    <Text style={{ color: 'rgba(255,255,255,0.7)', fontSize: 14 }}>
-                      Swipe to navigate
-                    </Text>
-
-                    <TouchableOpacity
-                      onPress={nextStep}
-                      disabled={currentStep === onboardingSteps.length - 1}
-                      style={{
-                        backgroundColor: currentStep === onboardingSteps.length - 1 ? 'rgba(255,255,255,0.3)' : 'rgba(255,255,255,0.2)',
-                        paddingVertical: 12,
-                        paddingHorizontal: 24,
-                        borderRadius: 12,
-                        opacity: currentStep === onboardingSteps.length - 1 ? 0.5 : 1
-                      }}
-                    >
-                      <Text style={{ color: 'white', fontWeight: '600' }}>
-                        {currentStep === onboardingSteps.length - 1 ? 'Finish' : 'Next'}
-                      </Text>
-                    </TouchableOpacity>
-                  </Animated.View>
-                </ScrollView>
-              </Animated.View>
-            </PanGestureHandler>
-          </View>
-        </SafeAreaView>
+        {/* Skip Button */}
+        {currentStep < onboardingSteps.length - 1 && (
+          <TouchableOpacity
+            style={styles.skipButton}
+            onPress={handleComplete}
+          >
+            <Text style={styles.skipButtonText}>Skip</Text>
+          </TouchableOpacity>
+        )}
       </LinearGradient>
-    </View>
+    </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+  gradient: {
+    flex: 1,
+  },
+  progressContainer: {
+    paddingHorizontal: 24,
+    paddingTop: 20,
+    paddingBottom: 20,
+  },
+  progressBar: {
+    height: 4,
+    backgroundColor: 'rgba(255, 255, 255, 0.3)',
+    borderRadius: 2,
+    marginBottom: 8,
+  },
+  progressFill: {
+    height: '100%',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 2,
+  },
+  progressText: {
+    color: 'rgba(255, 255, 255, 0.8)',
+    fontSize: 14,
+    textAlign: 'center',
+  },
+  content: {
+    flex: 1,
+    paddingHorizontal: 24,
+    justifyContent: 'center',
+  },
+  iconContainer: {
+    alignItems: 'center',
+    marginBottom: 32,
+  },
+  iconBlur: {
+    width: 96,
+    height: 96,
+    borderRadius: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+  },
+  textContainer: {
+    alignItems: 'center',
+    marginBottom: 40,
+  },
+  title: {
+    fontSize: 28,
+    fontWeight: 'bold',
+    color: '#FFFFFF',
+    textAlign: 'center',
+    marginBottom: 12,
+    lineHeight: 34,
+  },
+  subtitle: {
+    fontSize: 18,
+    color: 'rgba(255, 255, 255, 0.9)',
+    textAlign: 'center',
+    marginBottom: 16,
+    fontWeight: '600',
+  },
+  description: {
+    fontSize: 16,
+    color: 'rgba(255, 255, 255, 0.8)',
+    textAlign: 'center',
+    lineHeight: 24,
+  },
+  featuresContainer: {
+    marginBottom: 40,
+  },
+  featureItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  featureIcon: {
+    marginRight: 12,
+  },
+  featureText: {
+    fontSize: 16,
+    color: 'rgba(255, 255, 255, 0.9)',
+    flex: 1,
+  },
+  actionContainer: {
+    alignItems: 'center',
+    marginBottom: 40,
+  },
+  actionButton: {
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    borderRadius: 16,
+    paddingVertical: 16,
+    paddingHorizontal: 24,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.3)',
+  },
+  actionButtonText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#FFFFFF',
+    marginBottom: 4,
+  },
+  actionButtonSubtext: {
+    fontSize: 14,
+    color: 'rgba(255, 255, 255, 0.8)',
+  },
+  navigation: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 24,
+    paddingBottom: 40,
+  },
+  navButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 20,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.3)',
+  },
+  primaryNavButton: {
+    backgroundColor: 'rgba(255, 255, 255, 0.9)',
+    borderColor: 'rgba(255, 255, 255, 0.9)',
+  },
+  navButtonText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#667eea',
+    marginRight: 8,
+  },
+  skipButton: {
+    position: 'absolute',
+    top: 60,
+    right: 24,
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+  },
+  skipButtonText: {
+    color: 'rgba(255, 255, 255, 0.8)',
+    fontSize: 16,
+    fontWeight: '500',
+  },
+});
