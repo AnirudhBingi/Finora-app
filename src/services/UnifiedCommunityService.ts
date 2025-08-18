@@ -426,6 +426,24 @@ export class UnifiedCommunityService {
   }
 
   /**
+   * Create reliability score
+   */
+  async createReliabilityScore(scoreData: Omit<ReliabilityScore, "id">): Promise<string> {
+    try {
+      const scoreId = await firestoreService.createDocument("reliability_scores", {
+        ...scoreData,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+      console.log("✅ Reliability score created successfully:", scoreId);
+      return scoreId;
+    } catch (error) {
+      console.error("❌ Failed to create reliability score:", error);
+      throw error;
+    }
+  }
+
+  /**
    * Update reliability score
    */
   async updateReliabilityScore(userId: string, scoreData: Partial<ReliabilityScore>): Promise<void> {
@@ -478,6 +496,90 @@ export class UnifiedCommunityService {
     } catch (error) {
       console.error("❌ Failed to get user vibe tags:", error);
       return [];
+    }
+  }
+
+  /**
+   * Add vibe tag for a user
+   */
+  async addVibeTag(tagData: Omit<VibeTag, "id">): Promise<string> {
+    try {
+      const tagId = await firestoreService.createDocument("vibe_tags", {
+        ...tagData,
+        isActive: true,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+      console.log("✅ Vibe tag added successfully:", tagId);
+      return tagId;
+    } catch (error) {
+      console.error("❌ Failed to add vibe tag:", error);
+      throw error;
+    }
+  }
+
+  /**
+   * Subscribe to user reliability score changes
+   */
+  subscribeToUserReliabilityScore(userId: string, callback: (score: ReliabilityScore) => void): () => void {
+    try {
+      const unsubscribe = firestoreService.subscribeToDocument("reliability_scores", userId, (doc) => {
+        if (doc) {
+          callback(doc as ReliabilityScore);
+        }
+      });
+      return unsubscribe;
+    } catch (error) {
+      console.error("❌ Failed to subscribe to reliability score:", error);
+      return () => {};
+    }
+  }
+
+  /**
+   * Subscribe to user badges
+   */
+  subscribeToUserBadges(userId: string, callback: (badges: CommunityBadge[]) => void): () => void {
+    try {
+      const unsubscribe = firestoreService.subscribeToCollection("community_badges", (docs) => {
+        const userBadges = docs.filter((doc: any) => doc.userId === userId && doc.isActive);
+        callback(userBadges as CommunityBadge[]);
+      });
+      return unsubscribe;
+    } catch (error) {
+      console.error("❌ Failed to subscribe to user badges:", error);
+      throw error;
+    }
+  }
+
+  /**
+   * Subscribe to room listings
+   */
+  subscribeToRoomListings(callback: (listings: RoomListing[]) => void): () => void {
+    try {
+      const unsubscribe = firestoreService.subscribeToCollection("room_listings", (docs) => {
+        const activeListings = docs.filter((doc: any) => doc.status === "active");
+        callback(activeListings as RoomListing[]);
+      });
+      return unsubscribe;
+    } catch (error) {
+      console.error("❌ Failed to subscribe to room listings:", error);
+      throw error;
+    }
+  }
+
+  /**
+   * Subscribe to marketplace items
+   */
+  subscribeToMarketplaceItems(callback: (items: MarketplaceItem[]) => void): () => void {
+    try {
+      const unsubscribe = firestoreService.subscribeToCollection("marketplace_items", (docs) => {
+        const activeItems = docs.filter((doc: any) => doc.status === "active");
+        callback(activeItems as MarketplaceItem[]);
+      });
+      return unsubscribe;
+    } catch (error) {
+      console.error("❌ Failed to subscribe to marketplace items:", error);
+      return () => {};
     }
   }
 

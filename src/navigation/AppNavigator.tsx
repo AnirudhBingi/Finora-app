@@ -25,7 +25,7 @@ import RideLogScreen from "../screens/RideLogScreen";
 import NotificationCenterScreen from "../screens/NotificationCenterScreen";
 import FriendRequestsScreen from "../screens/FriendRequestsScreen";
 import SearchScreen from "../screens/SearchScreen";
-import CommunityFeedScreen from "../screens/CommunityFeedScreen";
+
 import ListingDetailScreen from "../screens/ListingDetailScreen";
 import SecuritySettingsScreen from "../screens/SecuritySettingsScreen";
 import AccessibilitySettingsScreen from "../screens/AccessibilitySettingsScreen";
@@ -423,14 +423,7 @@ export default function AppNavigator() {
           title: "Search",
         }}
       />
-      <Stack.Screen
-        name="CommunityFeed"
-        component={CommunityFeedScreen}
-        options={{
-          headerShown: true,
-          title: "Community Feed",
-        }}
-      />
+
       <Stack.Screen
         name="ListingDetail"
         component={ListingDetailScreen}
