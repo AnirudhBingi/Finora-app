@@ -89,6 +89,7 @@ export default function EnhancedCommunityScreen() {
   const { currentUser, settings, users, expenses, budgets, goals } = useUserStore();
 
   const [refreshing, setRefreshing] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const [selectedCategory, setSelectedCategory] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -115,9 +116,10 @@ export default function EnhancedCommunityScreen() {
 
   const loadCommunityData = async () => {
     setRefreshing(true);
+    setIsLoading(true);
     try {
-      // Load all community data in parallel
-      const [posts, rooms, marketplace, roommates, members, stats] = await Promise.all([
+      // Load all community data in parallel with better error handling
+      const [posts, rooms, marketplace, roommates, members, stats] = await Promise.allSettled([
         communityService.getCommunityPosts({ limit: 50 }),
         communityService.getRoomListings({ limit: 20 }),
         communityService.getMarketplaceItems({ limit: 30 }),
@@ -126,12 +128,13 @@ export default function EnhancedCommunityScreen() {
         communityService.getCommunityStats(),
       ]);
 
-      setCommunityPosts(posts);
-      setRoomListings(rooms);
-      setMarketplaceItems(marketplace);
-      setRoommateSearches(roommates);
-      setCommunityMembers(members);
-      setCommunityStats(stats);
+      // Handle successful results
+      if (posts.status === "fulfilled") setCommunityPosts(posts.value);
+      if (rooms.status === "fulfilled") setRoomListings(rooms.value);
+      if (marketplace.status === "fulfilled") setMarketplaceItems(marketplace.value);
+      if (roommates.status === "fulfilled") setRoommateSearches(roommates.value);
+      if (members.status === "fulfilled") setCommunityMembers(members.value);
+      if (stats.status === "fulfilled") setCommunityStats(stats.value);
 
       // Load insights if user has data
       if (currentUser && expenses.length > 0) {
@@ -143,9 +146,9 @@ export default function EnhancedCommunityScreen() {
             expenses,
             budgets,
             goals,
-            posts,
-            rooms,
-            marketplace,
+            posts.status === "fulfilled" ? posts.value : [],
+            rooms.status === "fulfilled" ? rooms.value : [],
+            marketplace.status === "fulfilled" ? marketplace.value : [],
           );
           setCommunityInsights(insights);
         } catch (error) {
@@ -154,7 +157,10 @@ export default function EnhancedCommunityScreen() {
       }
     } catch (error) {
       console.error("Error loading community data:", error);
-      Alert.alert("Error", "Failed to load community data");
+      // Don't show alert for network errors, just log them
+      if (error instanceof Error && error.message.includes("network")) {
+        console.log("Network error, will retry on refresh");
+      }
     } finally {
       setRefreshing(false);
     }
@@ -173,12 +179,13 @@ export default function EnhancedCommunityScreen() {
       });
 
       // Update relevant state based on results
-      if (results.posts.length > 0) setCommunityPosts(results.posts);
-      if (results.rooms.length > 0) setRoomListings(results.rooms);
-      if (results.marketplace.length > 0) setMarketplaceItems(results.marketplace);
-      if (results.roommates.length > 0) setRoommateSearches(results.roommates);
+      if (results.posts?.length > 0) setCommunityPosts(results.posts);
+      if (results.rooms?.length > 0) setRoomListings(results.rooms);
+      if (results.marketplace?.length > 0) setMarketplaceItems(results.marketplace);
+      if (results.roommates?.length > 0) setRoommateSearches(results.roommates);
     } catch (error) {
       console.error("Search failed:", error);
+      // Don't show error to user for search failures
     }
   }, [searchQuery]);
 
@@ -193,6 +200,12 @@ export default function EnhancedCommunityScreen() {
       );
     } catch (error) {
       console.error("Failed to like post:", error);
+      // Revert optimistic update on error
+      setCommunityPosts((prev) =>
+        prev.map((post) =>
+          post.id === postId ? { ...post, likes: Math.max(0, (post.likes || 0) - 1), userLiked: false } : post,
+        ),
+      );
     }
   };
 
@@ -209,6 +222,14 @@ export default function EnhancedCommunityScreen() {
       );
     } catch (error) {
       console.error("Failed to comment on post:", error);
+      // Revert optimistic update on error
+      setCommunityPosts((prev) =>
+        prev.map((post) =>
+          post.id === postId
+            ? { ...post, comments: Math.max(0, (post.comments || 0) - 1), userCommented: false }
+            : post,
+        ),
+      );
     }
   };
 
@@ -226,6 +247,7 @@ export default function EnhancedCommunityScreen() {
       );
     } catch (error) {
       console.error("Failed to share post:", error);
+      // Don't revert share count as the native share was successful
     }
   };
 
@@ -761,6 +783,8 @@ const styles = StyleSheet.create({
     padding: 20,
     borderRadius: 16,
     marginBottom: 20,
+    maxWidth: width > 768 ? 800 : "100%",
+    alignSelf: width > 768 ? "center" : "stretch",
   },
   statsTitle: {
     fontSize: 18,
@@ -795,6 +819,8 @@ const styles = StyleSheet.create({
     padding: 20,
     borderRadius: 16,
     marginBottom: 20,
+    maxWidth: width > 768 ? 800 : "100%",
+    alignSelf: width > 768 ? "center" : "stretch",
   },
   insightsTitle: {
     fontSize: 18,
