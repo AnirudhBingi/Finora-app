@@ -274,21 +274,21 @@ export default function DashboardScreen() {
       title: "Scan Receipt",
       icon: "camera",
       colors: [THEME_COLORS.accent, THEME_COLORS.accentLight],
-      onPress: () => navigation.navigate("ReceiptScan" as any),
+      onPress: () => navigation.navigate("ReceiptScan"),
     },
     {
       id: "ai-assistant",
       title: "AI Assistant",
       icon: "sparkles",
       colors: ["#8B5CF6", "#A855F7"],
-      onPress: () => navigation.navigate("AIChat" as any),
+      onPress: () => navigation.navigate("AIChat"),
     },
     {
       id: "community",
       title: "Community",
       icon: "people-circle",
       colors: ["#10B981", "#34D399"],
-      onPress: () => navigation.navigate("CommunityFeed" as any),
+      onPress: () => navigation.navigate("CommunityFeed"),
     },
   ];
 
@@ -351,7 +351,7 @@ export default function DashboardScreen() {
               <View className="space-y-4">
                 {/* Personal Balance Card */}
                 <Pressable
-                  onPress={() => navigation.navigate("Personal" as any)}
+                  onPress={() => navigation.navigate("Personal")}
                   className="rounded-3xl overflow-hidden"
                   style={{
                     backgroundColor: THEME_COLORS.primary,
@@ -380,7 +380,7 @@ export default function DashboardScreen() {
                 {/* Split Balances Row - Consistent Card Style */}
                 <View className="flex-row justify-between space-x-4">
                   <Pressable
-                    onPress={() => navigation.navigate("Split" as any)}
+                    onPress={() => navigation.navigate("SplitBill")}
                     className="flex-1 rounded-3xl overflow-hidden"
                     style={{
                       backgroundColor: THEME_COLORS.success,
@@ -401,7 +401,7 @@ export default function DashboardScreen() {
                     <Ionicons name="chevron-forward" size={18} color="white" />
                   </Pressable>
                   <Pressable
-                    onPress={() => navigation.navigate("Split" as any)}
+                    onPress={() => navigation.navigate("SplitBill")}
                     className="flex-1 rounded-3xl overflow-hidden"
                     style={{
                       backgroundColor: THEME_COLORS.error,

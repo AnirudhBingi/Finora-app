@@ -3,6 +3,7 @@ import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../state/useAuthStore";
+import { Pressable, View, Platform } from "react-native";
 
 // Main App Screens
 import DashboardScreen from "../screens/DashboardScreen";
@@ -126,6 +127,9 @@ function MainTabNavigator() {
             case "Profile":
               iconName = focused ? "settings" : "settings-outline";
               break;
+            case "Community":
+              iconName = focused ? "people" : "people-outline";
+              break;
             default:
               iconName = "help-outline";
           }
@@ -143,10 +147,45 @@ function MainTabNavigator() {
           height: 60,
         },
         headerShown: false,
+        tabBarShowLabel: true,
       })}
     >
       <Tab.Screen name="Dashboard" component={DashboardScreen} options={{ title: "Home" }} />
       <Tab.Screen name="Expenses" component={ExpensesScreen} options={{ title: "Expenses" }} />
+      {/* Center Community Button */}
+      <Tab.Screen
+        name="Community"
+        component={CommunityScreen}
+        options={{
+          title: "Community",
+          tabBarButton: (props) => (
+            <Pressable
+              accessible
+              accessibilityRole="button"
+              accessibilityLabel="Open Community"
+              {...props}
+              style={({ pressed }) => [
+                {
+                  alignItems: "center",
+                  justifyContent: "center",
+                  width: 64,
+                  height: 64,
+                  borderRadius: 32,
+                  marginTop: Platform.select({ ios: -10, android: -12, default: -10 }),
+                  backgroundColor: "#10B981",
+                  shadowColor: "#10B981",
+                  shadowOpacity: 0.3,
+                  shadowRadius: 8,
+                  elevation: 6,
+                },
+                pressed && { opacity: 0.85 },
+              ]}
+            >
+              <Ionicons name="people" size={28} color="#FFFFFF" />
+            </Pressable>
+          ),
+        }}
+      />
       <Tab.Screen name="Chores" component={ChoresScreen} options={{ title: "Tasks" }} />
       <Tab.Screen name="Personal" component={PersonalScreen} options={{ title: "Finance" }} />
       <Tab.Screen name="Profile" component={UserProfileScreen} options={{ title: "Profile" }} />
