@@ -2,7 +2,8 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Expense, Group, Balance, Transaction, PersonalExpense, Budget, FinancialGoal, SpendingInsight, User } from '../types';
-import { db, firebaseAuthService } from '../services/firebase';
+import { db } from '../services/firebase';
+import { useAuthStore } from './useAuthStore';
 import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc } from 'firebase/firestore';
 import dataSyncService from '../services/dataSyncService';
 import { useUIStore } from './useUIStore';
@@ -205,17 +206,17 @@ export const useExpenseStore = create<ExpenseState>()(
       spendingInsights: [],
       loading: false,
       
-      addExpense: async (expense) => {
-        const fbUser = firebaseAuthService.getCurrentUser?.() || null;
-        if (!fbUser) {
-          set({ loading: false });
-          throw new Error("Sign in required to add expenses");
-        }
+        addExpense: async (expense) => {
+    const fbUser = useAuthStore.getState().getCurrentUser();
+    if (!fbUser) {
+      set({ loading: false });
+      throw new Error("Sign in required to add expenses");
+    }
         const ensured = {
           ...expense,
-          createdBy: (expense as any).createdBy || fbUser.uid,
-          paidBy: expense.paidBy || fbUser.uid,
-          splitBetween: Array.from(new Set([...(expense.splitBetween || []), expense.paidBy || fbUser.uid, fbUser.uid])),
+          createdBy: (expense as any).createdBy || fbUser.id,
+          paidBy: expense.paidBy || fbUser.id,
+          splitBetween: Array.from(new Set([...(expense.splitBetween || []), expense.paidBy || fbUser.id, fbUser.id])),
           currency: expense.currency || 'USD',
           date: expense.date || new Date(),
           isDraft: expense.isDraft ?? false,
@@ -255,7 +256,7 @@ export const useExpenseStore = create<ExpenseState>()(
       },
       
       updateExpense: async (expenseId, updates) => {
-        const fbUser = firebaseAuthService.getCurrentUser?.() || null;
+        const fbUser = useAuthStore.getState().getCurrentUser();
         if (!fbUser) { set({ loading: false }); throw new Error("Sign in required to update expenses"); }
         const prevExpenses = get().expenses;
         set((state) => {
@@ -278,7 +279,7 @@ export const useExpenseStore = create<ExpenseState>()(
       },
       
       deleteExpense: async (expenseId) => {
-        const fbUser = firebaseAuthService.getCurrentUser?.() || null;
+        const fbUser = useAuthStore.getState().getCurrentUser();
         if (!fbUser) { set({ loading: false }); throw new Error("Sign in required to delete expenses"); }
         const prevExpenses = get().expenses;
         set((state) => {
@@ -363,13 +364,13 @@ export const useExpenseStore = create<ExpenseState>()(
       
       loadGroupsFromFirebase: async (userId: string) => {
         try {
-          const fbUser = firebaseAuthService.getCurrentUser?.() || null;
+          const fbUser = useAuthStore.getState().getCurrentUser();
           if (!fbUser) {
             console.warn('⚠️ No Firebase user found, cannot load groups');
             set({ loading: false });
             return;
           }
-          const firebaseUID = fbUser.uid;
+          const firebaseUID = fbUser.id;
           const groups = await dataSyncService.getGroups(firebaseUID);
           set({ groups, loading: false });
         } catch (error) {
@@ -398,7 +399,8 @@ export const useExpenseStore = create<ExpenseState>()(
           amount,
           currency: 'USD',
           date: new Date(),
-          type: 'settlement'
+          type: 'settlement',
+          description: `Settlement payment of $${amount}`
         };
         
         set((state) => ({
@@ -535,13 +537,13 @@ export const useExpenseStore = create<ExpenseState>()(
       
       loadBudgetsFromFirebase: async (userId: string) => {
         try {
-          const fbUser = firebaseAuthService.getCurrentUser?.() || null;
+          const fbUser = useAuthStore.getState().getCurrentUser();
           if (!fbUser) {
             console.warn('⚠️ No Firebase user found, cannot load budgets');
             set({ loading: false });
             return;
           }
-          const firebaseUID = fbUser.uid;
+          const firebaseUID = fbUser.id;
           const budgets = await dataSyncService.getBudgets(firebaseUID);
           set({ budgets, loading: false });
         } catch (error) {
@@ -552,13 +554,13 @@ export const useExpenseStore = create<ExpenseState>()(
       
       loadPersonalExpensesFromFirebase: async (userId: string) => {
         try {
-          const fbUser = firebaseAuthService.getCurrentUser?.() || null;
+          const fbUser = useAuthStore.getState().getCurrentUser();
           if (!fbUser) {
             console.warn('⚠️ No Firebase user found, cannot load personal expenses');
             set({ loading: false });
             return;
           }
-          const firebaseUID = fbUser.uid;
+          const firebaseUID = fbUser.id;
           const personalExpenses = await dataSyncService.getPersonalExpenses(firebaseUID);
           set({ personalExpenses, loading: false });
         } catch (error) {
@@ -570,14 +572,14 @@ export const useExpenseStore = create<ExpenseState>()(
       subscribeCoreData: (userId: string) => {
         try {
           // Get current Firebase user to ensure proper authentication
-          const fbUser = firebaseAuthService.getCurrentUser?.() || null;
+          const fbUser = useAuthStore.getState().getCurrentUser();
           if (!fbUser) {
             console.warn('⚠️ No Firebase user found, cannot subscribe to data');
             return;
           }
           
           // Use Firebase UID for all subscriptions
-          const firebaseUID = fbUser.uid;
+          const firebaseUID = fbUser.id;
           console.log('🔐 Setting up data subscriptions with Firebase UID:', firebaseUID);
           
           coreUnsubs.forEach(u => u());
@@ -743,12 +745,12 @@ export const useExpenseStore = create<ExpenseState>()(
       reconcileLocalData: async (userId: string) => {
         try {
           // Get current Firebase user to ensure proper authentication
-          const fbUser = firebaseAuthService.getCurrentUser?.() || null;
+          const fbUser = useAuthStore.getState().getCurrentUser();
           if (!fbUser) {
             console.warn('⚠️ No Firebase user found, cannot reconcile data');
             return;
           }
-          const firebaseUID = fbUser.uid;
+          const firebaseUID = fbUser.id;
           console.log('🔄 Reconciling local data with Firebase UID:', firebaseUID);
           
           if (!firebaseUID) return;
@@ -769,7 +771,7 @@ export const useExpenseStore = create<ExpenseState>()(
           for (const g of state.financialGoals) {
             if (g.userId !== firebaseUID && new Date(g.createdAt).getTime() >= cutoff) {
               try {
-                const newId = await dataSyncService.createBudget({ ...g, userId: firebaseUID });
+                const newId = await dataSyncService.createFinancialGoal({ ...g, userId: firebaseUID });
                 set((s) => ({ financialGoals: s.financialGoals.map(x => x.id === g.id ? { ...x, id: newId, userId: firebaseUID } : x) }));
               } catch (e) { console.log('reconcile goal failed', e); }
             }

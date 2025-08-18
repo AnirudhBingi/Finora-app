@@ -154,7 +154,7 @@ export const useAuthStore = create<AuthStoreState>()(
       // Only persist non-sensitive data
       partialize: (state) => ({
         onboardingCompleted: state.onboardingCompleted,
-      }),
+      } as Partial<AuthStoreState>),
     }
   )
 );

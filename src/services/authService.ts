@@ -326,8 +326,8 @@ class AuthService {
 
   private async setOnboardingStatus(completed: boolean): Promise<void> {
     try {
-      const { AsyncStorage } = await import('@react-native-async-storage/async-storage');
-      await AsyncStorage.setItem('onboarding_completed', completed ? 'true' : 'false');
+      const AsyncStorage = await import('@react-native-async-storage/async-storage');
+      await AsyncStorage.default.setItem('onboarding_completed', completed ? 'true' : 'false');
     } catch (error) {
       console.error('❌ Failed to set onboarding status:', error);
       throw error;
@@ -336,8 +336,8 @@ class AuthService {
 
   private async getOnboardingStatusFromStorage(): Promise<string | null> {
     try {
-      const { AsyncStorage } = await import('@react-native-async-storage/async-storage');
-      return await AsyncStorage.getItem('onboarding_completed');
+      const AsyncStorage = await import('@react-native-async-storage/async-storage');
+      return await AsyncStorage.default.getItem('onboarding_completed');
     } catch (error) {
       console.error('❌ Failed to get onboarding status from storage:', error);
       return null;

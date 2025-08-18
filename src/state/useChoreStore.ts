@@ -3,7 +3,7 @@ import { persist } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Chore, ChoreLeaderboard, RideShare, GrabTaskNotification, ChoreAcceptance } from '../types';
 import dataSyncService from '../services/dataSyncService';
-import { firebaseAuthService } from '../services/firebase';
+import { useAuthStore } from './useAuthStore';
 
 interface ChoreState {
   chores: Chore[];
@@ -62,7 +62,7 @@ export const useChoreStore = create<ChoreState>()(
       loading: false,
       
       addChore: async (chore) => {
-        const firebaseUser = firebaseAuthService.getCurrentUser?.() || null;
+        const firebaseUser = useAuthStore.getState().getCurrentUser();
         if (!firebaseUser) {
           set({ loading: false });
           throw new Error("Sign in required to add chores");
@@ -71,7 +71,7 @@ export const useChoreStore = create<ChoreState>()(
           set({ loading: false });
           throw new Error("Please select a group before adding a chore");
         }
-        const ensured = chore.createdBy ? chore : { ...chore, createdBy: firebaseUser.uid };
+        const ensured = chore.createdBy ? chore : { ...chore, createdBy: firebaseUser.id };
         const ensuredWithStatus = ensured.status ? ensured : { ...ensured, status: 'pending' } as any;
         set((state) => ({ chores: [...state.chores, ensuredWithStatus], loading: true }));
         try {
@@ -92,7 +92,7 @@ export const useChoreStore = create<ChoreState>()(
       },
       
       updateChore: async (choreId, updates) => {
-        const firebaseUser = firebaseAuthService.getCurrentUser?.() || null;
+        const firebaseUser = useAuthStore.getState().getCurrentUser();
         if (!firebaseUser) { set({ loading: false }); throw new Error("Sign in required to update chores"); }
         const prevChores = get().chores;
         set((state) => ({
@@ -109,7 +109,7 @@ export const useChoreStore = create<ChoreState>()(
       },
       
       deleteChore: async (choreId) => {
-        const firebaseUser = firebaseAuthService.getCurrentUser?.() || null;
+        const firebaseUser = useAuthStore.getState().getCurrentUser();
         if (!firebaseUser) { set({ loading: false }); throw new Error("Sign in required to delete chores"); }
         const prevChores = get().chores;
         set((state) => ({ chores: state.chores.filter(c => c.id !== choreId), loading: true }));
@@ -123,7 +123,7 @@ export const useChoreStore = create<ChoreState>()(
       },
       
       completeChore: async (choreId, completedBy) => {
-        const firebaseUser = firebaseAuthService.getCurrentUser?.() || null;
+        const firebaseUser = useAuthStore.getState().getCurrentUser();
         if (!firebaseUser) { set({ loading: false }); throw new Error("Sign in required to complete chores"); }
         const prevChores = get().chores;
         const chore = get().chores.find(c => c.id === choreId);
@@ -332,7 +332,7 @@ export const useChoreStore = create<ChoreState>()(
 
       // Grab task actions
       createGrabTask: async (chore, groupMembers) => {
-         const firebaseUser = firebaseAuthService.getCurrentUser?.() || null;
+         const firebaseUser = useAuthStore.getState().getCurrentUser();
          if (!firebaseUser) { set({ loading: false }); throw new Error("Sign in required to create grab tasks"); }
         const grabChore: Chore = {
           ...chore,
@@ -352,7 +352,7 @@ export const useChoreStore = create<ChoreState>()(
       },
 
       claimGrabTask: async (choreId, userId) => {
-         const firebaseUser = firebaseAuthService.getCurrentUser?.() || null;
+         const firebaseUser = useAuthStore.getState().getCurrentUser();
          if (!firebaseUser) { set({ loading: false }); throw new Error("Sign in required to claim grab tasks"); }
         const prevChores = get().chores;
         const chore = get().chores.find(c => c.id === choreId);
@@ -437,7 +437,7 @@ export const useChoreStore = create<ChoreState>()(
       },
 
       acceptGrabTask: async (choreId, userId) => {
-         const firebaseUser = firebaseAuthService.getCurrentUser?.() || null;
+         const firebaseUser = useAuthStore.getState().getCurrentUser();
          if (!firebaseUser) { set({ loading: false }); throw new Error("Sign in required to accept grab tasks"); }
         const prevChores = get().chores;
         const chore = get().chores.find(c => c.id === choreId);
@@ -528,7 +528,7 @@ export const useChoreStore = create<ChoreState>()(
       },
 
       rejectGrabTask: async (choreId, userId, reason) => {
-         const firebaseUser = firebaseAuthService.getCurrentUser?.() || null;
+         const firebaseUser = useAuthStore.getState().getCurrentUser();
          if (!firebaseUser) { set({ loading: false }); throw new Error("Sign in required to reject grab tasks"); }
         const prevChores = get().chores;
         const chore = get().chores.find(c => c.id === choreId);

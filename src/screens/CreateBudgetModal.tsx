@@ -22,7 +22,7 @@ import { useExpenseStore } from '../state/useExpenseStore';
 import { getCurrencySymbol, getCurrencyForMode } from '../utils/currencyUtils';
 import { Budget } from '../types';
 import { useUIStore } from "../state/useUIStore";
-import { firebaseAuthService } from "../services/firebase";
+import { useAuthStore } from '../state/useAuthStore';
 import { LinearGradient } from 'expo-linear-gradient';
 
 interface CreateBudgetModalProps {
@@ -95,7 +95,7 @@ const CreateBudgetModal: React.FC<CreateBudgetModalProps> = ({ visible, onClose,
       return;
     }
 
-    const fbUser = firebaseAuthService.getCurrentUser?.();
+    const fbUser = useAuthStore.getState().getCurrentUser();
     if (!fbUser) {
       useUIStore.getState().showBanner({ type: "warning", message: "Please sign in to save your budget" });
       return;

@@ -3,157 +3,89 @@ import { View, ActivityIndicator, Text, TouchableOpacity } from 'react-native';
 import AppNavigator from './AppNavigator';
 import AuthNavigator from './AuthNavigator';
 import { ThemeProvider } from '../context/ThemeContext';
-import { useUserStore } from '../state/useUserStore';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { firebaseAuthService } from '../services/firebase';
+import { useAuthStore } from '../state/useAuthStore';
+import { useExpenseStore } from '../state/useExpenseStore';
 
 export default function SimpleRootNavigator() {
   const [isLoading, setIsLoading] = useState(true);
-  const [currentUser, setCurrentUser] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
-  const [hasCheckedAuth, setHasCheckedAuth] = useState(false);
+  
+  const { 
+    isAuthenticated, 
+    currentUser, 
+    onboardingCompleted, 
+    isLoading: authLoading 
+  } = useAuthStore();
+  
+  const { subscribeCoreData, unsubscribeCoreData, reconcileLocalData } = useExpenseStore();
 
   useEffect(() => {
     console.log('🔄 SimpleRootNavigator mounting...');
+    console.log('🔐 Auth state:', { isAuthenticated, onboardingCompleted, authLoading });
     
-    const checkAuthenticationState = async () => {
-      // Subscribe to Firebase auth changes
-      const unsub = firebaseAuthService.addAuthStateListener((fbUser) => {
-        console.log('🔐 Firebase auth state changed:', fbUser ? `User: ${fbUser.email || fbUser.uid}` : 'No user');
-        
-        if (fbUser) {
-          // User is authenticated with Firebase
-          const mapped = {
-            id: fbUser.uid,
-            name: fbUser.displayName || fbUser.email || 'User',
-            email: fbUser.email || '',
-            createdAt: new Date(),
-            isActive: true,
-            joinedAt: new Date()
-          };
-          
-          console.log('✅ Setting authenticated user:', mapped.name);
-          
-          // Update both stores
-          const { setCurrentUser: setStoreUser } = useUserStore.getState();
-          setStoreUser(mapped);
-          setCurrentUser(mapped);
-          
-          // Set up data subscriptions with Firebase UID
-          try {
-            const expenseStore = require('../state/useExpenseStore');
-            const es = expenseStore.useExpenseStore.getState();
-            es.subscribeCoreData(fbUser.uid);
-            es.reconcileLocalData(fbUser.uid);
-          } catch (e) { 
-            console.log('Expense subscriptions not initialized:', e); 
-          }
-          
-          // Note: User data persistence is handled by the Firebase auth state listener
-          // No need to manually store in AsyncStorage here
-        } else {
-          // User is NOT authenticated with Firebase
-          console.log('👋 User signed out, clearing all data');
-          
-          // Clear both stores
-          const { setCurrentUser: setStoreUser } = useUserStore.getState();
-          setStoreUser(null);
-          setCurrentUser(null);
-          
-          // Clear data subscriptions
-          try {
-            const expenseStore = require('../state/useExpenseStore');
-            expenseStore.useExpenseStore.getState().unsubscribeCoreData();
-          } catch (e) {
-            console.log('Failed to clear expense subscriptions:', e);
-          }
-          
-          // Note: AsyncStorage clearing is handled by the Firebase auth state listener
-          // No need to manually clear here
-        }
-        
-        setHasCheckedAuth(true);
-        setIsLoading(false);
-      });
+    setIsLoading(false);
+  }, [isAuthenticated, onboardingCompleted, authLoading]);
 
-      // Only check onboarding status, don't restore user from AsyncStorage
+  useEffect(() => {
+    if (isAuthenticated && currentUser) {
+      console.log('✅ User authenticated, setting up data subscriptions');
+      
+      // Set up data subscriptions with Firebase UID
       try {
-        const onboardingCompleted = await AsyncStorage.getItem('onboarding_completed');
-        
-        if (onboardingCompleted === 'true') {
-          console.log('✅ Onboarding completed - waiting for Firebase auth');
-          // User has completed onboarding, wait for Firebase auth state
-          setCurrentUser(null);
-        } else {
-          console.log('🆕 New user - show onboarding');
-          // New user - show onboarding
-          setCurrentUser(null);
-        }
-      } catch (error) {
-        console.error('❌ Error checking onboarding status:', error);
-        setError('Failed to check onboarding status');
+        subscribeCoreData(currentUser.id);
+        reconcileLocalData(currentUser.id);
+      } catch (e) { 
+        console.log('Expense subscriptions not initialized:', e); 
       }
-    };
+    } else if (!isAuthenticated) {
+      console.log('👋 User not authenticated, clearing data subscriptions');
+      
+      // Clear data subscriptions
+      try {
+        unsubscribeCoreData();
+      } catch (e) {
+        console.log('Failed to clear expense subscriptions:', e);
+      }
+    }
+  }, [isAuthenticated, currentUser, subscribeCoreData, unsubscribeCoreData, reconcileLocalData]);
 
-    checkAuthenticationState();
-  }, []);
-
-  // Always show loading first
-  if (isLoading || !hasCheckedAuth) {
-    console.log('⏳ SimpleRootNavigator showing loading...');
+  // Show loading while initializing
+  if (isLoading || authLoading) {
     return (
-      <View style={{ 
-        flex: 1, 
-        justifyContent: 'center', 
-        alignItems: 'center', 
-        backgroundColor: '#F3F4F6' 
+      <View style={{
+        flex: 1,
+        justifyContent: 'center',
+        alignItems: 'center',
+        backgroundColor: '#F3F4F6'
       }}>
-        <ActivityIndicator size="large" color="#3B82F6" />
-        <Text style={{ marginTop: 16, color: '#6B7280' }}>
-          Loading BillChop...
+        <View style={{
+          width: 40,
+          height: 40,
+          borderWidth: 4,
+          borderColor: '#E5E7EB',
+          borderTopColor: '#3B82F6',
+          borderRadius: 20,
+          marginBottom: 16
+        }} />
+        <Text style={{ color: '#6B7280', fontSize: 16 }}>
+          Initializing BillChop...
         </Text>
       </View>
     );
   }
 
-  // Handle user authentication success
-  const handleUserAuthenticated = async (user: any) => {
-    console.log('🎉 User authenticated via login screen:', user);
-    
-    // Note: The Firebase auth state listener will handle setting the user
-    // This function is mainly for the login screen callback
-    // The actual user state will be set by the Firebase auth listener
-  };
-
-  const handleUserLogout = async () => {
-    console.log('👋 User logging out...');
-    
-    try {
-      // Only sign out of Firebase - the auth state listener will handle everything else
-      await firebaseAuthService.signOut();
-      
-      // Set the manual signout flag for the user store
-      const { setHasManuallySignedOut } = useUserStore.getState();
-      setHasManuallySignedOut(true);
-      
-      console.log('✅ Logout initiated - Firebase auth listener will handle state cleanup');
-    } catch (error) {
-      console.error('❌ Error during logout:', error);
-    }
-  };
-
-  // Show error if authentication check failed
+  // Show error if initialization failed
   if (error) {
     return (
-      <View style={{ 
-        flex: 1, 
-        justifyContent: 'center', 
-        alignItems: 'center', 
+      <View style={{
+        flex: 1,
+        justifyContent: 'center',
+        alignItems: 'center',
         backgroundColor: '#F3F4F6',
         padding: 20
       }}>
         <Text style={{ color: '#EF4444', fontSize: 18, textAlign: 'center', marginBottom: 16 }}>
-          Authentication Error
+          Initialization Failed
         </Text>
         <Text style={{ color: '#6B7280', fontSize: 14, textAlign: 'center', marginBottom: 20 }}>
           {error}
@@ -161,8 +93,7 @@ export default function SimpleRootNavigator() {
         <TouchableOpacity
           onPress={() => {
             setError(null);
-            setIsLoading(true);
-            setHasCheckedAuth(false);
+            setIsLoading(false);
           }}
           style={{
             backgroundColor: '#3B82F6',
@@ -179,23 +110,26 @@ export default function SimpleRootNavigator() {
     );
   }
 
-  // Show main app if user is authenticated, otherwise show auth
-  if (currentUser) {
-    console.log('🎯 SimpleRootNavigator rendering AppNavigator for user:', currentUser.name);
-    return (
-      <View style={{ flex: 1 }}>
-        {/* Wrap AppNavigator with ThemeProvider */}
-        <ThemeProvider>
-          <AppNavigator />
-        </ThemeProvider>
-      </View>
-    );
-  }
-
-  console.log('🎯 SimpleRootNavigator rendering AuthNavigator...');
   return (
-    <AuthNavigator 
-      onAuthSuccess={handleUserAuthenticated}
-    />
+    <ThemeProvider>
+      {!onboardingCompleted ? (
+        // Show onboarding for new users
+        <AuthNavigator 
+          onAuthSuccess={() => {
+            console.log('🎉 Onboarding completed, user can now authenticate');
+          }}
+        />
+      ) : !isAuthenticated ? (
+        // Show authentication for users who completed onboarding
+        <AuthNavigator 
+          onAuthSuccess={(user) => {
+            console.log('🎉 User authenticated:', user.name);
+          }}
+        />
+      ) : (
+        // Show main app for authenticated users
+        <AppNavigator />
+      )}
+    </ThemeProvider>
   );
 }
