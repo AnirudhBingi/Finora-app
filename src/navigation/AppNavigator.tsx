@@ -14,7 +14,7 @@ import PersonalScreen from "../screens/PersonalScreen";
 import UserProfileScreen from "../screens/UserProfileScreen";
 import SplitBillScreen from "../screens/SplitBillScreen";
 import AnalyticsScreen from "../screens/AnalyticsScreen";
-import CommunityScreen from "../screens/CommunityScreen";
+import EnhancedCommunityScreen from "../screens/EnhancedCommunityScreen";
 import RideLoggerScreen from "../screens/RideLoggerScreen";
 
 // Missing Screen Imports
@@ -158,7 +158,7 @@ function MainTabNavigator() {
       {/* Center Community Button - Next Generation Visually Stunning */}
       <Tab.Screen
         name="Community"
-        component={CommunityScreen}
+        component={EnhancedCommunityScreen}
         options={{
           title: "Community",
           tabBarButton: (props) => (
@@ -255,7 +255,7 @@ export default function AppNavigator() {
       {/* Main App Screens */}
       <Stack.Screen name="SplitBill" component={SplitBillScreen} />
       <Stack.Screen name="Analytics" component={AnalyticsScreen} />
-      <Stack.Screen name="Community" component={CommunityScreen} />
+      <Stack.Screen name="Community" component={EnhancedCommunityScreen} />
       <Stack.Screen name="RideLogger" component={RideLoggerScreen} />
 
       {/* Detail Screens */}
