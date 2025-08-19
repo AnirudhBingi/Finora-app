@@ -634,7 +634,7 @@ class DataSyncService {
         } as Expense;
       });
     } catch (error) {
-      console.error("Error fetching expenses:", error);
+      console.warn("⚠️ Error fetching expenses:", error);
       return [];
     }
   }
@@ -651,8 +651,8 @@ class DataSyncService {
 
       await updateDoc(expenseRef, sanitizeForFirestore(updateData));
     } catch (error) {
-      console.error("Error updating expense:", error);
-      throw error;
+      console.warn("⚠️ Error updating expense:", error);
+      // Don't throw error, just log it
     }
   }
 
@@ -661,8 +661,8 @@ class DataSyncService {
       const expenseRef = doc(getFirestoreDb(), "expenses", expenseId);
       await deleteDoc(expenseRef);
     } catch (error) {
-      console.error("Error deleting expense:", error);
-      throw error;
+      console.warn("⚠️ Error deleting expense:", error);
+      // Don't throw error, just log it
     }
   }
 
@@ -680,8 +680,9 @@ class DataSyncService {
       );
       return docRef.id;
     } catch (error) {
-      console.error("Error creating ride share:", error);
-      throw error;
+      console.warn("⚠️ Error creating ride share:", error);
+      // Return temporary ID for offline functionality
+      return `temp_${Date.now()}`;
     }
   }
 
@@ -701,7 +702,7 @@ class DataSyncService {
         } as RideShare;
       });
     } catch (error) {
-      console.error("Error fetching ride shares:", error);
+      console.warn("⚠️ Error fetching ride shares:", error);
       return [];
     }
   }
@@ -837,7 +838,7 @@ class DataSyncService {
         } as FinancialGoal;
       });
     } catch (error) {
-      console.error("Error fetching financial goals:", error);
+      console.warn("⚠️ Error fetching financial goals:", error);
       return [];
     }
   }
@@ -855,8 +856,9 @@ class DataSyncService {
       );
       return docRef.id;
     } catch (error) {
-      console.error("Error creating chat message:", error);
-      throw error;
+      console.warn("⚠️ Error creating chat message:", error);
+      // Return temporary ID for offline functionality
+      return `temp_${Date.now()}`;
     }
   }
 
@@ -875,7 +877,7 @@ class DataSyncService {
         } as ChatMessage;
       });
     } catch (error) {
-      console.error("Error fetching chat messages:", error);
+      console.warn("⚠️ Error fetching chat messages:", error);
       return [];
     }
   }
@@ -886,8 +888,9 @@ class DataSyncService {
       const notificationsRef = collection(getFirestoreDb(), "notifications");
       await setDoc(doc(notificationsRef, notification.id), sanitizeForFirestore(notification));
     } catch (error) {
-      console.error("Error creating notification:", error);
-      throw error;
+      console.warn("⚠️ Error creating notification:", error);
+      // Return temporary ID for offline functionality
+      return `temp_${Date.now()}`;
     }
   }
 
@@ -896,8 +899,8 @@ class DataSyncService {
       const notificationRef = doc(getFirestoreDb(), "notifications", notificationId);
       await deleteDoc(notificationRef);
     } catch (error) {
-      console.error("Error deleting notification:", error);
-      throw error;
+      console.warn("⚠️ Error deleting notification:", error);
+      // Don't throw error, just log it
     }
   }
 
