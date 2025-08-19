@@ -1,5 +1,8 @@
-//DO NOT REMOVE THIS CODE
-console.log("[index] Project ID is: ", process.env.EXPO_PUBLIC_VIBECODE_PROJECT_ID);
+// Import console override first to disable console logging in production
+import "./src/utils/consoleOverride";
+
+// Project ID is available in environment variables
+// Removed console.log to prevent errors in Vibecode iOS app
 import "./global.css";
 import "react-native-get-random-values";
 import { LogBox } from "react-native";

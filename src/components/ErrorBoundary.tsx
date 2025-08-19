@@ -1,9 +1,9 @@
-import React, { Component, ErrorInfo, ReactNode } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import React, { Component, ErrorInfo } from "react";
+import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
 
 interface Props {
-  children: ReactNode;
-  fallback?: ReactNode;
+  children: React.ReactNode;
+  fallback?: React.ReactNode;
   onError?: (error: Error, errorInfo: ErrorInfo) => void;
 }
 
@@ -11,6 +11,24 @@ interface State {
   hasError: boolean;
   error?: Error;
 }
+
+// Custom error logging function that respects console override
+const logError = (message: string, error: Error, errorInfo?: ErrorInfo) => {
+  // Only log in development or when console is enabled
+  if (__DEV__) {
+    // Use a try-catch to prevent any console-related errors
+    try {
+      if (typeof console !== "undefined" && console.error) {
+        console.error(message, error, errorInfo);
+      }
+    } catch (e) {
+      // Silently fail if console is not available
+    }
+  }
+
+  // In production, you could send errors to a logging service here
+  // For now, we'll just silently handle them
+};
 
 export class ErrorBoundary extends Component<Props, State> {
   constructor(props: Props) {
@@ -23,7 +41,7 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    console.error('ErrorBoundary caught an error:', error, errorInfo);
+    logError("ErrorBoundary caught an error:", error, errorInfo);
     this.props.onError?.(error, errorInfo);
   }
 
@@ -40,14 +58,8 @@ export class ErrorBoundary extends Component<Props, State> {
       return (
         <View style={styles.container}>
           <Text style={styles.title}>Something went wrong</Text>
-          <Text style={styles.message}>
-            We're sorry, but something unexpected happened. Please try again.
-          </Text>
-          {__DEV__ && this.state.error && (
-            <Text style={styles.errorDetails}>
-              {this.state.error.toString()}
-            </Text>
-          )}
+          <Text style={styles.message}>We're sorry, but something unexpected happened. Please try again.</Text>
+          {__DEV__ && this.state.error && <Text style={styles.errorDetails}>{this.state.error.toString()}</Text>}
           <TouchableOpacity style={styles.button} onPress={this.handleReset}>
             <Text style={styles.buttonText}>Try Again</Text>
           </TouchableOpacity>
@@ -64,7 +76,7 @@ export const useErrorHandler = () => {
   const [error, setError] = React.useState<Error | null>(null);
 
   const handleError = React.useCallback((error: Error) => {
-    console.error('useErrorHandler caught an error:', error);
+    logError("useErrorHandler caught an error:", error);
     setError(error);
   }, []);
 
@@ -78,45 +90,45 @@ export const useErrorHandler = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
+    justifyContent: "center",
+    alignItems: "center",
     padding: 20,
-    backgroundColor: '#f8f9fa',
+    backgroundColor: "#f8f9fa",
   },
   title: {
     fontSize: 24,
-    fontWeight: 'bold',
-    color: '#dc3545',
+    fontWeight: "bold",
+    color: "#dc3545",
     marginBottom: 16,
-    textAlign: 'center',
+    textAlign: "center",
   },
   message: {
     fontSize: 16,
-    color: '#6c757d',
-    textAlign: 'center',
+    color: "#6c757d",
+    textAlign: "center",
     marginBottom: 24,
     lineHeight: 24,
   },
   errorDetails: {
     fontSize: 12,
-    color: '#6c757d',
-    textAlign: 'center',
+    color: "#6c757d",
+    textAlign: "center",
     marginBottom: 24,
     padding: 16,
-    backgroundColor: '#e9ecef',
+    backgroundColor: "#e9ecef",
     borderRadius: 8,
-    fontFamily: 'monospace',
+    fontFamily: "monospace",
   },
   button: {
-    backgroundColor: '#007bff',
+    backgroundColor: "#007bff",
     paddingHorizontal: 24,
     paddingVertical: 12,
     borderRadius: 8,
   },
   buttonText: {
-    color: '#ffffff',
+    color: "#ffffff",
     fontSize: 16,
-    fontWeight: '600',
+    fontWeight: "600",
   },
 });
 
