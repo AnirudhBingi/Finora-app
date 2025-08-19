@@ -737,7 +737,7 @@ export const useUserStore = create<UserState>()(
 
           set({ communityBadges: badges });
         } catch (error) {
-          console.error("Error loading community badges:", error);
+          console.warn("⚠️ Error loading community badges:", error);
         } finally {
           set({ isLoadingCommunity: false });
         }
@@ -759,7 +759,7 @@ export const useUserStore = create<UserState>()(
 
           set({ vibeTags: tags });
         } catch (error) {
-          console.error("Error loading vibe tags:", error);
+          console.warn("⚠️ Error loading vibe tags:", error);
         } finally {
           set({ isLoadingCommunity: false });
         }
@@ -771,7 +771,7 @@ export const useUserStore = create<UserState>()(
           const listings = await UnifiedCommunityService.getInstance().getRoomListings();
           set({ roomListings: listings });
         } catch (error) {
-          console.error("Error loading room listings:", error);
+          console.warn("⚠️ Error loading room listings:", error);
         } finally {
           set({ isLoadingCommunity: false });
         }
@@ -784,7 +784,7 @@ export const useUserStore = create<UserState>()(
           const searches = await MarketplaceService.getInstance().getRoommateSearches();
           set({ roommateSearches: searches });
         } catch (error) {
-          console.error("Error loading roommate searches:", error);
+          console.warn("⚠️ Error loading roommate searches:", error);
         } finally {
           set({ isLoadingCommunity: false });
         }
@@ -796,7 +796,7 @@ export const useUserStore = create<UserState>()(
           const items = await UnifiedCommunityService.getInstance().getMarketplaceItems();
           set({ marketplaceItems: items });
         } catch (error) {
-          console.error("Error loading marketplace items:", error);
+          console.warn("⚠️ Error loading marketplace items:", error);
         } finally {
           set({ isLoadingCommunity: false });
         }
@@ -808,12 +808,12 @@ export const useUserStore = create<UserState>()(
           // Load global leaderboard
           const globalLeaderboard = await UnifiedCommunityService.getInstance().getCommunityLeaderboards("reliability");
 
-          // Load university leaderboards (mock data for now)
-          const leaderboards = [globalLeaderboard];
+          // Ensure we have the correct type - flatten if needed
+          const leaderboards = Array.isArray(globalLeaderboard) ? globalLeaderboard : [globalLeaderboard];
 
           set({ communityLeaderboards: leaderboards });
         } catch (error: any) {
-          console.error("Error loading community leaderboards:", error);
+          console.warn("⚠️ Error loading community leaderboards:", error);
 
           // Check if it's an index error and provide fallback
           if (error.message && error.message.includes("requires an index")) {
@@ -898,7 +898,7 @@ export const useUserStore = create<UserState>()(
             vibeTags: [...state.vibeTags, newTag],
           }));
         } catch (error) {
-          console.error("Error adding vibe tag:", error);
+          console.warn("⚠️ Error adding vibe tag:", error);
           throw error;
         }
       },
@@ -928,7 +928,7 @@ export const useUserStore = create<UserState>()(
             roomListings: [newListing, ...state.roomListings],
           }));
         } catch (error) {
-          console.error("Error creating room listing:", error);
+          console.warn("⚠️ Error creating room listing:", error);
           throw error;
         }
       },
@@ -959,7 +959,7 @@ export const useUserStore = create<UserState>()(
             roommateSearches: [newSearch, ...state.roommateSearches],
           }));
         } catch (error) {
-          console.error("Error creating roommate search:", error);
+          console.warn("⚠️ Error creating roommate search:", error);
           throw error;
         }
       },
@@ -989,7 +989,7 @@ export const useUserStore = create<UserState>()(
             marketplaceItems: [newItem, ...state.marketplaceItems],
           }));
         } catch (error) {
-          console.error("Error creating marketplace item:", error);
+          console.warn("⚠️ Error creating marketplace item:", error);
           throw error;
         }
       },
