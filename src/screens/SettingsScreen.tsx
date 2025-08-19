@@ -6,6 +6,7 @@ import { useNavigation } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { RootStackParamList } from "../navigation/AppNavigator";
 import { useUserStore } from "../state/useUserStore";
+import { useAuthStore } from "../state/useAuthStore";
 import { useNotificationStore } from "../state/useNotificationStore";
 import { useTheme } from "../context/ThemeContext";
 import Animated, { FadeInUp } from "react-native-reanimated";
@@ -25,6 +26,7 @@ export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<NavigationProp>();
   const { currentUser, settings, setSettings, setCurrentUser, setHasManuallySignedOut } = useUserStore();
+  const { signOut } = useAuthStore();
   const { colors, isDark } = useTheme();
   const {
     settings: notificationSettings,
@@ -214,14 +216,13 @@ export default function SettingsScreen() {
                       style: "destructive",
                       onPress: async () => {
                         try {
-                          // Clear all stored authentication data
+                          // Use the proper sign-out flow from useAuthStore
+                          await signOut();
+
+                          // Clear any additional local storage if needed
                           await AsyncStorage.removeItem("user_data");
                           await AsyncStorage.removeItem("auth_token");
                           await AsyncStorage.removeItem("onboarding_completed");
-
-                          // Clear user store and set signout flag
-                          setCurrentUser(null);
-                          setHasManuallySignedOut(true);
 
                           console.log("✅ User signed out successfully");
                         } catch (error) {
