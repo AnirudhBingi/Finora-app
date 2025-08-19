@@ -1,75 +1,85 @@
-import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Expense, Group, Balance, Transaction, PersonalExpense, Budget, FinancialGoal, SpendingInsight, User } from '../types';
-import { db } from '../services/firebase';
-import { useAuthStore } from './useAuthStore';
-import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc } from 'firebase/firestore';
-import dataSyncService from '../services/dataSyncService';
-import { useUIStore } from './useUIStore';
+import { create } from "zustand";
+import { persist } from "zustand/middleware";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import {
+  Expense,
+  Group,
+  Balance,
+  Transaction,
+  PersonalExpense,
+  Budget,
+  FinancialGoal,
+  SpendingInsight,
+  User,
+} from "../types";
+import { db } from "../services/firebase";
+import { useAuthStore } from "./useAuthStore";
+import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc } from "firebase/firestore";
+import dataSyncService from "../services/dataSyncService";
+import { useUIStore } from "./useUIStore";
 
 // Core subscriptions for expenses/budgets/personal/goals/settlements
 let coreUnsubs: Array<() => void> = [];
-import { calculateFriendBalances, calculateGroupBalances, calculateTotalBalances } from '../utils/balanceCalculator';
-import { getCurrentFirebaseUID } from '../utils/authUtils';
-import { withOptimisticUpdate, handleFirebaseError } from '../utils/loadingUtils';
+import { calculateFriendBalances, calculateGroupBalances, calculateTotalBalances } from "../utils/balanceCalculator";
+import { getCurrentFirebaseUID } from "../utils/authUtils";
+import { withOptimisticUpdate, handleFirebaseError } from "../utils/loadingUtils";
 
 // Unified and mathematically correct balance calculation
 const calculateBalancesFromExpenses = (expenses: Expense[]): Balance[] => {
   const balanceMap: { [userId: string]: Balance } = {};
-  
+
   // Initialize balance objects for all users involved in expenses
-  expenses.forEach(expense => {
+  expenses.forEach((expense) => {
     if (!expense.isDraft) {
       const allUsers = [expense.paidBy, ...expense.splitBetween];
-      allUsers.forEach(userId => {
+      allUsers.forEach((userId) => {
         if (!balanceMap[userId]) {
           balanceMap[userId] = {
             userId,
             owes: {},
-            owedBy: {}
+            owedBy: {},
           };
         }
       });
     }
   });
-  
+
   // Calculate balances from each expense
-  expenses.forEach(expense => {
+  expenses.forEach((expense) => {
     if (!expense.isDraft) {
       const { paidBy, splitBetween, amount, splitMethod, splitPercentages, splitAmounts } = expense;
-      
+
       // Calculate individual amounts based on split method
       const individualAmounts: { [userId: string]: number } = {};
-      
-      if (splitMethod === 'percentage' && splitPercentages) {
-        splitBetween.forEach(userId => {
+
+      if (splitMethod === "percentage" && splitPercentages) {
+        splitBetween.forEach((userId) => {
           const percentage = splitPercentages[userId] || 0;
           individualAmounts[userId] = (amount * percentage) / 100;
         });
-      } else if (splitMethod === 'custom' && splitAmounts) {
-        splitBetween.forEach(userId => {
+      } else if (splitMethod === "custom" && splitAmounts) {
+        splitBetween.forEach((userId) => {
           individualAmounts[userId] = splitAmounts[userId] || 0;
         });
       } else {
         // Default to equal split
         const splitAmount = amount / splitBetween.length;
-        splitBetween.forEach(userId => {
+        splitBetween.forEach((userId) => {
           individualAmounts[userId] = splitAmount;
         });
       }
-      
+
       // Apply the calculated amounts to balances
-      splitBetween.forEach(userId => {
+      splitBetween.forEach((userId) => {
         if (userId !== paidBy) {
           const owedAmount = individualAmounts[userId];
-          
+
           // This person owes their calculated share to the payer
           if (!balanceMap[userId].owes[paidBy]) {
             balanceMap[userId].owes[paidBy] = 0;
           }
           balanceMap[userId].owes[paidBy] += owedAmount;
-          
+
           // The payer is owed this person's share
           if (!balanceMap[paidBy].owedBy[userId]) {
             balanceMap[paidBy].owedBy[userId] = 0;
@@ -79,20 +89,20 @@ const calculateBalancesFromExpenses = (expenses: Expense[]): Balance[] => {
       });
     }
   });
-  
+
   // Net out mutual debts
-  Object.values(balanceMap).forEach(balance => {
-    Object.keys(balance.owes).forEach(creditorId => {
+  Object.values(balanceMap).forEach((balance) => {
+    Object.keys(balance.owes).forEach((creditorId) => {
       const amountOwed = balance.owes[creditorId];
       const amountOwedBy = balance.owedBy[creditorId] || 0;
-      
+
       if (amountOwedBy > 0) {
         const netAmount = amountOwed - amountOwedBy;
-        
+
         if (netAmount > 0) {
           balance.owes[creditorId] = netAmount;
           delete balance.owedBy[creditorId];
-          
+
           if (balanceMap[creditorId]) {
             balanceMap[creditorId].owedBy[balance.userId] = netAmount;
             delete balanceMap[creditorId].owes[balance.userId];
@@ -100,7 +110,7 @@ const calculateBalancesFromExpenses = (expenses: Expense[]): Balance[] => {
         } else if (netAmount < 0) {
           delete balance.owes[creditorId];
           balance.owedBy[creditorId] = Math.abs(netAmount);
-          
+
           if (balanceMap[creditorId]) {
             delete balanceMap[creditorId].owedBy[balance.userId];
             balanceMap[creditorId].owes[balance.userId] = Math.abs(netAmount);
@@ -108,7 +118,7 @@ const calculateBalancesFromExpenses = (expenses: Expense[]): Balance[] => {
         } else {
           delete balance.owes[creditorId];
           delete balance.owedBy[creditorId];
-          
+
           if (balanceMap[creditorId]) {
             delete balanceMap[creditorId].owes[balance.userId];
             delete balanceMap[creditorId].owedBy[balance.userId];
@@ -117,7 +127,7 @@ const calculateBalancesFromExpenses = (expenses: Expense[]): Balance[] => {
       }
     });
   });
-  
+
   return Object.values(balanceMap);
 };
 
@@ -131,28 +141,28 @@ interface ExpenseState {
   financialGoals: FinancialGoal[];
   spendingInsights: SpendingInsight[];
   loading: boolean;
-  
+
   // Expense actions
   addExpense: (expense: Expense) => void;
   updateExpense: (expenseId: string, updates: Partial<Expense>) => void;
   deleteExpense: (expenseId: string) => void;
   publishDraftExpense: (expenseId: string) => void;
-  
+
   // Group actions
   addGroup: (group: Group) => Promise<void>;
   updateGroup: (groupId: string, updates: Partial<Group>) => Promise<void>;
   deleteGroup: (groupId: string) => Promise<void>;
   loadGroupsFromFirebase: (userId: string) => Promise<void>;
-  
+
   // Balance actions
   updateBalance: (userId: string, balance: Partial<Balance>) => void;
   settleBalance: (fromUserId: string, toUserId: string, amount: number) => Promise<void>;
-  
+
   // Personal expense actions
   addPersonalExpense: (expense: PersonalExpense) => Promise<void>;
   updatePersonalExpense: (expenseId: string, updates: Partial<PersonalExpense>) => Promise<void>;
   deletePersonalExpense: (expenseId: string) => Promise<void>;
-  
+
   // Budget actions
   addBudget: (budget: Budget) => Promise<void>;
   updateBudget: (budgetId: string, updates: Partial<Budget>) => Promise<void>;
@@ -162,18 +172,18 @@ interface ExpenseState {
   subscribeCoreData: (userId: string) => void;
   reconcileLocalData: (userId: string) => Promise<void>;
   unsubscribeCoreData: () => void;
-  
+
   // Goal actions
   addGoal: (goal: FinancialGoal) => void;
   updateGoal: (goalId: string, updates: Partial<FinancialGoal>) => void;
   deleteGoal: (goalId: string) => void;
   addProgressToGoal: (goalId: string, amount: number) => void;
-  
+
   // Insight actions
   addInsight: (insight: SpendingInsight) => void;
   markInsightAsRead: (insightId: string) => void;
   generateInsights: (userId: string, isHomeCountry?: boolean) => void;
-  
+
   // Utility functions
   getGroupExpenses: (groupId: string) => Expense[];
   getUserBalance: (userId: string) => Balance | null;
@@ -185,7 +195,7 @@ interface ExpenseState {
     balanceByPerson: Array<{
       userId: string;
       amount: number;
-      type: 'owes' | 'owed';
+      type: "owes" | "owed";
       sharedExpenses: Expense[];
       groups: string[];
     }>;
@@ -205,68 +215,67 @@ export const useExpenseStore = create<ExpenseState>()(
       financialGoals: [],
       spendingInsights: [],
       loading: false,
-      
-        addExpense: async (expense) => {
-    const fbUser = useAuthStore.getState().getCurrentUser();
-    if (!fbUser) {
-      set({ loading: false });
-      throw new Error("Sign in required to add expenses");
-    }
+
+      addExpense: async (expense) => {
+        const fbUser = useAuthStore.getState().getCurrentUser();
+        if (!fbUser) {
+          set({ loading: false });
+          throw new Error("Sign in required to add expenses");
+        }
         const ensured = {
           ...expense,
           createdBy: (expense as any).createdBy || fbUser.id,
           paidBy: expense.paidBy || fbUser.id,
           splitBetween: Array.from(new Set([...(expense.splitBetween || []), expense.paidBy || fbUser.id, fbUser.id])),
-          currency: expense.currency || 'USD',
+          currency: expense.currency || "USD",
           date: expense.date || new Date(),
           isDraft: expense.isDraft ?? false,
         } as Expense;
         const newExpenses = [...get().expenses, ensured];
         const newBalances = calculateBalancesFromExpenses(newExpenses);
-        
+
         set({
           expenses: newExpenses,
           balances: newBalances,
-          loading: true
+          loading: true,
         });
-        
+
         try {
           // Create expense in Firebase and get the generated ID
           const firebaseId = await dataSyncService.createExpense(ensured);
-          
+
           // Update the expense with the Firebase-generated ID
           set((state) => ({
-            expenses: state.expenses.map(e => 
-              e.id === ensured.id ? { ...e, id: firebaseId } : e
+            expenses: state.expenses.map((e) => (e.id === ensured.id ? { ...e, id: firebaseId } : e)),
+            balances: calculateBalancesFromExpenses(
+              state.expenses.map((e) => (e.id === ensured.id ? { ...e, id: firebaseId } : e)),
             ),
-            balances: calculateBalancesFromExpenses(state.expenses.map(e => 
-              e.id === ensured.id ? { ...e, id: firebaseId } : e
-            )),
-            loading: false
+            loading: false,
           }));
         } catch (error) {
-          const revertedExpenses = get().expenses.filter(e => e.id !== ensured.id);
+          const revertedExpenses = get().expenses.filter((e) => e.id !== ensured.id);
           set({
             expenses: revertedExpenses,
             balances: calculateBalancesFromExpenses(revertedExpenses),
-            loading: false
+            loading: false,
           });
-          console.error('Failed to add expense:', error);
+          console.error("Failed to add expense:", error);
         }
       },
-      
+
       updateExpense: async (expenseId, updates) => {
         const fbUser = useAuthStore.getState().getCurrentUser();
-        if (!fbUser) { set({ loading: false }); throw new Error("Sign in required to update expenses"); }
+        if (!fbUser) {
+          set({ loading: false });
+          throw new Error("Sign in required to update expenses");
+        }
         const prevExpenses = get().expenses;
         set((state) => {
-          const updatedExpenses = state.expenses.map(e =>
-            e.id === expenseId ? { ...e, ...updates } : e
-          );
+          const updatedExpenses = state.expenses.map((e) => (e.id === expenseId ? { ...e, ...updates } : e));
           return {
             expenses: updatedExpenses,
             balances: calculateBalancesFromExpenses(updatedExpenses),
-            loading: true
+            loading: true,
           };
         });
         try {
@@ -274,20 +283,23 @@ export const useExpenseStore = create<ExpenseState>()(
           set((state) => ({ loading: false }));
         } catch (error) {
           set({ expenses: prevExpenses, balances: calculateBalancesFromExpenses(prevExpenses), loading: false });
-          console.error('Failed to update expense:', error);
+          console.error("Failed to update expense:", error);
         }
       },
-      
+
       deleteExpense: async (expenseId) => {
         const fbUser = useAuthStore.getState().getCurrentUser();
-        if (!fbUser) { set({ loading: false }); throw new Error("Sign in required to delete expenses"); }
+        if (!fbUser) {
+          set({ loading: false });
+          throw new Error("Sign in required to delete expenses");
+        }
         const prevExpenses = get().expenses;
         set((state) => {
-          const filteredExpenses = state.expenses.filter(e => e.id !== expenseId);
+          const filteredExpenses = state.expenses.filter((e) => e.id !== expenseId);
           return {
             expenses: filteredExpenses,
             balances: calculateBalancesFromExpenses(filteredExpenses),
-            loading: true
+            loading: true,
           };
         });
         try {
@@ -295,78 +307,73 @@ export const useExpenseStore = create<ExpenseState>()(
           set((state) => ({ loading: false }));
         } catch (error) {
           set({ expenses: prevExpenses, balances: calculateBalancesFromExpenses(prevExpenses), loading: false });
-          console.error('Failed to delete expense:', error);
+          console.error("Failed to delete expense:", error);
         }
       },
-      
-      publishDraftExpense: (expenseId) => set((state) => ({
-        expenses: state.expenses.map(e => 
-          e.id === expenseId ? { ...e, isDraft: false } : e
-        )
-      })),
-      
+
+      publishDraftExpense: (expenseId) =>
+        set((state) => ({
+          expenses: state.expenses.map((e) => (e.id === expenseId ? { ...e, isDraft: false } : e)),
+        })),
+
       addGroup: async (group) => {
         const prevGroups = get().groups;
         set((state) => ({ groups: [...state.groups, group], loading: true }));
-        
+
         try {
           // Create group in Firebase and get the generated ID
           const firebaseId = await dataSyncService.createGroup(group);
-          
+
           // Update the group with the Firebase-generated ID
           set((state) => ({
-            groups: state.groups.map(g => 
-              g.id === group.id ? { ...g, id: firebaseId } : g
-            ),
-            loading: false
+            groups: state.groups.map((g) => (g.id === group.id ? { ...g, id: firebaseId } : g)),
+            loading: false,
           }));
         } catch (error) {
           set({ groups: prevGroups, loading: false });
-          console.error('Failed to add group:', error);
+          console.error("Failed to add group:", error);
         }
       },
-      
+
       updateGroup: async (groupId, updates) => {
         const prevGroups = get().groups;
         set((state) => ({
-          groups: state.groups.map(g => 
-            g.id === groupId ? { ...g, ...updates } : g
-          ),
-          loading: true
+          groups: state.groups.map((g) => (g.id === groupId ? { ...g, ...updates } : g)),
+          loading: true,
         }));
-        
+
         try {
           await dataSyncService.updateGroup(groupId, updates);
           set((state) => ({ loading: false }));
         } catch (error) {
           set({ groups: prevGroups, loading: false });
-          console.error('Failed to update group:', error);
+          console.error("Failed to update group:", error);
         }
       },
-      
+
       deleteGroup: async (groupId) => {
         const prevGroups = get().groups;
         const prevExpenses = get().expenses;
         set((state) => ({
-          groups: state.groups.filter(g => g.id !== groupId),
-          expenses: state.expenses.filter(e => e.groupId !== groupId),
-          loading: true
+          groups: state.groups.filter((g) => g.id !== groupId),
+          expenses: state.expenses.filter((e) => e.groupId !== groupId),
+          loading: true,
         }));
-        
+
         try {
           await dataSyncService.deleteGroup(groupId);
           set((state) => ({ loading: false }));
         } catch (error) {
           set({ groups: prevGroups, expenses: prevExpenses, loading: false });
-          console.error('Failed to delete group:', error);
+          console.error("Failed to delete group:", error);
         }
       },
-      
+
       loadGroupsFromFirebase: async (userId: string) => {
         try {
           const fbUser = useAuthStore.getState().getCurrentUser();
           if (!fbUser) {
-            console.warn('⚠️ No Firebase user found, cannot load groups');
+            console.warn("⚠️ No Firebase user found, cannot load groups");
             set({ loading: false });
             return;
           }
@@ -374,22 +381,23 @@ export const useExpenseStore = create<ExpenseState>()(
           const groups = await dataSyncService.getGroups(firebaseUID);
           set({ groups, loading: false });
         } catch (error) {
-          console.error('Failed to load groups from Firebase:', error);
+          console.warn("⚠️ Failed to load groups from Firebase:", error);
           set({ loading: false });
         }
       },
-      
-      updateBalance: (userId, balance) => set((state) => {
-        const existingIndex = state.balances.findIndex(b => b.userId === userId);
-        if (existingIndex >= 0) {
-          const updatedBalances = [...state.balances];
-          updatedBalances[existingIndex] = { ...updatedBalances[existingIndex], ...balance };
-          return { balances: updatedBalances };
-        } else {
-          return { balances: [...state.balances, { userId, owes: {}, owedBy: {}, ...balance }] };
-        }
-      }),
-      
+
+      updateBalance: (userId, balance) =>
+        set((state) => {
+          const existingIndex = state.balances.findIndex((b) => b.userId === userId);
+          if (existingIndex >= 0) {
+            const updatedBalances = [...state.balances];
+            updatedBalances[existingIndex] = { ...updatedBalances[existingIndex], ...balance };
+            return { balances: updatedBalances };
+          } else {
+            return { balances: [...state.balances, { userId, owes: {}, owedBy: {}, ...balance }] };
+          }
+        }),
+
       settleBalance: async (fromUserId, toUserId, amount) => {
         // Record local transaction
         const transaction: Transaction = {
@@ -397,15 +405,15 @@ export const useExpenseStore = create<ExpenseState>()(
           fromUserId,
           toUserId,
           amount,
-          currency: 'USD',
+          currency: "USD",
           date: new Date(),
-          type: 'settlement',
-          description: `Settlement payment of $${amount}`
+          type: "settlement",
+          description: `Settlement payment of $${amount}`,
         };
-        
+
         set((state) => ({
           transactions: [...state.transactions, transaction],
-          balances: state.balances.map(b => {
+          balances: state.balances.map((b) => {
             if (b.userId === fromUserId) {
               const newOwes = { ...b.owes };
               newOwes[toUserId] = (newOwes[toUserId] || 0) - amount;
@@ -419,127 +427,122 @@ export const useExpenseStore = create<ExpenseState>()(
               return { ...b, owedBy: newOwedBy };
             }
             return b;
-          })
+          }),
         }));
       },
-      
+
       addPersonalExpense: async (expense) => {
         const ensured = {
           ...expense,
           id: Date.now().toString(),
           createdAt: new Date(),
-          date: expense.date || new Date()
+          date: expense.date || new Date(),
         };
-        
+
         set((state) => ({ personalExpenses: [...state.personalExpenses, ensured], loading: true }));
-        
+
         try {
           const firebaseId = await dataSyncService.createPersonalExpense(ensured);
           set((state) => ({
-            personalExpenses: state.personalExpenses.map(e => 
-              e.id === ensured.id ? { ...e, id: firebaseId } : e
-            ),
-            loading: false
+            personalExpenses: state.personalExpenses.map((e) => (e.id === ensured.id ? { ...e, id: firebaseId } : e)),
+            loading: false,
           }));
         } catch (error) {
-          set((state) => ({ personalExpenses: state.personalExpenses.filter(e => e.id !== ensured.id), loading: false }));
-          console.error('Failed to add personal expense:', error);
+          set((state) => ({
+            personalExpenses: state.personalExpenses.filter((e) => e.id !== ensured.id),
+            loading: false,
+          }));
+          console.warn("⚠️ Failed to add personal expense:", error);
         }
       },
-      
+
       updatePersonalExpense: async (expenseId, updates) => {
         const prevExpenses = get().personalExpenses;
         set((state) => ({
-          personalExpenses: state.personalExpenses.map(e =>
-            e.id === expenseId ? { ...e, ...updates } : e
-          ),
-          loading: true
+          personalExpenses: state.personalExpenses.map((e) => (e.id === expenseId ? { ...e, ...updates } : e)),
+          loading: true,
         }));
-        
+
         try {
           await dataSyncService.updatePersonalExpense(expenseId, updates);
           set((state) => ({ loading: false }));
         } catch (error) {
           set({ personalExpenses: prevExpenses, loading: false });
-          console.error('Failed to update personal expense:', error);
+          console.warn("⚠️ Failed to update personal expense:", error);
         }
       },
-      
+
       deletePersonalExpense: async (expenseId) => {
         const prevExpenses = get().personalExpenses;
         set((state) => ({
-          personalExpenses: state.personalExpenses.filter(e => e.id !== expenseId),
-          loading: true
+          personalExpenses: state.personalExpenses.filter((e) => e.id !== expenseId),
+          loading: true,
         }));
-        
+
         try {
           await dataSyncService.deletePersonalExpense(expenseId);
           set((state) => ({ loading: false }));
         } catch (error) {
           set({ personalExpenses: prevExpenses, loading: false });
-          console.error('Failed to delete personal expense:', error);
+          console.error("Failed to delete personal expense:", error);
         }
       },
-      
+
       addBudget: async (budget) => {
         const ensured = {
           ...budget,
           id: Date.now().toString(),
-          createdAt: new Date()
+          createdAt: new Date(),
         };
-        
+
         set((state) => ({ budgets: [...state.budgets, ensured], loading: true }));
-        
+
         try {
           const firebaseId = await dataSyncService.createBudget(ensured);
           set((state) => ({
-            budgets: state.budgets.map(b => 
-              b.id === ensured.id ? { ...b, id: firebaseId } : b
-            ),
-            loading: false
+            budgets: state.budgets.map((b) => (b.id === ensured.id ? { ...b, id: firebaseId } : b)),
+            loading: false,
           }));
         } catch (error) {
-          set((state) => ({ budgets: state.budgets.filter(b => b.id !== ensured.id), loading: false }));
-          console.error('Failed to add budget:', error);
+          set((state) => ({ budgets: state.budgets.filter((b) => b.id !== ensured.id), loading: false }));
+          console.error("Failed to add budget:", error);
         }
       },
-      
+
       updateBudget: async (budgetId, updates) => {
         const prevBudgets = get().budgets;
         set((state) => ({
-          budgets: state.budgets.map(b =>
-            b.id === budgetId ? { ...b, ...updates } : b
-          ),
-          loading: true
+          budgets: state.budgets.map((b) => (b.id === budgetId ? { ...b, ...updates } : b)),
+          loading: true,
         }));
-        
+
         try {
           await dataSyncService.updateBudget(budgetId, updates);
           set((state) => ({ loading: false }));
         } catch (error) {
           set({ budgets: prevBudgets, loading: false });
-          console.error('Failed to update budget:', error);
+          console.error("Failed to update budget:", error);
         }
       },
-      
+
       deleteBudget: async (budgetId) => {
         const prevBudgets = get().budgets;
-        set((state) => ({ budgets: state.budgets.filter(b => b.id !== budgetId), loading: true }));
-        
+        set((state) => ({ budgets: state.budgets.filter((b) => b.id !== budgetId), loading: true }));
+
         try {
           await dataSyncService.deleteBudget(budgetId);
           set((state) => ({ loading: false }));
         } catch (error) {
           set({ budgets: prevBudgets, loading: false });
-          console.error('Failed to delete budget:', error);
+          console.error("Failed to delete budget:", error);
         }
       },
-      
+
       loadBudgetsFromFirebase: async (userId: string) => {
         try {
           const fbUser = useAuthStore.getState().getCurrentUser();
           if (!fbUser) {
-            console.warn('⚠️ No Firebase user found, cannot load budgets');
+            console.warn("⚠️ No Firebase user found, cannot load budgets");
             set({ loading: false });
             return;
           }
@@ -547,16 +550,16 @@ export const useExpenseStore = create<ExpenseState>()(
           const budgets = await dataSyncService.getBudgets(firebaseUID);
           set({ budgets, loading: false });
         } catch (error) {
-          console.error('Failed to load budgets from Firebase:', error);
+          console.warn("⚠️ Failed to load budgets from Firebase:", error);
           set({ loading: false });
         }
       },
-      
+
       loadPersonalExpensesFromFirebase: async (userId: string) => {
         try {
           const fbUser = useAuthStore.getState().getCurrentUser();
           if (!fbUser) {
-            console.warn('⚠️ No Firebase user found, cannot load personal expenses');
+            console.warn("⚠️ No Firebase user found, cannot load personal expenses");
             set({ loading: false });
             return;
           }
@@ -564,180 +567,212 @@ export const useExpenseStore = create<ExpenseState>()(
           const personalExpenses = await dataSyncService.getPersonalExpenses(firebaseUID);
           set({ personalExpenses, loading: false });
         } catch (error) {
-          console.error('Failed to load personal expenses from Firebase:', error);
+          console.warn("⚠️ Failed to load personal expenses from Firebase:", error);
           set({ loading: false });
         }
       },
-      
+
       subscribeCoreData: (userId: string) => {
         try {
           // Get current Firebase user to ensure proper authentication
           const fbUser = useAuthStore.getState().getCurrentUser();
           if (!fbUser) {
-            console.warn('⚠️ No Firebase user found, cannot subscribe to data');
+            console.warn("⚠️ No Firebase user found, cannot subscribe to data");
             return;
           }
-          
+
           // Use Firebase UID for all subscriptions
           const firebaseUID = fbUser.id;
-          console.log('🔐 Setting up data subscriptions with Firebase UID:', firebaseUID);
-          
-          coreUnsubs.forEach(u => u());
+          console.log("🔐 Setting up data subscriptions with Firebase UID:", firebaseUID);
+
+          coreUnsubs.forEach((u) => u());
           coreUnsubs = [];
           let warned = false;
           const onPermError = (err: any) => {
             if (!warned) {
               warned = true;
-              try { useUIStore.getState().showBanner({ type: 'warning', message: 'Limited permissions. Showing local data only.' }); } catch {}
+              try {
+                useUIStore
+                  .getState()
+                  .showBanner({ type: "warning", message: "Limited permissions. Showing local data only." });
+              } catch {}
             }
-            console.error('Subscription permission error:', err?.message || err);
+            console.error("Subscription permission error:", err?.message || err);
           };
-          const unsubExpenses = dataSyncService.onExpensesChange(firebaseUID, (expenses) => {
-            set({ expenses, balances: calculateBalancesFromExpenses(expenses) });
-          }, onPermError);
-          const unsubPersonal = dataSyncService.onPersonalExpensesChange(firebaseUID, (items) => {
-            set({ personalExpenses: items });
-          }, onPermError);
-          const unsubBudgets = dataSyncService.onBudgetsChange(firebaseUID, (items) => {
-            set({ budgets: items });
-          }, onPermError);
-          const unsubGoals = dataSyncService.onFinancialGoalsChange(firebaseUID, (items) => {
-            set({ financialGoals: items });
-          }, onPermError);
-          const unsubSettle = dataSyncService.onSettlementsChange(firebaseUID, (txs) => {
-            set({ transactions: txs });
-          }, onPermError);
+          const unsubExpenses = dataSyncService.onExpensesChange(
+            firebaseUID,
+            (expenses) => {
+              set({ expenses, balances: calculateBalancesFromExpenses(expenses) });
+            },
+            onPermError,
+          );
+          const unsubPersonal = dataSyncService.onPersonalExpensesChange(
+            firebaseUID,
+            (items) => {
+              set({ personalExpenses: items });
+            },
+            onPermError,
+          );
+          const unsubBudgets = dataSyncService.onBudgetsChange(
+            firebaseUID,
+            (items) => {
+              set({ budgets: items });
+            },
+            onPermError,
+          );
+          const unsubGoals = dataSyncService.onFinancialGoalsChange(
+            firebaseUID,
+            (items) => {
+              set({ financialGoals: items });
+            },
+            onPermError,
+          );
+          const unsubSettle = dataSyncService.onSettlementsChange(
+            firebaseUID,
+            (txs) => {
+              set({ transactions: txs });
+            },
+            onPermError,
+          );
           coreUnsubs = [unsubExpenses, unsubPersonal, unsubBudgets, unsubGoals, unsubSettle];
         } catch (e) {
-          console.error('Failed to subscribe core data:', e);
+          console.warn("⚠️ Failed to subscribe core data:", e);
         }
       },
-      
+
       unsubscribeCoreData: () => {
-        coreUnsubs.forEach(u => u());
+        coreUnsubs.forEach((u) => u());
         coreUnsubs = [];
       },
-      
-      addGoal: (goal) => set((state) => ({
-        financialGoals: [...state.financialGoals, goal]
-      })),
-      
-      updateGoal: (goalId, updates) => set((state) => ({
-        financialGoals: state.financialGoals.map(g => 
-          g.id === goalId ? { ...g, ...updates } : g
-        )
-      })),
-      
-      deleteGoal: (goalId) => set((state) => ({
-        financialGoals: state.financialGoals.filter(g => g.id !== goalId)
-      })),
-      
-      addProgressToGoal: (goalId, amount) => set((state) => ({
-        financialGoals: state.financialGoals.map(g => 
-          g.id === goalId ? { ...g, currentAmount: (g.currentAmount || 0) + amount } : g
-        )
-      })),
-      
-      addInsight: (insight) => set((state) => ({
-        spendingInsights: [...state.spendingInsights, insight]
-      })),
-      
-      markInsightAsRead: (insightId) => set((state) => ({
-        spendingInsights: state.spendingInsights.map(i => 
-          i.id === insightId ? { ...i, isRead: true } : i
-        )
-      })),
-      
+
+      addGoal: (goal) =>
+        set((state) => ({
+          financialGoals: [...state.financialGoals, goal],
+        })),
+
+      updateGoal: (goalId, updates) =>
+        set((state) => ({
+          financialGoals: state.financialGoals.map((g) => (g.id === goalId ? { ...g, ...updates } : g)),
+        })),
+
+      deleteGoal: (goalId) =>
+        set((state) => ({
+          financialGoals: state.financialGoals.filter((g) => g.id !== goalId),
+        })),
+
+      addProgressToGoal: (goalId, amount) =>
+        set((state) => ({
+          financialGoals: state.financialGoals.map((g) =>
+            g.id === goalId ? { ...g, currentAmount: (g.currentAmount || 0) + amount } : g,
+          ),
+        })),
+
+      addInsight: (insight) =>
+        set((state) => ({
+          spendingInsights: [...state.spendingInsights, insight],
+        })),
+
+      markInsightAsRead: (insightId) =>
+        set((state) => ({
+          spendingInsights: state.spendingInsights.map((i) => (i.id === insightId ? { ...i, isRead: true } : i)),
+        })),
+
       generateInsights: (userId, isHomeCountry = false) => {
         // Placeholder for insight generation logic
-        console.log('Generating insights for user:', userId, 'Home country:', isHomeCountry);
+        console.log("Generating insights for user:", userId, "Home country:", isHomeCountry);
       },
-      
-      getGroupExpenses: (groupId) => get().expenses.filter(e => e.groupId === groupId),
-      
-      getUserBalance: (userId) => get().balances.find(b => b.userId === userId) || null,
-      
+
+      getGroupExpenses: (groupId) => get().expenses.filter((e) => e.groupId === groupId),
+
+      getUserBalance: (userId) => get().balances.find((b) => b.userId === userId) || null,
+
       getTotalOwed: (userId, friends) => {
         const balance = get().getUserBalance(userId);
         if (!balance) return 0;
         return Object.values(balance.owedBy).reduce((sum, amount) => sum + amount, 0);
       },
-      
+
       getTotalOwing: (userId, friends) => {
         const balance = get().getUserBalance(userId);
         if (!balance) return 0;
         return Object.values(balance.owes).reduce((sum, amount) => sum + amount, 0);
       },
-      
+
       getDetailedUserBalance: (userId) => {
         const state = get();
-        const balance = state.balances.find(b => b.userId === userId);
+        const balance = state.balances.find((b) => b.userId === userId);
         if (!balance) {
           return {
             totalOwed: 0,
             totalOwing: 0,
-            balanceByPerson: []
+            balanceByPerson: [],
           };
         }
-        
+
         const balanceByPerson: Array<{
           userId: string;
           amount: number;
-          type: 'owes' | 'owed';
+          type: "owes" | "owed";
           sharedExpenses: Expense[];
           groups: string[];
         }> = [];
-        
+
         // Process people who owe this user
         Object.entries(balance.owedBy).forEach(([debtorId, amount]) => {
-          const sharedExpenses = state.expenses.filter(expense => 
-            !expense.isDraft && 
-            ((expense.paidBy === userId && expense.splitBetween.includes(debtorId)) ||
-             (expense.paidBy === debtorId && expense.splitBetween.includes(userId)))
+          const sharedExpenses = state.expenses.filter(
+            (expense) =>
+              !expense.isDraft &&
+              ((expense.paidBy === userId && expense.splitBetween.includes(debtorId)) ||
+                (expense.paidBy === debtorId && expense.splitBetween.includes(userId))),
           );
-          
-          const groups = [...new Set(sharedExpenses.map(e => e.groupId).filter((g): g is string => Boolean(g)))] as string[];
-          
+
+          const groups = [
+            ...new Set(sharedExpenses.map((e) => e.groupId).filter((g): g is string => Boolean(g))),
+          ] as string[];
+
           balanceByPerson.push({
             userId: debtorId,
             amount,
-            type: 'owed' as const,
+            type: "owed" as const,
             sharedExpenses,
-            groups
+            groups,
           });
         });
-        
+
         // Process people this user owes
         Object.entries(balance.owes).forEach(([creditorId, amount]) => {
-          const sharedExpenses = state.expenses.filter(expense => 
-            !expense.isDraft && 
-            ((expense.paidBy === userId && expense.splitBetween.includes(creditorId)) ||
-             (expense.paidBy === creditorId && expense.splitBetween.includes(userId)))
+          const sharedExpenses = state.expenses.filter(
+            (expense) =>
+              !expense.isDraft &&
+              ((expense.paidBy === userId && expense.splitBetween.includes(creditorId)) ||
+                (expense.paidBy === creditorId && expense.splitBetween.includes(userId))),
           );
-          
-          const groups = [...new Set(sharedExpenses.map(e => e.groupId).filter((g): g is string => Boolean(g)))] as string[];
-          
+
+          const groups = [
+            ...new Set(sharedExpenses.map((e) => e.groupId).filter((g): g is string => Boolean(g))),
+          ] as string[];
+
           balanceByPerson.push({
             userId: creditorId,
             amount,
-            type: 'owes' as const,
+            type: "owes" as const,
             sharedExpenses,
-            groups
+            groups,
           });
         });
-        
+
         return {
           totalOwed: Object.values(balance.owedBy).reduce((sum, amount) => sum + amount, 0),
           totalOwing: Object.values(balance.owes).reduce((sum, amount) => sum + amount, 0),
-          balanceByPerson
+          balanceByPerson,
         };
       },
-      
+
       recalculateAllBalances: () => {
-        console.log('Recalculating all balances...');
+        console.log("Recalculating all balances...");
         set((state) => {
           const newBalances = calculateBalancesFromExpenses(state.expenses);
-          console.log('New balances calculated:', newBalances);
+          console.log("New balances calculated:", newBalances);
           return { balances: newBalances };
         });
       },
@@ -747,52 +782,68 @@ export const useExpenseStore = create<ExpenseState>()(
           // Get current Firebase user to ensure proper authentication
           const fbUser = useAuthStore.getState().getCurrentUser();
           if (!fbUser) {
-            console.warn('⚠️ No Firebase user found, cannot reconcile data');
+            console.warn("⚠️ No Firebase user found, cannot reconcile data");
             return;
           }
           const firebaseUID = fbUser.id;
-          console.log('🔄 Reconciling local data with Firebase UID:', firebaseUID);
-          
+          console.log("🔄 Reconciling local data with Firebase UID:", firebaseUID);
+
           if (!firebaseUID) return;
           const state = get();
           const cutoff = Date.now() - 24 * 60 * 60 * 1000;
-          
+
           // Budgets
           for (const b of state.budgets) {
             if (b.userId !== firebaseUID && new Date(b.createdAt).getTime() >= cutoff) {
               try {
                 const newId = await dataSyncService.createBudget({ ...b, userId: firebaseUID });
-                set((s) => ({ budgets: s.budgets.map(x => x.id === b.id ? { ...x, id: newId, userId: firebaseUID } : x) }));
-              } catch (e) { console.log('reconcile budget failed', e); }
+                set((s) => ({
+                  budgets: s.budgets.map((x) => (x.id === b.id ? { ...x, id: newId, userId: firebaseUID } : x)),
+                }));
+              } catch (e) {
+                console.log("reconcile budget failed", e);
+              }
             }
           }
-          
+
           // Goals
           for (const g of state.financialGoals) {
             if (g.userId !== firebaseUID && new Date(g.createdAt).getTime() >= cutoff) {
               try {
                 const newId = await dataSyncService.createFinancialGoal({ ...g, userId: firebaseUID });
-                set((s) => ({ financialGoals: s.financialGoals.map(x => x.id === g.id ? { ...x, id: newId, userId: firebaseUID } : x) }));
-              } catch (e) { console.log('reconcile goal failed', e); }
+                set((s) => ({
+                  financialGoals: s.financialGoals.map((x) =>
+                    x.id === g.id ? { ...x, id: newId, userId: firebaseUID } : x,
+                  ),
+                }));
+              } catch (e) {
+                console.log("reconcile goal failed", e);
+              }
             }
           }
-          
+
           // Personal expenses
           for (const p of state.personalExpenses) {
             if (p.userId !== firebaseUID && new Date(p.createdAt).getTime() >= cutoff) {
               try {
                 const newId = await dataSyncService.createPersonalExpense({ ...p, userId: firebaseUID });
-                set((s) => ({ personalExpenses: s.personalExpenses.map(x => x.id === p.id ? { ...x, id: newId, userId: firebaseUID } : x) }));
-              } catch (e) { console.log('reconcile personal expense failed', e); }
+                set((s) => ({
+                  personalExpenses: s.personalExpenses.map((x) =>
+                    x.id === p.id ? { ...x, id: newId, userId: firebaseUID } : x,
+                  ),
+                }));
+              } catch (e) {
+                console.log("reconcile personal expense failed", e);
+              }
             }
           }
         } catch (e) {
-          console.error('Failed to reconcile local data:', e);
+          console.error("Failed to reconcile local data:", e);
         }
-      }
+      },
     }),
     {
-      name: 'expense-storage',
+      name: "expense-storage",
       storage: {
         getItem: async (name) => {
           const value = await AsyncStorage.getItem(name);
@@ -805,6 +856,6 @@ export const useExpenseStore = create<ExpenseState>()(
           await AsyncStorage.removeItem(name);
         },
       },
-    }
-  )
+    },
+  ),
 );

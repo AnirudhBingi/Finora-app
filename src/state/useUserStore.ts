@@ -473,7 +473,7 @@ export const useUserStore = create<UserState>()(
           const friends = await getDataSyncService().getFriendsList(currentUser.id);
           set({ friends, isLoadingFriends: false });
         } catch (error) {
-          console.error("Error loading friends from Firebase:", error);
+          console.warn("⚠️ Error loading friends from Firebase:", error);
           set({ isLoadingFriends: false });
         }
       },
