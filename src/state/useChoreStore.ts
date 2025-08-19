@@ -85,7 +85,7 @@ export const useChoreStore = create<ChoreState>()(
           }));
         } catch (error) {
           set((state) => ({ chores: state.chores.filter((c) => c.id !== ensuredWithStatus.id), loading: false }));
-          console.error("Failed to add chore:", error);
+          console.warn("⚠️ Failed to add chore:", error);
         }
       },
 
@@ -105,7 +105,7 @@ export const useChoreStore = create<ChoreState>()(
           set((state) => ({ loading: false }));
         } catch (error) {
           set({ chores: prevChores, loading: false });
-          console.error("Failed to update chore:", error);
+          console.warn("⚠️ Failed to update chore:", error);
         }
       },
 
@@ -122,7 +122,7 @@ export const useChoreStore = create<ChoreState>()(
           set((state) => ({ loading: false }));
         } catch (error) {
           set({ chores: prevChores, loading: false });
-          console.error("Failed to delete chore:", error);
+          console.warn("⚠️ Failed to delete chore:", error);
         }
       },
 
@@ -136,7 +136,7 @@ export const useChoreStore = create<ChoreState>()(
         const chore = get().chores.find((c) => c.id === choreId);
 
         if (!chore) {
-          console.error("Chore not found for completion:", choreId);
+          console.warn("⚠️ Chore not found for completion:", choreId);
           return;
         }
 
@@ -356,7 +356,7 @@ export const useChoreStore = create<ChoreState>()(
           set((state) => ({ loading: false }));
         } catch (error) {
           set((state) => ({ chores: state.chores.filter((c) => c.id !== grabChore.id), loading: false }));
-          console.error("Failed to create grab task:", error);
+          console.warn("⚠️ Failed to create grab task:", error);
         }
       },
 
@@ -370,7 +370,7 @@ export const useChoreStore = create<ChoreState>()(
         const chore = get().chores.find((c) => c.id === choreId);
 
         if (!chore) {
-          console.error("Chore not found for claiming:", choreId);
+          console.warn("⚠️ Chore not found for claiming:", choreId);
           return;
         }
 
@@ -486,7 +486,7 @@ export const useChoreStore = create<ChoreState>()(
           // Check if it's a "not found" error - the chore might not exist in Firebase
           const errorMessage = error instanceof Error ? error.message : "";
           if (errorMessage.includes("does not exist in Firebase")) {
-            console.error("Chore document not found in Firebase. Attempting to create it...");
+            console.warn("⚠️ Chore document not found in Firebase. Attempting to create it...");
 
             try {
               // Ensure the chore exists in Firebase first
@@ -714,7 +714,7 @@ export const useChoreStore = create<ChoreState>()(
           // Validate against Firebase friends
           return await dataSyncService.validateFriendship(currentUserId, assignedTo);
         } catch (error) {
-          console.error("Error validating chore assignment:", error);
+          console.warn("⚠️ Error validating chore assignment:", error);
           return false;
         }
       },

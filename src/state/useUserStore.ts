@@ -320,7 +320,7 @@ export const useUserStore = create<UserState>()(
             friendRequests: state.friendRequests.filter((r) => r.id !== tempRequest.id),
             isLoading: false,
           }));
-          console.error("Failed to send friend request:", error);
+          console.warn("⚠️ Failed to send friend request:", error);
           throw error;
         }
       },
@@ -360,7 +360,7 @@ export const useUserStore = create<UserState>()(
             ),
             isLoading: false,
           }));
-          console.error("Failed to accept friend request:", error);
+          console.warn("⚠️ Failed to accept friend request:", error);
           throw error;
         }
       },
@@ -382,7 +382,7 @@ export const useUserStore = create<UserState>()(
           set({ isLoading: false });
         } catch (error) {
           set({ friendRequests: prevRequests, isLoading: false });
-          console.error("Failed to decline friend request:", error);
+          console.warn("⚠️ Failed to decline friend request:", error);
           throw error;
         }
       },
@@ -403,7 +403,7 @@ export const useUserStore = create<UserState>()(
           set({ isLoading: false });
         } catch (error) {
           set({ friendRequests: prevRequests, isLoading: false });
-          console.error("Failed to cancel friend request:", error);
+          console.warn("⚠️ Failed to cancel friend request:", error);
           throw error;
         }
       },
@@ -459,7 +459,7 @@ export const useUserStore = create<UserState>()(
               user.email.toLowerCase().includes(query.toLowerCase()),
           );
         } catch (error) {
-          console.error("Failed to search users:", error);
+          console.warn("⚠️ Failed to search users:", error);
           return [];
         }
       },
@@ -485,7 +485,7 @@ export const useUserStore = create<UserState>()(
         try {
           return await getDataSyncService().validateFriendship(currentUser.id, friendId);
         } catch (error) {
-          console.error("Error validating friend:", error);
+          console.warn("⚠️ Error validating friend:", error);
           return false;
         }
       },
@@ -553,7 +553,7 @@ export const useUserStore = create<UserState>()(
 
           set({ communityMembers: members });
         } catch (error) {
-          console.error("Error loading community members:", error);
+          console.warn("⚠️ Error loading community members:", error);
           // Fallback to empty array with current user
           const { currentUser } = get();
           if (currentUser) {
@@ -643,7 +643,7 @@ export const useUserStore = create<UserState>()(
             console.log("Added current user to community members");
           }
         } catch (error) {
-          console.error("Error ensuring current user in community:", error);
+          console.warn("⚠️ Error ensuring current user in community:", error);
         }
       },
 
@@ -663,7 +663,7 @@ export const useUserStore = create<UserState>()(
           }
           set({ dependencyScores: scores });
         } catch (error) {
-          console.error("Error loading dependency scores:", error);
+          console.warn("⚠️ Error loading dependency scores:", error);
           set({ dependencyScores: [] });
         } finally {
           set({ isLoadingCommunity: false });
@@ -680,7 +680,7 @@ export const useUserStore = create<UserState>()(
           const insights = await getDataSyncService().getCommunityInsights(10);
           set({ communityInsights: insights });
         } catch (error) {
-          console.error("Error loading community insights:", error);
+          console.warn("⚠️ Error loading community insights:", error);
           set({ communityInsights: [] });
         } finally {
           set({ isLoadingCommunity: false });
@@ -715,7 +715,7 @@ export const useUserStore = create<UserState>()(
 
           set({ reliabilityScores: scores });
         } catch (error) {
-          console.error("Error loading reliability scores:", error);
+          console.warn("⚠️ Error loading reliability scores:", error);
         } finally {
           set({ isLoadingCommunity: false });
         }

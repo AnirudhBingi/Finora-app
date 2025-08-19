@@ -259,7 +259,7 @@ export const useExpenseStore = create<ExpenseState>()(
             balances: calculateBalancesFromExpenses(revertedExpenses),
             loading: false,
           });
-          console.error("Failed to add expense:", error);
+          console.warn("⚠️ Failed to add expense:", error);
         }
       },
 
@@ -283,7 +283,7 @@ export const useExpenseStore = create<ExpenseState>()(
           set((state) => ({ loading: false }));
         } catch (error) {
           set({ expenses: prevExpenses, balances: calculateBalancesFromExpenses(prevExpenses), loading: false });
-          console.error("Failed to update expense:", error);
+          console.warn("⚠️ Failed to update expense:", error);
         }
       },
 
@@ -307,7 +307,7 @@ export const useExpenseStore = create<ExpenseState>()(
           set((state) => ({ loading: false }));
         } catch (error) {
           set({ expenses: prevExpenses, balances: calculateBalancesFromExpenses(prevExpenses), loading: false });
-          console.error("Failed to delete expense:", error);
+          console.warn("⚠️ Failed to delete expense:", error);
         }
       },
 
@@ -331,7 +331,7 @@ export const useExpenseStore = create<ExpenseState>()(
           }));
         } catch (error) {
           set({ groups: prevGroups, loading: false });
-          console.error("Failed to add group:", error);
+          console.warn("⚠️ Failed to add group:", error);
         }
       },
 
@@ -347,7 +347,7 @@ export const useExpenseStore = create<ExpenseState>()(
           set((state) => ({ loading: false }));
         } catch (error) {
           set({ groups: prevGroups, loading: false });
-          console.error("Failed to update group:", error);
+          console.warn("⚠️ Failed to update group:", error);
         }
       },
 
@@ -365,7 +365,7 @@ export const useExpenseStore = create<ExpenseState>()(
           set((state) => ({ loading: false }));
         } catch (error) {
           set({ groups: prevGroups, expenses: prevExpenses, loading: false });
-          console.error("Failed to delete group:", error);
+          console.warn("⚠️ Failed to delete group:", error);
         }
       },
 
@@ -484,7 +484,7 @@ export const useExpenseStore = create<ExpenseState>()(
           set((state) => ({ loading: false }));
         } catch (error) {
           set({ personalExpenses: prevExpenses, loading: false });
-          console.error("Failed to delete personal expense:", error);
+          console.warn("⚠️ Failed to delete personal expense:", error);
         }
       },
 
@@ -505,7 +505,7 @@ export const useExpenseStore = create<ExpenseState>()(
           }));
         } catch (error) {
           set((state) => ({ budgets: state.budgets.filter((b) => b.id !== ensured.id), loading: false }));
-          console.error("Failed to add budget:", error);
+          console.warn("⚠️ Failed to add budget:", error);
         }
       },
 
@@ -521,7 +521,7 @@ export const useExpenseStore = create<ExpenseState>()(
           set((state) => ({ loading: false }));
         } catch (error) {
           set({ budgets: prevBudgets, loading: false });
-          console.error("Failed to update budget:", error);
+          console.warn("⚠️ Failed to update budget:", error);
         }
       },
 
@@ -534,7 +534,7 @@ export const useExpenseStore = create<ExpenseState>()(
           set((state) => ({ loading: false }));
         } catch (error) {
           set({ budgets: prevBudgets, loading: false });
-          console.error("Failed to delete budget:", error);
+          console.warn("⚠️ Failed to delete budget:", error);
         }
       },
 
@@ -597,7 +597,7 @@ export const useExpenseStore = create<ExpenseState>()(
                   .showBanner({ type: "warning", message: "Limited permissions. Showing local data only." });
               } catch {}
             }
-            console.error("Subscription permission error:", err?.message || err);
+            console.warn("⚠️ Subscription permission error:", err?.message || err);
           };
           const unsubExpenses = dataSyncService.onExpensesChange(
             firebaseUID,
@@ -838,7 +838,7 @@ export const useExpenseStore = create<ExpenseState>()(
             }
           }
         } catch (e) {
-          console.error("Failed to reconcile local data:", e);
+          console.warn("⚠️ Failed to reconcile local data:", e);
         }
       },
     }),
