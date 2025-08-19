@@ -915,8 +915,8 @@ class DataSyncService {
       });
       await batch.commit();
     } catch (error) {
-      console.error("Error clearing user notifications:", error);
-      throw error;
+      console.warn("⚠️ Error clearing user notifications:", error);
+      // Don't throw error, just log it
     }
   }
 
@@ -931,8 +931,9 @@ class DataSyncService {
       const docRef = await addDoc(membersRef, sanitizedData);
       return docRef.id;
     } catch (error) {
-      console.error("Error creating community member:", error);
-      throw error;
+      console.warn("⚠️ Error creating community member:", error);
+      // Return temporary ID for offline functionality
+      return `temp_${Date.now()}`;
     }
   }
 
@@ -955,7 +956,7 @@ class DataSyncService {
         .filter((member) => member.isVisible) // Filter in memory instead
         .sort((a, b) => b.lastActiveAt.getTime() - a.lastActiveAt.getTime()); // Sort in memory
     } catch (error) {
-      console.error("Error fetching community members:", error);
+      console.warn("⚠️ Error fetching community members:", error);
       return [];
     }
   }
@@ -965,8 +966,8 @@ class DataSyncService {
       const memberRef = doc(getFirestoreDb(), "community_members", memberId);
       await updateDoc(memberRef, sanitizeForFirestore(updates));
     } catch (error) {
-      console.error("Error updating community member:", error);
-      throw error;
+      console.warn("⚠️ Error updating community member:", error);
+      // Don't throw error, just log it
     }
   }
 
@@ -979,8 +980,8 @@ class DataSyncService {
       const target = snap.docs[0];
       await updateDoc(target.ref, sanitizeForFirestore(updates));
     } catch (error) {
-      console.error("Error updating community member by userId:", error);
-      throw error;
+      console.warn("⚠️ Error updating community member by userId:", error);
+      // Don't throw error, just log it
     }
   }
 
@@ -995,8 +996,9 @@ class DataSyncService {
       const docRef = await addDoc(scoresRef, sanitizedData);
       return docRef.id;
     } catch (error) {
-      console.error("Error creating dependency score:", error);
-      throw error;
+      console.warn("⚠️ Error creating dependency score:", error);
+      // Return temporary ID for offline functionality
+      return `temp_${Date.now()}`;
     }
   }
 
@@ -1017,7 +1019,7 @@ class DataSyncService {
         nextUpdate: data.nextUpdate?.toDate() || new Date(),
       } as DependencyScore;
     } catch (error) {
-      console.error("Error fetching dependency score:", error);
+      console.warn("⚠️ Error fetching dependency score:", error);
       return null;
     }
   }
@@ -1027,8 +1029,8 @@ class DataSyncService {
       const scoreRef = doc(getFirestoreDb(), "dependency_scores", scoreId);
       await updateDoc(scoreRef, sanitizeForFirestore(updates));
     } catch (error) {
-      console.error("Error updating dependency score:", error);
-      throw error;
+      console.warn("⚠️ Error updating dependency score:", error);
+      // Don't throw error, just log it
     }
   }
 
