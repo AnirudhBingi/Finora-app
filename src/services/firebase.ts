@@ -186,7 +186,7 @@ export class FirebaseAuthService {
       // Create user document in Firestore
       await this.createUserDocument(user.uid, {
         email: user.email!,
-        displayName: displayName,
+        name: displayName, // Use 'name' instead of 'displayName' to match User interface
         createdAt: serverTimestamp(),
         lastActiveAt: serverTimestamp(),
         isActive: true,
@@ -203,7 +203,7 @@ export class FirebaseAuthService {
         },
       });
 
-      return { success: true, user: this.mapFirebaseUserToAppUser(user) };
+      return { success: true, user: await this.mapFirebaseUserToAppUser(user) };
     } catch (error: any) {
       console.error("❌ Sign up failed:", error);
       return {
@@ -223,14 +223,14 @@ export class FirebaseAuthService {
       if (!userDoc.exists()) {
         await this.createUserDocument(user.uid, {
           email: null,
-          displayName: "Demo User",
+          name: "Demo User", // Use 'name' instead of 'displayName'
           createdAt: serverTimestamp(),
           lastActiveAt: serverTimestamp(),
           isActive: true,
           preferences: { currency: "USD", language: "en", notifications: true },
         });
       }
-      return { success: true, user: this.mapFirebaseUserToAppUser(user) };
+      return { success: true, user: await this.mapFirebaseUserToAppUser(user) };
     } catch (error: any) {
       console.error("❌ Guest sign in failed:", error);
       return { success: false, error: this.getUserFriendlyErrorMessage(error.code) };
@@ -246,7 +246,7 @@ export class FirebaseAuthService {
       // Update last active timestamp
       await this.updateUserLastActive(user.uid);
 
-      return { success: true, user: this.mapFirebaseUserToAppUser(user) };
+      return { success: true, user: await this.mapFirebaseUserToAppUser(user) };
     } catch (error: any) {
       console.error("❌ Sign in failed:", error);
       return {
@@ -268,7 +268,7 @@ export class FirebaseAuthService {
       if (!userDoc.exists()) {
         await this.createUserDocument(user.uid, {
           email: user.email!,
-          displayName: user.displayName || "Google User",
+          name: user.displayName || "Google User", // Use 'name' instead of 'displayName'
           createdAt: serverTimestamp(),
           lastActiveAt: serverTimestamp(),
           isActive: true,
@@ -289,7 +289,7 @@ export class FirebaseAuthService {
         await this.updateUserLastActive(user.uid);
       }
 
-      return { success: true, user: this.mapFirebaseUserToAppUser(user) };
+      return { success: true, user: await this.mapFirebaseUserToAppUser(user) };
     } catch (error: any) {
       console.error("❌ Google sign in failed:", error);
       return {
@@ -327,9 +327,21 @@ export class FirebaseAuthService {
     }
   }
 
-  // Get current user
+  // Get current user (synchronous - from Firebase Auth)
   getCurrentUser(): FirebaseUser | null {
     return this.currentUser;
+  }
+
+  // Get current user with Firestore data (asynchronous)
+  async getCurrentUserWithFirestoreData(): Promise<any | null> {
+    if (!this.currentUser) return null;
+
+    try {
+      return await this.mapFirebaseUserToAppUser(this.currentUser);
+    } catch (error) {
+      console.warn("⚠️ Failed to get current user with Firestore data:", error);
+      return null;
+    }
   }
 
   // Add auth state listener
@@ -371,7 +383,44 @@ export class FirebaseAuthService {
   }
 
   // Map Firebase user to app user format
-  private mapFirebaseUserToAppUser(firebaseUser: FirebaseUser): any {
+  private async mapFirebaseUserToAppUser(firebaseUser: FirebaseUser): Promise<any> {
+    try {
+      // Try to get the actual user document from Firestore
+      const userDoc = await getDoc(doc(db, "users", firebaseUser.uid));
+
+      if (userDoc.exists()) {
+        const userData = userDoc.data();
+        return {
+          id: firebaseUser.uid,
+          email: userData.email || firebaseUser.email,
+          name:
+            userData.name ||
+            userData.displayName ||
+            firebaseUser.displayName ||
+            firebaseUser.email?.split("@")[0] ||
+            "User",
+          profilePicture: userData.profilePicture || firebaseUser.photoURL,
+          isActive: userData.isActive ?? true,
+          createdAt: userData.createdAt?.toDate() || new Date(),
+          lastActiveAt: userData.lastActiveAt?.toDate() || new Date(),
+          preferences: userData.preferences || {
+            currency: "USD",
+            language: "en",
+            notifications: true,
+            privacySettings: {
+              showInCommunity: true,
+              showDependencyScore: true,
+              showActivityLevel: true,
+              allowSearchByEmail: true,
+            },
+          },
+        };
+      }
+    } catch (error) {
+      console.warn("⚠️ Failed to fetch user document from Firestore:", error);
+    }
+
+    // Fallback to basic user data if Firestore fetch fails
     return {
       id: firebaseUser.uid,
       email: firebaseUser.email,

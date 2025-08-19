@@ -1,4 +1,4 @@
-import { 
+import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signOut,
@@ -7,16 +7,11 @@ import {
   updateProfile,
   sendPasswordResetEmail,
   sendEmailVerification,
-  signInAnonymously
-} from 'firebase/auth';
-import { 
-  doc, 
-  setDoc, 
-  getDoc, 
-  serverTimestamp 
-} from 'firebase/firestore';
-import { db, getAuthInstance } from './firebase';
-import { User } from '../types';
+  signInAnonymously,
+} from "firebase/auth";
+import { doc, setDoc, getDoc, serverTimestamp } from "firebase/firestore";
+import { db, getAuthInstance } from "./firebase";
+import { User } from "../types";
 
 export interface AuthResult {
   success: boolean;
@@ -59,51 +54,54 @@ class AuthService {
       this.onboardingCompleted = status;
       this.notifyListeners();
     } catch (error) {
-      console.error('Failed to check onboarding status:', error);
+      console.error("Failed to check onboarding status:", error);
     }
   }
 
   private setupAuthStateListener() {
     onAuthStateChanged(this.auth, async (user) => {
-      console.log('🔐 Firebase Auth state changed:', user ? `User: ${user.email || user.uid}` : 'No user');
-      
+      console.log("🔐 Firebase Auth state changed:", user ? `User: ${user.email || user.uid}` : "No user");
+
       this.currentUser = user;
-      
+
       if (user) {
-        console.log('✅ User authenticated:', user.email || user.uid);
+        console.log("✅ User authenticated:", user.email || user.uid);
         await this.updateUserLastActive(user.uid);
       } else {
-        console.log('👋 User signed out - clearing state');
+        console.log("👋 User signed out - clearing state");
       }
-      
-      this.notifyListeners();
+
+      await this.notifyListeners();
     });
   }
 
-  private notifyListeners() {
+  private async notifyListeners() {
+    let currentUser = null;
+    if (this.currentUser) {
+      try {
+        currentUser = await this.mapFirebaseUserToAppUser(this.currentUser);
+      } catch (error) {
+        console.warn("⚠️ Failed to map user data:", error);
+      }
+    }
+
     const state: AuthState = {
       isAuthenticated: !!this.currentUser,
-      currentUser: this.currentUser ? this.mapFirebaseUserToAppUser(this.currentUser) : null,
+      currentUser: currentUser,
       isLoading: false,
-      onboardingCompleted: this.onboardingCompleted
+      onboardingCompleted: this.onboardingCompleted,
     };
-    
-    this.authStateListeners.forEach(listener => listener(state));
+
+    this.authStateListeners.forEach((listener) => listener(state));
   }
 
   // Public methods
   public onAuthStateChanged(callback: AuthStateListener): () => void {
     this.authStateListeners.push(callback);
-    
-    // Immediately call with current state
-    const currentState: AuthState = {
-      isAuthenticated: !!this.currentUser,
-      currentUser: this.currentUser ? this.mapFirebaseUserToAppUser(this.currentUser) : null,
-      isLoading: false,
-      onboardingCompleted: this.onboardingCompleted
-    };
-    callback(currentState);
-    
+
+    // Immediately call with current state (async)
+    this.notifyListeners();
+
     // Return unsubscribe function
     return () => {
       const index = this.authStateListeners.indexOf(callback);
@@ -114,7 +112,42 @@ class AuthService {
   }
 
   public getCurrentUser(): User | null {
-    return this.currentUser ? this.mapFirebaseUserToAppUser(this.currentUser) : null;
+    // Return cached user data synchronously
+    if (!this.currentUser) return null;
+
+    // Return basic user data from Firebase Auth (synchronous)
+    return {
+      id: this.currentUser.uid,
+      name: this.currentUser.displayName || this.currentUser.email?.split("@")[0] || "User",
+      email: this.currentUser.email || "",
+      profilePicture: this.currentUser.photoURL,
+      createdAt: new Date(),
+      joinedAt: new Date(),
+      isActive: true,
+      preferences: {
+        currency: "USD",
+        language: "en",
+        notifications: true,
+        privacySettings: {
+          showInCommunity: true,
+          showDependencyScore: true,
+          showActivityLevel: true,
+          allowSearchByEmail: true,
+        },
+      },
+    };
+  }
+
+  public async getCurrentUserFromFirestore(): Promise<User | null> {
+    // Get fresh user data from Firestore (asynchronous)
+    if (!this.currentUser) return null;
+
+    try {
+      return await this.mapFirebaseUserToAppUser(this.currentUser);
+    } catch (error) {
+      console.warn("⚠️ Failed to get current user from Firestore:", error);
+      return null;
+    }
   }
 
   public isAuthenticated(): boolean {
@@ -129,15 +162,15 @@ class AuthService {
       // Update last active timestamp
       await this.updateUserLastActive(user.uid);
 
-      return { 
-        success: true, 
-        user: this.mapFirebaseUserToAppUser(user) 
+      return {
+        success: true,
+        user: await this.mapFirebaseUserToAppUser(user),
       };
     } catch (error: any) {
-      console.error('❌ Sign in failed:', error);
-      return { 
-        success: false, 
-        error: this.getUserFriendlyErrorMessage(error.code) 
+      console.error("❌ Sign in failed:", error);
+      return {
+        success: false,
+        error: this.getUserFriendlyErrorMessage(error.code),
       };
     }
   }
@@ -156,32 +189,32 @@ class AuthService {
       // Create user document in Firestore
       await this.createUserDocument(user.uid, {
         email: user.email!,
-        displayName: name,
+        name: name, // Use 'name' instead of 'displayName' to match User interface
         createdAt: serverTimestamp(),
         lastActiveAt: serverTimestamp(),
         isActive: true,
         preferences: {
-          currency: 'USD',
-          language: 'en',
+          currency: "USD",
+          language: "en",
           notifications: true,
           privacySettings: {
             showInCommunity: true,
             showDependencyScore: true,
             showActivityLevel: true,
-            allowSearchByEmail: true
-          }
-        }
+            allowSearchByEmail: true,
+          },
+        },
       });
 
-      return { 
-        success: true, 
-        user: this.mapFirebaseUserToAppUser(user) 
+      return {
+        success: true,
+        user: await this.mapFirebaseUserToAppUser(user),
       };
     } catch (error: any) {
-      console.error('❌ Sign up failed:', error);
-      return { 
-        success: false, 
-        error: this.getUserFriendlyErrorMessage(error.code) 
+      console.error("❌ Sign up failed:", error);
+      return {
+        success: false,
+        error: this.getUserFriendlyErrorMessage(error.code),
       };
     }
   }
@@ -189,9 +222,9 @@ class AuthService {
   public async signOut(): Promise<void> {
     try {
       await signOut(this.auth);
-      console.log('✅ User signed out successfully');
+      console.log("✅ User signed out successfully");
     } catch (error) {
-      console.error('❌ Sign out failed:', error);
+      console.error("❌ Sign out failed:", error);
       throw error;
     }
   }
@@ -201,10 +234,10 @@ class AuthService {
       await sendPasswordResetEmail(this.auth, email);
       return { success: true };
     } catch (error: any) {
-      console.error('❌ Password reset failed:', error);
-      return { 
-        success: false, 
-        error: this.getUserFriendlyErrorMessage(error.code) 
+      console.error("❌ Password reset failed:", error);
+      return {
+        success: false,
+        error: this.getUserFriendlyErrorMessage(error.code),
       };
     }
   }
@@ -213,33 +246,33 @@ class AuthService {
     try {
       const cred = await signInAnonymously(this.auth);
       const user = cred.user;
-      
+
       // Create minimal user document if missing
-      const userDoc = await getDoc(doc(db, 'users', user.uid));
+      const userDoc = await getDoc(doc(db, "users", user.uid));
       if (!userDoc.exists()) {
         await this.createUserDocument(user.uid, {
           email: null,
-          displayName: 'Demo User',
+          name: "Demo User", // Use 'name' instead of 'displayName'
           createdAt: serverTimestamp(),
           lastActiveAt: serverTimestamp(),
           isActive: true,
-          preferences: { 
-            currency: 'USD', 
-            language: 'en', 
-            notifications: true 
-          }
+          preferences: {
+            currency: "USD",
+            language: "en",
+            notifications: true,
+          },
         });
       }
-      
-      return { 
-        success: true, 
-        user: this.mapFirebaseUserToAppUser(user) 
+
+      return {
+        success: true,
+        user: await this.mapFirebaseUserToAppUser(user),
       };
     } catch (error: any) {
-      console.error('❌ Guest sign in failed:', error);
-      return { 
-        success: false, 
-        error: this.getUserFriendlyErrorMessage(error.code) 
+      console.error("❌ Guest sign in failed:", error);
+      return {
+        success: false,
+        error: this.getUserFriendlyErrorMessage(error.code),
       };
     }
   }
@@ -249,9 +282,9 @@ class AuthService {
       await this.setOnboardingStatus(true);
       this.onboardingCompleted = true;
       this.notifyListeners();
-      console.log('✅ Onboarding completed');
+      console.log("✅ Onboarding completed");
     } catch (error) {
-      console.error('❌ Failed to complete onboarding:', error);
+      console.error("❌ Failed to complete onboarding:", error);
       throw error;
     }
   }
@@ -259,9 +292,9 @@ class AuthService {
   public async getOnboardingStatus(): Promise<boolean> {
     try {
       const status = await this.getOnboardingStatusFromStorage();
-      return status === 'true';
+      return status === "true";
     } catch (error) {
-      console.error('❌ Failed to get onboarding status:', error);
+      console.error("❌ Failed to get onboarding status:", error);
       return false;
     }
   }
@@ -269,77 +302,126 @@ class AuthService {
   // Private helper methods
   private async createUserDocument(userId: string, userData: any): Promise<void> {
     try {
-      const userRef = doc(db, 'users', userId);
+      const userRef = doc(db, "users", userId);
       await setDoc(userRef, {
         ...userData,
         id: userId,
         createdAt: serverTimestamp(),
-        lastActiveAt: serverTimestamp()
+        lastActiveAt: serverTimestamp(),
       });
-      console.log('✅ User document created successfully');
+      console.log("✅ User document created successfully");
     } catch (error) {
-      console.error('❌ Failed to create user document:', error);
+      console.error("❌ Failed to create user document:", error);
       throw error;
     }
   }
 
   private async updateUserLastActive(userId: string): Promise<void> {
     try {
-      const userRef = doc(db, 'users', userId);
+      const userRef = doc(db, "users", userId);
       await setDoc(userRef, { lastActiveAt: serverTimestamp() }, { merge: true });
     } catch (error) {
-      console.error('❌ Failed to update user last active:', error);
+      console.error("❌ Failed to update user last active:", error);
     }
   }
 
-  private mapFirebaseUserToAppUser(firebaseUser: FirebaseUser): User {
+  private async mapFirebaseUserToAppUser(firebaseUser: FirebaseUser): Promise<User> {
+    try {
+      // Try to get the actual user document from Firestore
+      const userDoc = await getDoc(doc(db, "users", firebaseUser.uid));
+
+      if (userDoc.exists()) {
+        const userData = userDoc.data();
+        return {
+          id: firebaseUser.uid,
+          name:
+            userData.name ||
+            userData.displayName ||
+            firebaseUser.displayName ||
+            firebaseUser.email?.split("@")[0] ||
+            "User",
+          email: userData.email || firebaseUser.email || "",
+          profilePicture: userData.profilePicture || firebaseUser.photoURL,
+          createdAt: userData.createdAt?.toDate() || new Date(),
+          joinedAt: userData.joinedAt?.toDate() || new Date(),
+          isActive: userData.isActive ?? true,
+          preferences: userData.preferences || {
+            currency: "USD",
+            language: "en",
+            notifications: true,
+            privacySettings: {
+              showInCommunity: true,
+              showDependencyScore: true,
+              showActivityLevel: true,
+              allowSearchByEmail: true,
+            },
+          },
+        };
+      }
+    } catch (error) {
+      console.warn("⚠️ Failed to fetch user document from Firestore:", error);
+    }
+
+    // Fallback to basic user data if Firestore fetch fails
     return {
       id: firebaseUser.uid,
-      name: firebaseUser.displayName || firebaseUser.email || 'User',
-      email: firebaseUser.email || '',
+      name: firebaseUser.displayName || firebaseUser.email?.split("@")[0] || "User",
+      email: firebaseUser.email || "",
+      profilePicture: firebaseUser.photoURL,
       createdAt: new Date(),
+      joinedAt: new Date(),
       isActive: true,
-      joinedAt: new Date()
+      preferences: {
+        currency: "USD",
+        language: "en",
+        notifications: true,
+        privacySettings: {
+          showInCommunity: true,
+          showDependencyScore: true,
+          showActivityLevel: true,
+          allowSearchByEmail: true,
+        },
+      },
     };
   }
 
   private getUserFriendlyErrorMessage(errorCode: string): string {
     switch (errorCode) {
-      case 'auth/user-not-found':
-        return 'No account found with this email address';
-      case 'auth/wrong-password':
-        return 'Incorrect password';
-      case 'auth/email-already-in-use':
-        return 'An account with this email already exists';
-      case 'auth/weak-password':
-        return 'Password should be at least 6 characters';
-      case 'auth/invalid-email':
-        return 'Please enter a valid email address';
-      case 'auth/too-many-requests':
-        return 'Too many failed attempts. Please try again later';
-      case 'auth/network-request-failed':
-        return 'Network error. Please check your connection';
+      case "auth/user-not-found":
+        return "No account found with this email address";
+      case "auth/wrong-password":
+        return "Incorrect password";
+      case "auth/email-already-in-use":
+        return "An account with this email already exists";
+      case "auth/weak-password":
+        return "Password should be at least 6 characters";
+      case "auth/invalid-email":
+        return "Please enter a valid email address";
+      case "auth/too-many-requests":
+        return "Too many failed attempts. Please try again later";
+      case "auth/network-request-failed":
+        return "Network error. Please check your connection";
       default:
-        return 'An error occurred. Please try again';
+        return "An error occurred. Please try again";
     }
   }
 
   private async setOnboardingStatus(completed: boolean): Promise<void> {
     try {
-      const AsyncStorage = await import('@react-native-async-storage/async-storage');
-      await AsyncStorage.default.setItem('onboarding_completed', completed ? 'true' : 'false');
+      const AsyncStorage = await import("@react-native-async-storage/async-storage");
+      await AsyncStorage.default.setItem("onboarding_completed", completed ? "true" : "false");
     } catch (error) {
-      console.error('❌ Failed to set onboarding status:', error);
+      console.error("❌ Failed to set onboarding status:", error);
       throw error;
     }
   }
 
   private async getOnboardingStatusFromStorage(): Promise<string | null> {
     try {
-      const AsyncStorage = await import('@react-native-async-storage/async-storage');
-      return await AsyncStorage.default.getItem('onboarding_completed');
+      const AsyncStorage = await import("@react-native-async-storage/async-storage");
+      return await AsyncStorage.default.getItem("onboarding_completed");
     } catch (error) {
-      console.error('❌ Failed to get onboarding status from storage:', error);
+      console.error("❌ Failed to get onboarding status from storage:", error);
       return null;
     }
   }
