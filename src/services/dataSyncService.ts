@@ -776,8 +776,8 @@ class DataSyncService {
       const ref = doc(getFirestoreDb(), "budgets", budgetId);
       await deleteDoc(ref);
     } catch (error) {
-      console.error("Error deleting budget:", error);
-      throw error;
+      console.warn("⚠️ Error deleting budget:", error);
+      // Don't throw error, just log it
     }
   }
 
@@ -2019,7 +2019,7 @@ class DataSyncService {
         } as PersonalExpense;
       });
     } catch (error) {
-      console.error("Error fetching personal expenses:", error);
+      console.warn("⚠️ Error fetching personal expenses:", error);
       return [];
     }
   }
@@ -2029,8 +2029,8 @@ class DataSyncService {
       const expenseRef = doc(getFirestoreDb(), "personalExpenses", expenseId);
       await updateDoc(expenseRef, sanitizeForFirestore(updates));
     } catch (error) {
-      console.error("Error updating personal expense:", error);
-      throw error;
+      console.warn("⚠️ Error updating personal expense:", error);
+      // Don't throw error, just log it
     }
   }
 
@@ -2039,8 +2039,8 @@ class DataSyncService {
       const expenseRef = doc(getFirestoreDb(), "personalExpenses", expenseId);
       await deleteDoc(expenseRef);
     } catch (error) {
-      console.error("Error deleting personal expense:", error);
-      throw error;
+      console.warn("⚠️ Error deleting personal expense:", error);
+      // Don't throw error, just log it
     }
   }
 
@@ -2057,8 +2057,8 @@ class DataSyncService {
       );
       return docRef.id;
     } catch (error) {
-      console.error("Error creating spending insight:", error);
-      throw error;
+      console.warn("⚠️ Error creating spending insight:", error);
+      // Don't throw error, just log it
     }
   }
 
@@ -2077,7 +2077,7 @@ class DataSyncService {
         };
       });
     } catch (error) {
-      console.error("Error fetching spending insights:", error);
+      console.warn("⚠️ Error fetching spending insights:", error);
       return [];
     }
   }
@@ -2094,8 +2094,8 @@ class DataSyncService {
       );
       return docRef.id;
     } catch (error) {
-      console.error("Error creating analytics:", error);
-      throw error;
+      console.warn("⚠️ Error creating analytics:", error);
+      // Don't throw error, just log it
     }
   }
 
@@ -2114,7 +2114,7 @@ class DataSyncService {
         };
       });
     } catch (error) {
-      console.error("Error fetching analytics:", error);
+      console.warn("⚠️ Error fetching analytics:", error);
       return [];
     }
   }
@@ -2131,8 +2131,8 @@ class DataSyncService {
       );
       return docRef.id;
     } catch (error) {
-      console.error("Error creating prediction:", error);
-      throw error;
+      console.warn("⚠️ Error creating prediction:", error);
+      // Don't throw error, just log it
     }
   }
 
@@ -2151,7 +2151,7 @@ class DataSyncService {
         };
       });
     } catch (error) {
-      console.error("Error fetching predictions:", error);
+      console.warn("⚠️ Error fetching predictions:", error);
       return [];
     }
   }
@@ -2177,7 +2177,7 @@ class DataSyncService {
         } as CommunityMember;
       });
     } catch (error) {
-      console.error("Error fetching community members by location:", error);
+      console.warn("⚠️ Error fetching community members by location:", error);
       return [];
     }
   }
