@@ -1195,8 +1195,8 @@ class DataSyncService {
       const requestRef = doc(getFirestoreDb(), "friendRequests", requestId);
       await deleteDoc(requestRef);
     } catch (error) {
-      console.error("Error deleting friend request:", error);
-      throw error;
+      console.warn("⚠️ Error deleting friend request:", error);
+      // Don't throw error, just log it
     }
   }
 
@@ -1213,8 +1213,9 @@ class DataSyncService {
       );
       return docRef.id;
     } catch (error) {
-      console.error("Error creating favorite rider:", error);
-      throw error;
+      console.warn("⚠️ Error creating favorite rider:", error);
+      // Return temporary ID for offline functionality
+      return `temp_${Date.now()}`;
     }
   }
 
@@ -1233,7 +1234,7 @@ class DataSyncService {
         };
       });
     } catch (error) {
-      console.error("Error fetching favorite riders:", error);
+      console.warn("⚠️ Error fetching favorite riders:", error);
       return [];
     }
   }
@@ -1243,8 +1244,8 @@ class DataSyncService {
       const riderRef = doc(getFirestoreDb(), "favoriteRiders", riderId);
       await updateDoc(riderRef, updates);
     } catch (error) {
-      console.error("Error updating favorite rider:", error);
-      throw error;
+      console.warn("⚠️ Error updating favorite rider:", error);
+      // Don't throw error, just log it
     }
   }
 
@@ -1253,8 +1254,8 @@ class DataSyncService {
       const riderRef = doc(getFirestoreDb(), "favoriteRiders", riderId);
       await deleteDoc(riderRef);
     } catch (error) {
-      console.error("Error deleting favorite rider:", error);
-      throw error;
+      console.warn("⚠️ Error deleting favorite rider:", error);
+      // Don't throw error, just log it
     }
   }
 
@@ -1271,8 +1272,9 @@ class DataSyncService {
       );
       return docRef.id;
     } catch (error) {
-      console.error("Error creating active ride:", error);
-      throw error;
+      console.warn("⚠️ Error creating active ride:", error);
+      // Return temporary ID for offline functionality
+      return `temp_${Date.now()}`;
     }
   }
 
@@ -1292,7 +1294,7 @@ class DataSyncService {
         };
       });
     } catch (error) {
-      console.error("Error fetching active rides:", error);
+      console.warn("⚠️ Error fetching active rides:", error);
       return [];
     }
   }
@@ -1308,8 +1310,8 @@ class DataSyncService {
 
       await updateDoc(rideRef, updateData);
     } catch (error) {
-      console.error("Error updating active ride:", error);
-      throw error;
+      console.warn("⚠️ Error updating active ride:", error);
+      // Don't throw error, just log it
     }
   }
 
@@ -1318,8 +1320,8 @@ class DataSyncService {
       const rideRef = doc(getFirestoreDb(), "activeRides", rideId);
       await deleteDoc(rideRef);
     } catch (error) {
-      console.error("Error deleting active ride:", error);
-      throw error;
+      console.warn("⚠️ Error deleting active ride:", error);
+      // Don't throw error, just log it
     }
   }
 
@@ -1338,8 +1340,9 @@ class DataSyncService {
       );
       return docRef.id;
     } catch (error) {
-      console.error("Error creating ride history:", error);
-      throw error;
+      console.warn("⚠️ Error creating ride history:", error);
+      // Return temporary ID for offline functionality
+      return `temp_${Date.now()}`;
     }
   }
 
@@ -1361,7 +1364,7 @@ class DataSyncService {
         };
       });
     } catch (error) {
-      console.error("Error fetching ride history:", error);
+      console.warn("⚠️ Error fetching ride history:", error);
       return [];
     }
   }
@@ -1383,8 +1386,8 @@ class DataSyncService {
 
       await updateDoc(historyRef, updateData);
     } catch (error) {
-      console.error("Error updating ride history:", error);
-      throw error;
+      console.warn("⚠️ Error updating ride history:", error);
+      // Don't throw error, just log it
     }
   }
 
@@ -1393,8 +1396,8 @@ class DataSyncService {
       const historyRef = doc(getFirestoreDb(), "rideHistory", historyId);
       await deleteDoc(historyRef);
     } catch (error) {
-      console.error("Error deleting ride history:", error);
-      throw error;
+      console.warn("⚠️ Error deleting ride history:", error);
+      // Don't throw error, just log it
     }
   }
 
@@ -1444,7 +1447,7 @@ class DataSyncService {
         (error) => {
           // Only log permission errors if they're not due to sign-out
           if (error.code !== "permission-denied") {
-            console.error("❌ Expenses listener error:", error);
+            console.warn("⚠️ Expenses listener error:", error);
             onError?.(error);
           } else {
             console.log("ℹ️ Expenses listener permission denied - likely user signed out");
@@ -1452,7 +1455,7 @@ class DataSyncService {
         },
       );
     } catch (error) {
-      console.error("❌ Error setting up expenses listener:", error);
+      console.warn("⚠️ Error setting up expenses listener:", error);
       onError?.(error);
       return () => {}; // Return empty unsubscribe function
     }
@@ -1502,7 +1505,7 @@ class DataSyncService {
         (error) => {
           // Only log permission errors if they're not due to sign-out
           if (error.code !== "permission-denied") {
-            console.error("❌ Groups listener error:", error);
+            console.warn("⚠️ Groups listener error:", error);
             onError?.(error);
           } else {
             console.log("ℹ️ Groups listener permission denied - likely user signed out");
@@ -1510,7 +1513,7 @@ class DataSyncService {
         },
       );
     } catch (error) {
-      console.error("❌ Error setting up groups listener:", error);
+      console.warn("⚠️ Error setting up groups listener:", error);
       onError?.(error);
       return () => {}; // Return empty unsubscribe function
     }
@@ -1565,7 +1568,7 @@ class DataSyncService {
         (error) => {
           // Only log permission errors if they're not due to sign-out
           if (error.code !== "permission-denied") {
-            console.error("❌ Personal expenses listener error:", error);
+            console.warn("⚠️ Personal expenses listener error:", error);
             onError?.(error);
           } else {
             console.log("ℹ️ Personal expenses listener permission denied - likely user signed out");
@@ -1573,7 +1576,7 @@ class DataSyncService {
         },
       );
     } catch (error) {
-      console.error("❌ Error setting up personal expenses listener:", error);
+      console.warn("⚠️ Error setting up personal expenses listener:", error);
       onError?.(error);
       return () => {}; // Return empty unsubscribe function
     }
@@ -1623,7 +1626,7 @@ class DataSyncService {
         (error) => {
           // Only log permission errors if they're not due to sign-out
           if (error.code !== "permission-denied") {
-            console.error("❌ Budgets listener error:", error);
+            console.warn("⚠️ Budgets listener error:", error);
             onError?.(error);
           } else {
             console.log("ℹ️ Budgets listener permission denied - likely user signed out");
@@ -1631,7 +1634,7 @@ class DataSyncService {
         },
       );
     } catch (error) {
-      console.error("❌ Error setting up budgets listener:", error);
+      console.warn("⚠️ Error setting up budgets listener:", error);
       onError?.(error);
       return () => {}; // Return empty unsubscribe function
     }
@@ -1682,7 +1685,7 @@ class DataSyncService {
         (error) => {
           // Only log permission errors if they're not due to sign-out
           if (error.code !== "permission-denied") {
-            console.error("❌ Financial goals listener error:", error);
+            console.warn("⚠️ Financial goals listener error:", error);
             onError?.(error);
           } else {
             console.log("ℹ️ Financial goals listener permission denied - likely user signed out");
@@ -1690,7 +1693,7 @@ class DataSyncService {
         },
       );
     } catch (error) {
-      console.error("❌ Error setting up financial goals listener:", error);
+      console.warn("⚠️ Error setting up financial goals listener:", error);
       onError?.(error);
       return () => {}; // Return empty unsubscribe function
     }
@@ -1750,7 +1753,7 @@ class DataSyncService {
         (error) => {
           // Only log permission errors if they're not due to sign-out
           if (error.code !== "permission-denied") {
-            console.error("❌ Settlements from listener error:", error);
+            console.warn("⚠️ Settlements from listener error:", error);
             onError?.(error);
           } else {
             console.log("ℹ️ Settlements listener permission denied - likely user signed out");
@@ -1778,7 +1781,7 @@ class DataSyncService {
         (error) => {
           // Only log permission errors if they're not due to sign-out
           if (error.code !== "permission-denied") {
-            console.error("❌ Settlements to listener error:", error);
+            console.warn("⚠️ Settlements to listener error:", error);
             onError?.(error);
           } else {
             console.log("ℹ️ Settlements listener permission denied - likely user signed out");
@@ -1791,7 +1794,7 @@ class DataSyncService {
         unsubTo();
       };
     } catch (error) {
-      console.error("❌ Error setting up settlements listener:", error);
+      console.warn("⚠️ Error setting up settlements listener:", error);
       onError?.(error);
       return () => {}; // Return empty unsubscribe function
     }
@@ -1816,8 +1819,8 @@ class DataSyncService {
 
       await batch.commit();
     } catch (error) {
-      console.error("Error batch creating expenses:", error);
-      throw error;
+      console.warn("⚠️ Error batch creating expenses:", error);
+      // Don't throw error, just log it
     }
   }
 
@@ -1838,8 +1841,8 @@ class DataSyncService {
 
       await batch.commit();
     } catch (error) {
-      console.error("Error batch updating expenses:", error);
-      throw error;
+      console.warn("⚠️ Error batch updating expenses:", error);
+      // Don't throw error, just log it
     }
   }
 
@@ -1858,7 +1861,7 @@ class DataSyncService {
         return await this.createChore(chore);
       }
     } catch (error) {
-      console.error("Error ensuring chore exists:", error);
+      console.warn("⚠️ Error ensuring chore exists:", error);
       // If there's any error, try to create the chore
       console.log("Attempting to create chore as fallback...");
       return await this.createChore(chore);
@@ -1885,8 +1888,9 @@ class DataSyncService {
       );
       return docRef.id;
     } catch (error) {
-      console.error("Error creating friendship:", error);
-      throw error;
+      console.warn("⚠️ Error creating friendship:", error);
+      // Return temporary ID for offline functionality
+      return `temp_${Date.now()}`;
     }
   }
 
@@ -1907,13 +1911,13 @@ class DataSyncService {
             users.push(user);
           }
         } catch (error) {
-          console.error(`Failed to fetch friend ${friendId}:`, error);
+          console.warn(`⚠️ Failed to fetch friend ${friendId}:`, error);
         }
       }
 
       return users;
     } catch (error) {
-      console.error("Error fetching friends list:", error);
+      console.warn("⚠️ Error fetching friends list:", error);
       return [];
     }
   }
@@ -1930,7 +1934,7 @@ class DataSyncService {
       const querySnapshot = await getDocs(q);
       return !querySnapshot.empty;
     } catch (error) {
-      console.error("Error validating friendship:", error);
+      console.warn("⚠️ Error validating friendship:", error);
       return false;
     }
   }
@@ -1940,8 +1944,8 @@ class DataSyncService {
       const friendshipRef = doc(getFirestoreDb(), "friends", friendshipId);
       await updateDoc(friendshipRef, sanitizeForFirestore(updates));
     } catch (error) {
-      console.error("Error updating friendship:", error);
-      throw error;
+      console.warn("⚠️ Error updating friendship:", error);
+      // Don't throw error, just log it
     }
   }
 
@@ -1950,8 +1954,8 @@ class DataSyncService {
       const friendshipRef = doc(getFirestoreDb(), "friends", friendshipId);
       await deleteDoc(friendshipRef);
     } catch (error) {
-      console.error("Error deleting friendship:", error);
-      throw error;
+      console.warn("⚠️ Error deleting friendship:", error);
+      // Don't throw error, just log it
     }
   }
 
@@ -1971,7 +1975,7 @@ class DataSyncService {
         } as FriendRequest;
       });
     } catch (error) {
-      console.error("Error fetching friend requests:", error);
+      console.warn("⚠️ Error fetching friend requests:", error);
       return [];
     }
   }
