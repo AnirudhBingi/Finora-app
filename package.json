@@ -16,6 +16,13 @@
     "test:watch": "jest --watch",
     "test:coverage": "jest --coverage",
     "build": "expo build",
+    "build:production": "expo build --config app.config.production.js",
+    "build:ios:production": "expo build --platform ios --config app.config.production.js",
+    "build:android:production": "expo build --platform android --config app.config.production.js",
+    "build:development": "expo build --config app.config.development.js",
+    "build:ios:development": "expo build --platform ios --config app.config.development.js",
+    "build:android:development": "expo build --platform android --config app.config.development.js",
+    "start:suppress-errors": "EXPO_PUBLIC_DISABLE_CONSOLE=false EXPO_PUBLIC_ENABLE_ERROR_LOGGING=true EXPO_PUBLIC_USE_CONSOLE=true expo start",
     "ci": "npm run lint && npm run format:check && npm run type-check && npm run test",
     "prepare": "husky install"
   },

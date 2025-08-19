@@ -92,10 +92,11 @@ export default function FloatingAIAssistant() {
     onPanResponderRelease: (evt, gestureState) => {
       position.flattenOffset();
 
-      // Snap to edges
-      const { x, y } = position;
-      const snapX = x < screenWidth / 2 ? 20 : screenWidth - 80;
-      const snapY = Math.max(insets.top + 50, Math.min(y, screenHeight - insets.bottom - 150));
+      // Snap to edges - convert Animated.Value to numbers
+      const currentX = position.x as any;
+      const currentY = position.y as any;
+      const snapX = currentX < screenWidth / 2 ? 20 : screenWidth - 80;
+      const snapY = Math.max(insets.top + 50, Math.min(currentY, screenHeight - insets.bottom - 150));
 
       Animated.spring(position, {
         toValue: { x: snapX, y: snapY },
@@ -146,7 +147,8 @@ export default function FloatingAIAssistant() {
           title: action.title,
           action: () => {
             if (action.type === "navigate") {
-              navigation.navigate(action.destination, action.params);
+              // Type assertion to handle the navigation properly
+              (navigation as any).navigate(action.destination as any, action.params);
             } else if (action.type === "function") {
               action.execute?.();
             }

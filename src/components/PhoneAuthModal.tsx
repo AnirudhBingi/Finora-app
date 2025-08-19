@@ -206,9 +206,9 @@ export default function PhoneAuthModal({ visible, onClose, onSuccess }: PhoneAut
           {/* Header */}
           <View style={styles.header}>
             <TouchableOpacity onPress={onClose} style={styles.closeButton}>
-              <Ionicons name="close" size={24} color={colors.text} />
+              <Ionicons name="close" size={24} color={colors.textPrimary} />
             </TouchableOpacity>
-            <Text style={[styles.title, { color: colors.text }]}>
+            <Text style={[styles.title, { color: colors.textPrimary }]}>
               {step === "phone" ? "Phone Verification" : "Enter Code"}
             </Text>
             <View style={styles.headerSpacer} />
@@ -229,14 +229,14 @@ export default function PhoneAuthModal({ visible, onClose, onSuccess }: PhoneAut
               </Text>
 
               <View style={styles.inputContainer}>
-                <Text style={[styles.label, { color: colors.text }]}>Phone Number</Text>
+                <Text style={[styles.label, { color: colors.textPrimary }]}>Phone Number</Text>
                 <TextInput
                   style={[
                     styles.input,
                     {
                       backgroundColor: colors.surface,
                       borderColor: colors.border,
-                      color: colors.text,
+                      color: colors.textPrimary,
                     },
                   ]}
                   value={phoneNumber}
@@ -276,14 +276,14 @@ export default function PhoneAuthModal({ visible, onClose, onSuccess }: PhoneAut
               </Text>
 
               <View style={styles.inputContainer}>
-                <Text style={[styles.label, { color: colors.text }]}>Verification Code</Text>
+                <Text style={[styles.label, { color: colors.textPrimary }]}>Verification Code</Text>
                 <TextInput
                   style={[
                     styles.input,
                     {
                       backgroundColor: colors.surface,
                       borderColor: colors.border,
-                      color: colors.text,
+                      color: colors.textPrimary,
                     },
                   ]}
                   value={verificationCode}
