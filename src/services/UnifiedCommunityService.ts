@@ -69,7 +69,6 @@ export class UnifiedCommunityService {
       console.log("✅ Community post created successfully:", postId);
       return postId;
     } catch (error) {
-      console.error("❌ Failed to create community post:", error);
       throw error;
     }
   }
@@ -85,35 +84,35 @@ export class UnifiedCommunityService {
     limit?: number;
   }): Promise<CommunityPost[]> {
     try {
-      let query = firestoreService.createQuery("community_posts");
+      const queryFilters: Array<{ field: string; operator: any; value: any }> = [
+        { field: "isActive", operator: "==", value: true },
+      ];
 
       if (filters?.type && filters.type !== "all") {
-        query = query.where("type", "==", filters.type);
+        queryFilters.push({ field: "type", operator: "==", value: filters.type });
       }
 
       if (filters?.userId) {
-        query = query.where("userId", "==", filters.userId);
+        queryFilters.push({ field: "userId", operator: "==", value: filters.userId });
       }
 
       if (filters?.category) {
-        query = query.where("tags", "array-contains", filters.category);
+        queryFilters.push({ field: "tags", operator: "array-contains", value: filters.category });
       }
 
       if (filters?.location) {
-        query = query.where("location.city", "==", filters.location);
+        queryFilters.push({ field: "location.city", operator: "==", value: filters.location });
       }
 
-      query = query.where("isActive", "==", true);
-      query = query.orderBy("createdAt", "desc");
-
-      if (filters?.limit) {
-        query = query.limit(filters.limit);
-      }
-
-      const posts = await firestoreService.queryDocuments(query);
+      const posts = await firestoreService.queryDocuments(
+        "community_posts",
+        queryFilters,
+        "createdAt",
+        "desc",
+        filters?.limit,
+      );
       return posts as CommunityPost[];
     } catch (error) {
-      console.error("❌ Failed to get community posts:", error);
       return [];
     }
   }
@@ -198,32 +197,33 @@ export class UnifiedCommunityService {
     limit?: number;
   }): Promise<RoomListing[]> {
     try {
-      let query = firestoreService.createQuery("room_listings");
+      const queryFilters: Array<{ field: string; operator: any; value: any }> = [
+        { field: "status", operator: "==", value: "active" },
+      ];
 
       if (filters?.city) {
-        query = query.where("city", "==", filters.city);
+        queryFilters.push({ field: "city", operator: "==", value: filters.city });
       }
 
       if (filters?.state) {
-        query = query.where("state", "==", filters.state);
+        queryFilters.push({ field: "state", operator: "==", value: filters.state });
       }
 
       if (filters?.maxRent) {
-        query = query.where("rent", "<=", filters.maxRent);
+        queryFilters.push({ field: "rent", operator: "<=", value: filters.maxRent });
       }
 
       if (filters?.roomType) {
-        query = query.where("roomType", "==", filters.roomType);
+        queryFilters.push({ field: "roomType", operator: "==", value: filters.roomType });
       }
 
-      query = query.where("status", "==", "active");
-      query = query.orderBy("createdAt", "desc");
-
-      if (filters?.limit) {
-        query = query.limit(filters.limit);
-      }
-
-      const listings = await firestoreService.queryDocuments(query);
+      const listings = await firestoreService.queryDocuments(
+        "room_listings",
+        queryFilters,
+        "createdAt",
+        "desc",
+        filters?.limit,
+      );
       return listings as RoomListing[];
     } catch (error) {
       console.error("❌ Failed to get room listings:", error);
@@ -278,32 +278,33 @@ export class UnifiedCommunityService {
     limit?: number;
   }): Promise<MarketplaceItem[]> {
     try {
-      let query = firestoreService.createQuery("marketplace_items");
+      const queryFilters: Array<{ field: string; operator: any; value: any }> = [
+        { field: "status", operator: "==", value: "active" },
+      ];
 
       if (filters?.category) {
-        query = query.where("category", "==", filters.category);
+        queryFilters.push({ field: "category", operator: "==", value: filters.category });
       }
 
       if (filters?.maxPrice) {
-        query = query.where("price", "<=", filters.maxPrice);
+        queryFilters.push({ field: "price", operator: "<=", value: filters.maxPrice });
       }
 
       if (filters?.condition) {
-        query = query.where("condition", "==", filters.condition);
+        queryFilters.push({ field: "condition", operator: "==", value: filters.condition });
       }
 
       if (filters?.userId) {
-        query = query.where("userId", "==", filters.userId);
+        queryFilters.push({ field: "userId", operator: "==", value: filters.userId });
       }
 
-      query = query.where("status", "==", "active");
-      query = query.orderBy("createdAt", "desc");
-
-      if (filters?.limit) {
-        query = query.limit(filters.limit);
-      }
-
-      const items = await firestoreService.queryDocuments(query);
+      const items = await firestoreService.queryDocuments(
+        "marketplace_items",
+        queryFilters,
+        "createdAt",
+        "desc",
+        filters?.limit,
+      );
       return items as MarketplaceItem[];
     } catch (error) {
       console.error("❌ Failed to get marketplace items:", error);
@@ -345,28 +346,29 @@ export class UnifiedCommunityService {
     limit?: number;
   }): Promise<RoommateSearch[]> {
     try {
-      let query = firestoreService.createQuery("roommate_searches");
+      const queryFilters: Array<{ field: string; operator: any; value: any }> = [
+        { field: "status", operator: "==", value: "active" },
+      ];
 
       if (filters?.city) {
-        query = query.where("location.city", "==", filters.city);
+        queryFilters.push({ field: "location.city", operator: "==", value: filters.city });
       }
 
       if (filters?.maxBudget) {
-        query = query.where("budget.max", "<=", filters.maxBudget);
+        queryFilters.push({ field: "budget.max", operator: "<=", value: filters.maxBudget });
       }
 
       if (filters?.moveInDate) {
-        query = query.where("moveInDate", ">=", filters.moveInDate);
+        queryFilters.push({ field: "moveInDate", operator: ">=", value: filters.moveInDate });
       }
 
-      query = query.where("status", "==", "active");
-      query = query.orderBy("createdAt", "desc");
-
-      if (filters?.limit) {
-        query = query.limit(filters.limit);
-      }
-
-      const searches = await firestoreService.queryDocuments(query);
+      const searches = await firestoreService.queryDocuments(
+        "roommate_searches",
+        queryFilters,
+        "createdAt",
+        "desc",
+        filters?.limit,
+      );
       return searches as RoommateSearch[];
     } catch (error) {
       console.error("❌ Failed to get roommate searches:", error);
@@ -385,27 +387,27 @@ export class UnifiedCommunityService {
     limit?: number;
   }): Promise<CommunityMember[]> {
     try {
-      let query = firestoreService.createQuery("community_members");
+      const queryFilters: Array<{ field: string; operator: any; value: any }> = [
+        { field: "isActive", operator: "==", value: true },
+      ];
 
       if (filters?.city) {
-        query = query.where("location.city", "==", filters.city);
+        queryFilters.push({ field: "location.city", operator: "==", value: filters.city });
       }
 
       if (filters?.interests && filters.interests.length > 0) {
-        query = query.where("interests", "array-contains-any", filters.interests);
+        queryFilters.push({ field: "interests", operator: "array-contains-any", value: filters.interests });
       }
 
-      query = query.where("isActive", "==", true);
-      query = query.orderBy("reliabilityScore", "desc");
-
-      if (filters?.limit) {
-        query = query.limit(filters.limit);
-      }
-
-      const members = await firestoreService.queryDocuments(query);
+      const members = await firestoreService.queryDocuments(
+        "community_members",
+        queryFilters,
+        "reliabilityScore",
+        "desc",
+        filters?.limit,
+      );
       return members as CommunityMember[];
     } catch (error) {
-      console.error("❌ Failed to get community members:", error);
       return [];
     }
   }
@@ -466,12 +468,12 @@ export class UnifiedCommunityService {
    */
   async getUserBadges(userId: string): Promise<CommunityBadge[]> {
     try {
-      const query = firestoreService
-        .createQuery("community_badges")
-        .where("userId", "==", userId)
-        .where("isActive", "==", true);
+      const queryFilters: Array<{ field: string; operator: any; value: any }> = [
+        { field: "userId", operator: "==", value: userId },
+        { field: "isActive", operator: "==", value: true },
+      ];
 
-      const badges = await firestoreService.queryDocuments(query);
+      const badges = await firestoreService.queryDocuments("community_badges", queryFilters);
       return badges as CommunityBadge[];
     } catch (error) {
       console.error("❌ Failed to get user badges:", error);
@@ -486,12 +488,12 @@ export class UnifiedCommunityService {
    */
   async getUserVibeTags(userId: string): Promise<VibeTag[]> {
     try {
-      const query = firestoreService
-        .createQuery("vibe_tags")
-        .where("userId", "==", userId)
-        .where("isActive", "==", true);
+      const queryFilters: Array<{ field: string; operator: any; value: any }> = [
+        { field: "userId", operator: "==", value: userId },
+        { field: "isActive", operator: "==", value: true },
+      ];
 
-      const tags = await firestoreService.queryDocuments(query);
+      const tags = await firestoreService.queryDocuments("vibe_tags", queryFilters);
       return tags as VibeTag[];
     } catch (error) {
       console.error("❌ Failed to get user vibe tags:", error);
@@ -590,13 +592,17 @@ export class UnifiedCommunityService {
    */
   async getCommunityLeaderboards(type: "reliability" | "activity" | "helpfulness"): Promise<CommunityLeaderboard[]> {
     try {
-      const query = firestoreService
-        .createQuery("community_leaderboards")
-        .where("type", "==", type)
-        .where("isActive", "==", true)
-        .orderBy("updatedAt", "desc");
+      const queryFilters: Array<{ field: string; operator: any; value: any }> = [
+        { field: "type", operator: "==", value: type },
+        { field: "isActive", operator: "==", value: true },
+      ];
 
-      const leaderboards = await firestoreService.queryDocuments(query);
+      const leaderboards = await firestoreService.queryDocuments(
+        "community_leaderboards",
+        queryFilters,
+        "updatedAt",
+        "desc",
+      );
       return leaderboards as CommunityLeaderboard[];
     } catch (error) {
       console.error("❌ Failed to get community leaderboards:", error);
@@ -740,46 +746,51 @@ export class UnifiedCommunityService {
 
       // Search posts
       if (!filters?.type || filters.type === "all" || filters.type === "post") {
-        const postsQuery = firestoreService
-          .createQuery("community_posts")
-          .where("isActive", "==", true)
-          .where("title", ">=", query)
-          .where("title", "<=", query + "\uf8ff");
-
-        searchResults.posts = (await firestoreService.queryDocuments(postsQuery)) as CommunityPost[];
+        const postsFilters = [
+          { field: "isActive", operator: "==", value: true },
+          { field: "title", operator: ">=", value: query },
+          { field: "title", operator: "<=", value: query + "\uf8ff" },
+        ];
+        searchResults.posts = (await firestoreService.queryDocuments(
+          "community_posts",
+          postsFilters,
+        )) as CommunityPost[];
       }
 
       // Search rooms
       if (!filters?.type || filters.type === "all" || filters.type === "room") {
-        const roomsQuery = firestoreService
-          .createQuery("room_listings")
-          .where("status", "==", "active")
-          .where("title", ">=", query)
-          .where("title", "<=", query + "\uf8ff");
-
-        searchResults.rooms = (await firestoreService.queryDocuments(roomsQuery)) as RoomListing[];
+        const roomsFilters = [
+          { field: "status", operator: "==", value: "active" },
+          { field: "title", operator: ">=", value: query },
+          { field: "title", operator: "<=", value: query + "\uf8ff" },
+        ];
+        searchResults.rooms = (await firestoreService.queryDocuments("room_listings", roomsFilters)) as RoomListing[];
       }
 
       // Search marketplace
       if (!filters?.type || filters.type === "all" || filters.type === "marketplace") {
-        const marketplaceQuery = firestoreService
-          .createQuery("marketplace_items")
-          .where("status", "==", "active")
-          .where("title", ">=", query)
-          .where("title", "<=", query + "\uf8ff");
-
-        searchResults.marketplace = (await firestoreService.queryDocuments(marketplaceQuery)) as MarketplaceItem[];
+        const marketplaceFilters = [
+          { field: "status", operator: "==", value: "active" },
+          { field: "title", operator: ">=", value: query },
+          { field: "title", operator: "<=", value: query + "\uf8ff" },
+        ];
+        searchResults.marketplace = (await firestoreService.queryDocuments(
+          "marketplace_items",
+          marketplaceFilters,
+        )) as MarketplaceItem[];
       }
 
       // Search roommates
       if (!filters?.type || filters.type === "all" || filters.type === "roommate") {
-        const roommatesQuery = firestoreService
-          .createQuery("roommate_searches")
-          .where("status", "==", "active")
-          .where("title", ">=", query)
-          .where("title", "<=", query + "\uf8ff");
-
-        searchResults.roommates = (await firestoreService.queryDocuments(roommatesQuery)) as RoommateSearch[];
+        const roommatesFilters = [
+          { field: "status", operator: "==", value: "active" },
+          { field: "title", operator: ">=", value: query },
+          { field: "title", operator: "<=", value: query + "\uf8ff" },
+        ];
+        searchResults.roommates = (await firestoreService.queryDocuments(
+          "roommate_searches",
+          roommatesFilters,
+        )) as RoommateSearch[];
       }
 
       // Apply limit if specified
@@ -816,14 +827,10 @@ export class UnifiedCommunityService {
   }> {
     try {
       const [members, posts, rooms, marketplace] = await Promise.all([
-        firestoreService.queryDocuments(
-          firestoreService.createQuery("community_members").where("isActive", "==", true),
-        ),
-        firestoreService.queryDocuments(firestoreService.createQuery("community_posts").where("isActive", "==", true)),
-        firestoreService.queryDocuments(firestoreService.createQuery("room_listings").where("status", "==", "active")),
-        firestoreService.queryDocuments(
-          firestoreService.createQuery("marketplace_items").where("status", "==", "active"),
-        ),
+        firestoreService.queryDocuments("community_members", [{ field: "isActive", operator: "==", value: true }]),
+        firestoreService.queryDocuments("community_posts", [{ field: "isActive", operator: "==", value: true }]),
+        firestoreService.queryDocuments("room_listings", [{ field: "status", operator: "==", value: "active" }]),
+        firestoreService.queryDocuments("marketplace_items", [{ field: "status", operator: "==", value: "active" }]),
       ]);
 
       return {

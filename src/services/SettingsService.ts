@@ -3,7 +3,7 @@ import { Alert, Linking, Platform } from "react-native";
 import { doc, updateDoc, getDoc } from "firebase/firestore";
 import { db } from "./firebase";
 import { dataSyncService } from "./dataSyncService";
-import { sanitizeForFirestore } from "../utils/firebaseUtils";
+import { sanitizeForFirestore } from "../utils/firestoreSanitizer";
 
 export interface ProfileData {
   name: string;

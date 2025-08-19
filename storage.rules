@@ -1,0 +1,71 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Users can only access their own files
+    match /users/{userId}/{allPaths=**} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+    
+    // Group files - members can read, creators can write
+    match /groups/{groupId}/{allPaths=**} {
+      allow read: if request.auth != null && 
+        exists(/databases/$(database)/documents/groups/$(groupId)) &&
+        request.auth.uid in get(/databases/$(database)/documents/groups/$(groupId)).data.members;
+      allow write: if request.auth != null && 
+        exists(/databases/$(database)/documents/groups/$(groupId)) &&
+        request.auth.uid == get(/databases/$(database)/documents/groups/$(groupId)).data.createdBy;
+    }
+    
+    // Expense receipts - participants can read, creators can write
+    match /expenses/{expenseId}/{allPaths=**} {
+      allow read: if request.auth != null && 
+        exists(/databases/$(database)/documents/expenses/$(expenseId)) &&
+        (request.auth.uid in get(/databases/$(database)/documents/expenses/$(expenseId)).data.splitBetween ||
+         request.auth.uid == get(/databases/$(database)/documents/expenses/$(expenseId)).data.paidBy ||
+         request.auth.uid == get(/databases/$(database)/documents/expenses/$(expenseId)).data.createdBy);
+      allow write: if request.auth != null && 
+        exists(/databases/$(database)/documents/expenses/$(expenseId)) &&
+        (request.auth.uid == get(/databases/$(database)/documents/expenses/$(expenseId)).data.paidBy ||
+         request.auth.uid == get(/databases/$(database)/documents/expenses/$(expenseId)).data.createdBy);
+    }
+    
+    // Chore photos - assigned users and creators can access
+    match /chores/{choreId}/{allPaths=**} {
+      allow read: if request.auth != null && 
+        exists(/databases/$(database)/documents/chores/$(choreId)) &&
+        (request.auth.uid == get(/databases/$(database)/documents/chores/$(choreId)).data.assignedTo ||
+         request.auth.uid == get(/databases/$(database)/documents/chores/$(choreId)).data.createdBy);
+      allow write: if request.auth != null && 
+        exists(/databases/$(database)/documents/chores/$(choreId)) &&
+        (request.auth.uid == get(/databases/$(database)/documents/chores/$(choreId)).data.assignedTo ||
+         request.auth.uid == get(/databases/$(database)/documents/chores/$(choreId)).data.createdBy);
+    }
+    
+    // Marketplace images - public read, owner write
+    match /marketplace/{itemId}/{allPaths=**} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && 
+        exists(/databases/$(database)/documents/marketplaceItems/$(itemId)) &&
+        request.auth.uid == get(/databases/$(database)/documents/marketplaceItems/$(itemId)).data.userId;
+    }
+    
+    // Room listing images - public read, owner write
+    match /room-listings/{listingId}/{allPaths=**} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && 
+        exists(/databases/$(database)/documents/roomListings/$(listingId)) &&
+        request.auth.uid == get(/databases/$(database)/documents/roomListings/$(listingId)).data.userId;
+    }
+    
+    // Profile pictures - public read, owner write
+    match /profile-pictures/{userId}/{allPaths=**} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && request.auth.uid == userId;
+    }
+    
+    // Default deny
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

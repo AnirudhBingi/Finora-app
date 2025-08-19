@@ -2,238 +2,583 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     
-    // ===== DEVELOPMENT RULES =====
-    // Allow all authenticated users to read/write during development
-    // This enables full testing of all features with multiple users
+    // ===== CORE SECURITY FUNCTIONS =====
     
-    // ===== PRODUCTION SECURITY RULES =====
-    // Users - read for any authed user; write only to own doc
+    // Check if user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    // Check if user is accessing their own data
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+    
+    // Check if user is a member of a group
+    function isGroupMember(groupId) {
+      return isAuthenticated() && 
+        exists(/databases/$(database)/documents/groups/$(groupId)) &&
+        request.auth.uid in get(/databases/$(database)/documents/groups/$(groupId)).data.members;
+    }
+    
+    // Check if user is the creator of a group
+    function isGroupCreator(groupId) {
+      return isAuthenticated() && 
+        exists(/databases/$(database)/documents/groups/$(groupId)) &&
+        request.auth.uid == get(/databases/$(database)/documents/groups/$(groupId)).data.createdBy;
+    }
+    
+    // Check if user is involved in an expense
+    function isExpenseParticipant(expenseId) {
+      return isAuthenticated() && 
+        exists(/databases/$(database)/documents/expenses/$(expenseId)) &&
+        (request.auth.uid in get(/databases/$(database)/documents/expenses/$(expenseId)).data.splitBetween ||
+         request.auth.uid == get(/databases/$(database)/documents/expenses/$(expenseId)).data.paidBy ||
+         request.auth.uid == get(/databases/$(database)/documents/expenses/$(expenseId)).data.createdBy);
+    }
+    
+    // Check if user is assigned to a chore
+    function isChoreParticipant(choreId) {
+      return isAuthenticated() && 
+        exists(/databases/$(database)/documents/chores/$(choreId)) &&
+        (request.auth.uid == get(/databases/$(database)/documents/chores/$(choreId)).data.assignedTo ||
+         request.auth.uid == get(/databases/$(database)/documents/chores/$(choreId)).data.createdBy);
+    }
+    
+    // Check if user is involved in a ride
+    function isRideParticipant(rideId) {
+      return isAuthenticated() && 
+        exists(/databases/$(database)/documents/rides/$(rideId)) &&
+        (request.auth.uid in get(/databases/$(database)/documents/rides/$(rideId)).data.passengers ||
+         request.auth.uid == get(/databases/$(database)/documents/rides/$(rideId)).data.driverId);
+    }
+    
+    // Check if user is involved in a friendship
+    function isFriendshipParticipant(friendshipId) {
+      return isAuthenticated() && 
+        exists(/databases/$(database)/documents/friendships/$(friendshipId)) &&
+        (request.auth.uid == get(/databases/$(database)/documents/friendships/$(friendshipId)).data.user1Id ||
+         request.auth.uid == get(/databases/$(database)/documents/friendships/$(friendshipId)).data.user2Id);
+    }
+    
+    // Check if user is involved in a friend request
+    function isFriendRequestParticipant(requestId) {
+      return isAuthenticated() && 
+        exists(/databases/$(database)/documents/friendRequests/$(requestId)) &&
+        (request.auth.uid == get(/databases/$(database)/documents/friendRequests/$(requestId)).data.fromUserId ||
+         request.auth.uid == get(/databases/$(database)/documents/friendRequests/$(requestId)).data.toUserId);
+    }
+    
+    // Check if user is involved in a settlement
+    function isSettlementParticipant(settlementId) {
+      return isAuthenticated() && 
+        exists(/databases/$(database)/documents/settlements/$(settlementId)) &&
+        (request.auth.uid == get(/databases/$(database)/documents/settlements/$(settlementId)).data.fromUserId ||
+         request.auth.uid == get(/databases/$(database)/documents/settlements/$(settlementId)).data.toUserId);
+    }
+    
+    // Check if user is involved in a marketplace transaction
+    function isMarketplaceTransactionParticipant(transactionId) {
+      return isAuthenticated() && 
+        exists(/databases/$(database)/documents/marketplaceTransactions/$(transactionId)) &&
+        (request.auth.uid == get(/databases/$(database)/documents/marketplaceTransactions/$(transactionId)).data.buyerId ||
+         request.auth.uid == get(/databases/$(database)/documents/marketplaceTransactions/$(transactionId)).data.sellerId);
+    }
+    
+    // Check if user owns a marketplace listing
+    function isMarketplaceListingOwner(listingId) {
+      return isAuthenticated() && 
+        exists(/databases/$(database)/documents/marketplaceItems/$(listingId)) &&
+        request.auth.uid == get(/databases/$(database)/documents/marketplaceItems/$(listingId)).data.userId;
+    }
+    
+    // Check if user owns a room listing
+    function isRoomListingOwner(listingId) {
+      return isAuthenticated() && 
+        exists(/databases/$(database)/documents/roomListings/$(listingId)) &&
+        request.auth.uid == get(/databases/$(database)/documents/roomListings/$(listingId)).data.userId;
+    }
+    
+    // ===== USER MANAGEMENT =====
+    
     match /users/{userId} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null && request.auth.uid == userId;
+      // Users can read any user profile for community features
+      allow read: if isAuthenticated();
+      
+      // Users can only create their own profile
+      allow create: if isOwner(userId) && 
+        request.resource.data.id == request.auth.uid &&
+        request.resource.data.email == request.auth.token.email;
+      
+      // Users can only update their own profile
+      allow update: if isOwner(userId);
+      
+      // Users can only delete their own profile
+      allow delete: if isOwner(userId);
     }
-
-    // Groups - members can read; creator can write; anyone authed can create
+    
+    // ===== GROUP MANAGEMENT =====
+    
     match /groups/{groupId} {
-      allow read: if request.auth != null &&
-        (request.auth.uid in resource.data.members || resource.data.createdBy == request.auth.uid);
-      allow write: if request.auth != null && resource.data.createdBy == request.auth.uid;
-      allow create: if request.auth != null; // Allow any authenticated user to create groups
+      // Group members can read group data
+      allow read: if isGroupMember(groupId) || isGroupCreator(groupId);
+      
+      // Only group creator can create groups
+      allow create: if isAuthenticated() && 
+        request.resource.data.createdBy == request.auth.uid &&
+        request.auth.uid in request.resource.data.members;
+      
+      // Only group creator can modify groups
+      allow update: if isGroupCreator(groupId);
+      
+      // Only group creator can delete groups
+      allow delete: if isGroupCreator(groupId);
     }
-
-    // Expenses - involved users can read; payer or creator can write; authed can create
+    
+    // ===== EXPENSE MANAGEMENT =====
+    
     match /expenses/{expenseId} {
-      allow read: if request.auth != null && (
-        request.auth.uid in resource.data.splitBetween ||
-        resource.data.paidBy == request.auth.uid ||
-        resource.data.createdBy == request.auth.uid
-      );
-      allow write: if request.auth != null && (
-        resource.data.paidBy == request.auth.uid ||
-        resource.data.createdBy == request.auth.uid
-      );
-      allow create: if request.auth != null;
+      // Expense participants can read expense data
+      allow read: if isExpenseParticipant(expenseId);
+      
+      // Expense participants can create expenses
+      allow create: if isAuthenticated() && 
+        (request.auth.uid in request.resource.data.splitBetween ||
+         request.auth.uid == request.resource.data.paidBy ||
+         request.auth.uid == request.resource.data.createdBy);
+      
+      // Only payer or creator can modify expenses
+      allow update: if isAuthenticated() && 
+        exists(/databases/$(database)/documents/expenses/$(expenseId)) &&
+        (request.auth.uid == resource.data.paidBy ||
+         request.auth.uid == resource.data.createdBy);
+      
+      // Only payer or creator can delete expenses
+      allow delete: if isAuthenticated() && 
+        exists(/databases/$(database)/documents/expenses/$(expenseId)) &&
+        (request.auth.uid == resource.data.paidBy ||
+         request.auth.uid == resource.data.createdBy);
     }
-
-    // Personal finances - only owner
+    
+    // ===== PERSONAL FINANCE =====
+    
     match /personalExpenses/{expenseId} {
-      allow read, write: if request.auth != null && resource.data.userId == request.auth.uid;
-      allow create: if request.auth != null;
+      // Users can only access their own personal expenses
+      allow read, write, create, delete: if isOwner(resource.data.userId);
     }
+    
     match /budgets/{budgetId} {
-      allow read, write: if request.auth != null && resource.data.userId == request.auth.uid;
-      allow create: if request.auth != null;
+      // Users can only access their own budgets
+      allow read, write, create, delete: if isOwner(resource.data.userId);
     }
+    
     match /financialGoals/{goalId} {
-      allow read, write: if request.auth != null && resource.data.userId == request.auth.uid;
-      allow create: if request.auth != null;
+      // Users can only access their own financial goals
+      allow read, write, create, delete: if isOwner(resource.data.userId);
     }
-
-    // Chores - assigned or creator can read/write; authed can create
-    match /chores/{choreId} {
-      allow read: if request.auth != null && (
-        resource.data.assignedTo == request.auth.uid ||
-        resource.data.createdBy == request.auth.uid
-      );
-      allow write: if request.auth != null && (
-        resource.data.assignedTo == request.auth.uid ||
-        resource.data.createdBy == request.auth.uid
-      );
-      allow create: if request.auth != null;
-    }
-
-    // Community
-    match /community_members/{memberId} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null && resource.data.userId == request.auth.uid;
-      allow create: if request.auth != null;
-    }
-    match /community_insights/{insightId} {
-      allow read: if request.auth != null;
-      allow write, create: if request.auth != null;
-    }
-    match /dependency_scores/{scoreId} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null && resource.data.userId == request.auth.uid;
-      allow create: if request.auth != null;
-    }
-
-    // Friends system
-    match /friendRequests/{requestId} {
-      allow read, write: if request.auth != null && (
-        resource.data.fromUserId == request.auth.uid || resource.data.toUserId == request.auth.uid
-      );
-      allow create: if request.auth != null;
-    }
-    match /friends/{friendshipId} {
-      allow read, write: if request.auth != null && (
-        resource.data.userId == request.auth.uid || resource.data.friendId == request.auth.uid
-      );
-      allow create: if request.auth != null;
-    }
-
-    // Rides
-    match /favoriteRiders/{riderId} {
-      allow read, write: if request.auth != null && resource.data.userId == request.auth.uid;
-      allow create: if request.auth != null;
-    }
-    match /activeRides/{rideId} {
-      allow read, write: if request.auth != null && resource.data.userId == request.auth.uid;
-      allow create: if request.auth != null;
-    }
-    match /rideHistory/{historyId} {
-      allow read, write: if request.auth != null && resource.data.userId == request.auth.uid;
-      allow create: if request.auth != null;
-    }
-
-    // Settlements - involved users can read/write; authed can create
-    match /settlements/{settlementId} {
-      allow read: if request.auth != null && (resource.data.fromUserId == request.auth.uid || resource.data.toUserId == request.auth.uid);
-      allow write: if request.auth != null && (request.resource.data.fromUserId == request.auth.uid || request.resource.data.toUserId == request.auth.uid);
-      allow create: if request.auth != null;
-    }
-
-    // Notifications
-    match /notifications/{notificationId} {
-      allow read: if request.auth != null && (
-        resource.data.userId == request.auth.uid || resource.data.createdBy == request.auth.uid
-      );
-      allow write, create: if request.auth != null;
-      allow delete: if request.auth != null && (
-        resource.data.userId == request.auth.uid || resource.data.createdBy == request.auth.uid
-      );
-    }
-
-    // Analytics & Insights
+    
     match /spendingInsights/{insightId} {
-      allow read, write: if request.auth != null && resource.data.userId == request.auth.uid;
-      allow create: if request.auth != null;
+      // Users can only access their own spending insights
+      allow read, write, create, delete: if isOwner(resource.data.userId);
     }
+    
     match /analytics/{analyticsId} {
-      allow read, write: if request.auth != null && resource.data.userId == request.auth.uid;
-      allow create: if request.auth != null;
+      // Users can only access their own analytics
+      allow read, write, create, delete: if isOwner(resource.data.userId);
     }
+    
     match /predictions/{predictionId} {
-      allow read, write: if request.auth != null && resource.data.userId == request.auth.uid;
-      allow create: if request.auth != null;
-    }
-
-    // Chat messages (allow authed usage)
-    match /chatMessages/{messageId} {
-      allow read, write, create: if request.auth != null;
-    }
-    // ===== PRODUCTION SECURITY RULES =====
-    // TODO: Before deploying to production, replace the above rule with these specific rules:
-    
-    /*
-    // Users - can only access their own data
-    match /users/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
-      allow read: if request.auth != null; // Allow reading other users for community features
+      // Users can only access their own predictions
+      allow read, write, create, delete: if isOwner(resource.data.userId);
     }
     
-    // Groups - members can read, creators can modify
-    match /groups/{groupId} {
-      allow read: if request.auth != null && 
-        (request.auth.uid in resource.data.members || 
-         resource.data.createdBy == request.auth.uid);
-      allow write: if request.auth != null && 
-        resource.data.createdBy == request.auth.uid;
-      allow create: if request.auth != null;
-    }
+    // ===== CHORE MANAGEMENT =====
     
-    // Expenses - group members can read, creators can modify
-    match /expenses/{expenseId} {
-      allow read: if request.auth != null && 
-        (request.auth.uid in resource.data.splitBetween ||
-         resource.data.paidBy == request.auth.uid ||
-         resource.data.createdBy == request.auth.uid);
-      allow write: if request.auth != null && 
-        (resource.data.paidBy == request.auth.uid ||
-         resource.data.createdBy == request.auth.uid);
-      allow create: if request.auth != null;
-    }
-    
-    // Personal Finances - users can only access their own
-    match /personalExpenses/{expenseId} {
-      allow read, write: if request.auth != null && 
-        resource.data.userId == request.auth.uid;
-      allow create: if request.auth != null;
-    }
-    
-    match /budgets/{budgetId} {
-      allow read, write: if request.auth != null && 
-        resource.data.userId == request.auth.uid;
-      allow create: if request.auth != null;
-    }
-    
-    match /financialGoals/{goalId} {
-      allow read, write: if request.auth != null && 
-        resource.data.userId == request.auth.uid;
-      allow create: if request.auth != null;
-    }
-    
-    // Chores - group members can read, assigned users can modify
     match /chores/{choreId} {
-      allow read: if request.auth != null && 
-        (resource.data.assignedTo == request.auth.uid ||
-         resource.data.createdBy == request.auth.uid ||
-         false);
-      allow write: if request.auth != null && 
-        (resource.data.assignedTo == request.auth.uid || 
-         resource.data.createdBy == request.auth.uid);
-      allow create: if request.auth != null;
+      // Chore participants can read chore data
+      allow read: if isChoreParticipant(choreId);
+      
+      // Chore participants can create chores
+      allow create: if isAuthenticated() && 
+        (request.auth.uid == request.resource.data.assignedTo ||
+         request.auth.uid == request.resource.data.createdBy);
+      
+      // Only assigned user or creator can modify chores
+      allow update: if isAuthenticated() && 
+        exists(/databases/$(database)/documents/chores/$(choreId)) &&
+        (request.auth.uid == resource.data.assignedTo ||
+         request.auth.uid == resource.data.createdBy);
+      
+      // Only assigned user or creator can delete chores
+      allow delete: if isAuthenticated() && 
+        exists(/databases/$(database)/documents/chores/$(choreId)) &&
+        (request.auth.uid == resource.data.assignedTo ||
+         request.auth.uid == resource.data.createdBy);
     }
     
-    // Community Features - most can be read by all, written by owner
-    match /community_members/{memberId} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null && 
-        resource.data.userId == request.auth.uid;
-      allow create: if request.auth != null;
+    match /choreLeaderboards/{leaderboardId} {
+      // Users can read leaderboards
+      allow read: if isAuthenticated();
+      
+      // Users can only update their own leaderboard entry
+      allow write: if isOwner(resource.data.userId);
+      
+      // Users can create their own leaderboard entry
+      allow create: if isAuthenticated() && 
+        request.resource.data.userId == request.auth.uid;
     }
+    
+    match /grabTaskNotifications/{notificationId} {
+      // Group members can read grab task notifications
+      allow read: if isAuthenticated() && 
+        exists(/databases/$(database)/documents/grabTaskNotifications/$(notificationId)) &&
+        isGroupMember(get(/databases/$(database)/documents/grabTaskNotifications/$(notificationId)).data.groupId);
+      
+      // Users can create grab task notifications
+      allow create: if isAuthenticated();
+      
+      // Users can update their own notifications
+      allow update: if isAuthenticated() && 
+        exists(/databases/$(database)/documents/grabTaskNotifications/$(notificationId)) &&
+        request.auth.uid == resource.data.createdBy;
+    }
+    
+    // ===== RIDE SHARING =====
+    
+    match /rides/{rideId} {
+      // Ride participants can read ride data
+      allow read: if isRideParticipant(rideId);
+      
+      // Ride participants can create rides
+      allow create: if isAuthenticated() && 
+        (request.auth.uid in request.resource.data.passengers ||
+         request.auth.uid == request.resource.data.driverId);
+      
+      // Only driver or creator can modify rides
+      allow update: if isAuthenticated() && 
+        exists(/databases/$(database)/documents/rides/$(rideId)) &&
+        (request.auth.uid == resource.data.driverId ||
+         request.auth.uid == resource.data.createdBy);
+      
+      // Only driver or creator can delete rides
+      allow delete: if isAuthenticated() && 
+        exists(/databases/$(database)/documents/rides/$(rideId)) &&
+        (request.auth.uid == resource.data.driverId ||
+         request.auth.uid == resource.data.createdBy);
+    }
+    
+    match /favoriteRiders/{riderId} {
+      // Users can only access their own favorite riders
+      allow read, write, create, delete: if isOwner(resource.data.userId);
+    }
+    
+    match /rideHistory/{historyId} {
+      // Users can only access their own ride history
+      allow read, write, create, delete: if isOwner(resource.data.userId);
+    }
+    
+    // ===== SETTLEMENTS =====
+    
+    match /settlements/{settlementId} {
+      // Settlement participants can read settlement data
+      allow read: if isSettlementParticipant(settlementId);
+      
+      // Settlement participants can create settlements
+      allow create: if isAuthenticated() && 
+        (request.auth.uid == request.resource.data.fromUserId ||
+         request.auth.uid == request.resource.data.toUserId);
+      
+      // Settlement participants can modify settlements
+      allow update: if isSettlementParticipant(settlementId);
+      
+      // Settlement participants can delete settlements
+      allow delete: if isSettlementParticipant(settlementId);
+    }
+    
+    // ===== FRIENDSHIP SYSTEM =====
     
     match /friendRequests/{requestId} {
-      allow read: if request.auth != null && 
-        (resource.data.fromUserId == request.auth.uid || 
-         resource.data.toUserId == request.auth.uid);
-      allow write: if request.auth != null && 
-        (resource.data.fromUserId == request.auth.uid || 
-         resource.data.toUserId == request.auth.uid);
-      allow create: if request.auth != null;
+      // Friend request participants can read request data
+      allow read: if isFriendRequestParticipant(requestId);
+      
+      // Users can create friend requests
+      allow create: if isAuthenticated() && 
+        request.auth.uid == request.resource.data.fromUserId;
+      
+      // Friend request participants can modify requests
+      allow update: if isFriendRequestParticipant(requestId);
+      
+      // Friend request participants can delete requests
+      allow delete: if isFriendRequestParticipant(requestId);
     }
     
-    match /friends/{friendshipId} {
-      allow read: if request.auth != null && 
-        (resource.data.user1Id == request.auth.uid || 
-         resource.data.user2Id == request.auth.uid);
-      allow write: if request.auth != null && 
-        (resource.data.user1Id == request.auth.uid || 
-         resource.data.user2Id == request.auth.uid);
-      allow create: if request.auth != null;
+    match /friendships/{friendshipId} {
+      // Friendship participants can read friendship data
+      allow read: if isFriendshipParticipant(friendshipId);
+      
+      // Users can create friendships
+      allow create: if isAuthenticated() && 
+        (request.auth.uid == request.resource.data.user1Id ||
+         request.auth.uid == request.resource.data.user2Id);
+      
+      // Friendship participants can modify friendships
+      allow update: if isFriendshipParticipant(friendshipId);
+      
+      // Friendship participants can delete friendships
+      allow delete: if isFriendshipParticipant(friendshipId);
     }
     
-    // Add more specific rules as needed for other collections
-    */
+    // ===== COMMUNITY FEATURES =====
+    
+    match /communityMembers/{memberId} {
+      // All authenticated users can read community member profiles
+      allow read: if isAuthenticated();
+      
+      // Users can only modify their own community profile
+      allow write: if isOwner(resource.data.userId);
+      
+      // Users can create their own community profile
+      allow create: if isAuthenticated() && 
+        request.resource.data.userId == request.auth.uid;
+    }
+    
+    match /communityInsights/{insightId} {
+      // All authenticated users can read community insights
+      allow read: if isAuthenticated();
+      
+      // Users can create insights
+      allow create: if isAuthenticated();
+      
+      // Users can only modify their own insights
+      allow update: if isAuthenticated() && 
+        exists(/databases/$(database)/documents/communityInsights/$(insightId)) &&
+        request.auth.uid == resource.data.userId;
+    }
+    
+    match /dependencyScores/{scoreId} {
+      // All authenticated users can read dependency scores
+      allow read: if isAuthenticated();
+      
+      // Users can only modify their own dependency scores
+      allow write: if isOwner(resource.data.userId);
+      
+      // Users can create their own dependency scores
+      allow create: if isAuthenticated() && 
+        request.resource.data.userId == request.auth.uid;
+    }
+    
+    match /reliabilityScores/{scoreId} {
+      // All authenticated users can read reliability scores
+      allow read: if isAuthenticated();
+      
+      // Users can only modify their own reliability scores
+      allow write: if isOwner(resource.data.userId);
+      
+      // Users can create their own reliability scores
+      allow create: if isAuthenticated() && 
+        request.resource.data.userId == request.auth.uid;
+    }
+    
+    // ===== MARKETPLACE =====
+    
+    match /marketplaceItems/{itemId} {
+      // All authenticated users can read marketplace items
+      allow read: if isAuthenticated();
+      
+      // Users can only create their own marketplace items
+      allow create: if isAuthenticated() && 
+        request.resource.data.userId == request.auth.uid;
+      
+      // Users can only modify their own marketplace items
+      allow update: if isMarketplaceListingOwner(itemId);
+      
+      // Users can only delete their own marketplace items
+      allow delete: if isMarketplaceListingOwner(itemId);
+    }
+    
+    match /roomListings/{listingId} {
+      // All authenticated users can read room listings
+      allow read: if isAuthenticated();
+      
+      // Users can only create their own room listings
+      allow create: if isAuthenticated() && 
+        request.resource.data.userId == request.auth.uid;
+      
+      // Users can only modify their own room listings
+      allow update: if isRoomListingOwner(listingId);
+      
+      // Users can only delete their own room listings
+      allow delete: if isRoomListingOwner(listingId);
+    }
+    
+    match /marketplaceTransactions/{transactionId} {
+      // Transaction participants can read transaction data
+      allow read: if isMarketplaceTransactionParticipant(transactionId);
+      
+      // Users can create transactions
+      allow create: if isAuthenticated();
+      
+      // Transaction participants can modify transactions
+      allow update: if isMarketplaceTransactionParticipant(transactionId);
+      
+      // Transaction participants can delete transactions
+      allow delete: if isMarketplaceTransactionParticipant(transactionId);
+    }
+    
+    // ===== NOTIFICATIONS =====
+    
+    match /notifications/{notificationId} {
+      // Users can read their own notifications
+      allow read: if isAuthenticated() && 
+        exists(/databases/$(database)/documents/notifications/$(notificationId)) &&
+        (request.auth.uid == resource.data.userId ||
+         request.auth.uid == resource.data.createdBy);
+      
+      // Users can create notifications
+      allow create: if isAuthenticated();
+      
+      // Users can modify their own notifications
+      allow update: if isAuthenticated() && 
+        exists(/databases/$(database)/documents/notifications/$(notificationId)) &&
+        (request.auth.uid == resource.data.userId ||
+         request.auth.uid == resource.data.createdBy);
+      
+      // Users can delete their own notifications
+      allow delete: if isAuthenticated() && 
+        exists(/databases/$(database)/documents/notifications/$(notificationId)) &&
+        (request.auth.uid == resource.data.userId ||
+         request.auth.uid == resource.data.createdBy);
+    }
+    
+    // ===== CHAT SYSTEM =====
+    
+    match /chatMessages/{messageId} {
+      // Users can read chat messages
+      allow read: if isAuthenticated();
+      
+      // Users can create chat messages
+      allow create: if isAuthenticated();
+      
+      // Users can only modify their own messages
+      allow update: if isAuthenticated() && 
+        exists(/databases/$(database)/documents/chatMessages/$(messageId)) &&
+        request.auth.uid == resource.data.senderId;
+      
+      // Users can only delete their own messages
+      allow delete: if isAuthenticated() && 
+        exists(/databases/$(database)/documents/chatMessages/$(messageId)) &&
+        request.auth.uid == resource.data.senderId;
+    }
+    
+    // ===== AI AND ANALYTICS =====
+    
+    match /aiChats/{chatId} {
+      // Users can only access their own AI chats
+      allow read, write, create, delete: if isOwner(resource.data.userId);
+    }
+    
+    match /aiResponses/{responseId} {
+      // Users can only access their own AI responses
+      allow read, write, create, delete: if isOwner(resource.data.userId);
+    }
+    
+    match /spendingPatterns/{patternId} {
+      // Users can only access their own spending patterns
+      allow read, write, create, delete: if isOwner(resource.data.userId);
+    }
+    
+    match /budgetOptimizations/{optimizationId} {
+      // Users can only access their own budget optimizations
+      allow read, write, create, delete: if isOwner(resource.data.userId);
+    }
+    
+    match /goalAchievements/{achievementId} {
+      // Users can only access their own goal achievements
+      allow read, write, create, delete: if isOwner(resource.data.userId);
+    }
+    
+    // ===== BALANCES AND TRANSACTIONS =====
+    
+    match /balances/{balanceId} {
+      // Users can only access their own balances
+      allow read, write, create, delete: if isOwner(resource.data.userId);
+    }
+    
+    match /transactions/{transactionId} {
+      // Transaction participants can read transaction data
+      allow read: if isAuthenticated() && 
+        exists(/databases/$(database)/documents/transactions/$(transactionId)) &&
+        (request.auth.uid == resource.data.fromUserId ||
+         request.auth.uid == resource.data.toUserId);
+      
+      // Users can create transactions
+      allow create: if isAuthenticated();
+      
+      // Transaction participants can modify transactions
+      allow update: if isAuthenticated() && 
+        exists(/databases/$(database)/documents/transactions/$(transactionId)) &&
+        (request.auth.uid == resource.data.fromUserId ||
+         request.auth.uid == resource.data.toUserId);
+      
+      // Transaction participants can delete transactions
+      allow delete: if isAuthenticated() && 
+        exists(/databases/$(database)/documents/transactions/$(transactionId)) &&
+        (request.auth.uid == resource.data.fromUserId ||
+         request.auth.uid == resource.data.toUserId);
+    }
+    
+    // ===== SETTINGS AND PREFERENCES =====
+    
+    match /userSettings/{settingId} {
+      // Users can only access their own settings
+      allow read, write, create, delete: if isOwner(resource.data.userId);
+    }
+    
+    match /userPreferences/{preferenceId} {
+      // Users can only access their own preferences
+      allow read, write, create, delete: if isOwner(resource.data.userId);
+    }
+    
+    // ===== BADGES AND ACHIEVEMENTS =====
+    
+    match /badges/{badgeId} {
+      // Users can read badges
+      allow read: if isAuthenticated();
+      
+      // Users can only modify their own badges
+      allow write: if isOwner(resource.data.userId);
+      
+      // Users can create their own badges
+      allow create: if isAuthenticated() && 
+        request.resource.data.userId == request.auth.uid;
+    }
+    
+    // ===== CALENDAR INTEGRATION =====
+    
+    match /calendarEvents/{eventId} {
+      // Users can only access their own calendar events
+      allow read, write, create, delete: if isOwner(resource.data.userId);
+    }
+    
+    // ===== SEARCH AND DISCOVERY =====
+    
+    match /searchIndexes/{indexId} {
+      // All authenticated users can read search indexes
+      allow read: if isAuthenticated();
+      
+      // Users can only modify their own search indexes
+      allow write: if isOwner(resource.data.userId);
+      
+      // Users can create their own search indexes
+      allow create: if isAuthenticated() && 
+        request.resource.data.userId == request.auth.uid;
+    }
+    
+    // ===== DEFAULT DENY =====
+    
+    // Deny all other access by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
   }
 }
