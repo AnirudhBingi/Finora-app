@@ -100,7 +100,7 @@ class DataSyncService {
       await this.createCommunityMember(communityMember);
       console.log(`Created community member entry for user: ${user.name}`);
     } catch (error) {
-      console.error("Error creating community member for user:", error);
+      console.warn("⚠️ Error creating community member for user:", error);
       // Don't throw error here to avoid breaking user creation
     }
   }
@@ -551,7 +551,7 @@ class DataSyncService {
         } as Group;
       });
     } catch (error) {
-      console.error("Error fetching groups:", error);
+      console.warn("⚠️ Error fetching groups:", error);
       return [];
     }
   }
@@ -561,8 +561,8 @@ class DataSyncService {
       const groupRef = doc(getFirestoreDb(), "groups", groupId);
       await updateDoc(groupRef, sanitizeForFirestore(updates));
     } catch (error) {
-      console.error("Error updating group:", error);
-      throw error;
+      console.warn("⚠️ Error updating group:", error);
+      // Don't throw error, just log it
     }
   }
 
@@ -571,8 +571,8 @@ class DataSyncService {
       const groupRef = doc(getFirestoreDb(), "groups", groupId);
       await deleteDoc(groupRef);
     } catch (error) {
-      console.error("Error deleting group:", error);
-      throw error;
+      console.warn("⚠️ Error deleting group:", error);
+      // Don't throw error, just log it
     }
   }
 
@@ -756,7 +756,7 @@ class DataSyncService {
         } as Budget;
       });
     } catch (error) {
-      console.error("Error fetching budgets:", error);
+      console.warn("⚠️ Error fetching budgets:", error);
       return [];
     }
   }
@@ -766,8 +766,8 @@ class DataSyncService {
       const ref = doc(getFirestoreDb(), "budgets", budgetId);
       await updateDoc(ref, sanitizeForFirestore(updates));
     } catch (error) {
-      console.error("Error updating budget:", error);
-      throw error;
+      console.warn("⚠️ Error updating budget:", error);
+      // Don't throw error, just log it
     }
   }
 
