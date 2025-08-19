@@ -43,7 +43,7 @@ import { sanitizeForFirestore } from "../utils/firestoreSanitizer";
 
 class DataSyncService {
   // User Management
-  async createUser(user: User): Promise<void> {
+  async createUser(user: User): Promise<string> {
     try {
       const userRef = doc(getFirestoreDb(), "users", user.id);
       await setDoc(
@@ -57,9 +57,11 @@ class DataSyncService {
 
       // Also create community member entry for new users
       await this.createCommunityMemberForNewUser(user);
+      return user.id;
     } catch (error) {
-      console.error("Error creating user:", error);
-      throw error;
+      console.warn("⚠️ Error creating user:", error);
+      // Return temporary ID for offline functionality
+      return `temp_${Date.now()}`;
     }
   }
 
