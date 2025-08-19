@@ -80,6 +80,21 @@ export default function PersonalScreen() {
   // Search and filter state
   const [searchQuery, setSearchQuery] = useState("");
   const [searchFilters, setSearchFilters] = useState<any>({});
+
+  // Currency setup
+  const localCurrency = { code: "USD", symbol: "$" };
+  const homeCurrency = { code: "INR", symbol: "₹" };
+  const currentCurrency = selectedMode === "local" ? localCurrency : homeCurrency;
+  const isHomeCountry = selectedMode === "home";
+
+  // Filter data based on current mode and user
+  const userExpenses = personalExpenses.filter((e) => e.userId === userId && e.isHomeCountry === isHomeCountry);
+  const userBudgets = budgets.filter((b) => b.userId === userId && b.isHomeCountry === isHomeCountry && b.isActive);
+  const userGoals = financialGoals.filter((g) => g.userId === userId && g.isHomeCountry === isHomeCountry);
+  const userInsights = spendingInsights.filter(
+    (i) => !i.isRead && i.userId === userId && i.isHomeCountry === isHomeCountry,
+  );
+
   const [filteredExpenses, setFilteredExpenses] = useState<PersonalExpense[]>(userExpenses);
 
   const isDark = settings.theme === "dark";
@@ -161,20 +176,6 @@ export default function PersonalScreen() {
     setSearchFilters({});
     setFilteredExpenses(userExpenses);
   };
-
-  // Currency setup
-  const localCurrency = { code: "USD", symbol: "$" };
-  const homeCurrency = { code: "INR", symbol: "₹" };
-  const currentCurrency = selectedMode === "local" ? localCurrency : homeCurrency;
-  const isHomeCountry = selectedMode === "home";
-
-  // Filter data based on current mode and user
-  const userExpenses = personalExpenses.filter((e) => e.userId === userId && e.isHomeCountry === isHomeCountry);
-  const userBudgets = budgets.filter((b) => b.userId === userId && b.isHomeCountry === isHomeCountry && b.isActive);
-  const userGoals = financialGoals.filter((g) => g.userId === userId && g.isHomeCountry === isHomeCountry);
-  const userInsights = spendingInsights.filter(
-    (i) => !i.isRead && i.userId === userId && i.isHomeCountry === isHomeCountry,
-  );
 
   // Calculate financial metrics for current mode including rideshare earnings
   const expenses = userExpenses.filter((e) => e.type === "expense");

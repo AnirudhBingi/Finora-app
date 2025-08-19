@@ -102,6 +102,10 @@ export type RootStackParamList = {
   CommunityFeed: undefined;
   UserProfile: { userId?: string; initialTab?: string };
   UserGuide: undefined;
+
+  // Modal routes
+  BudgetManager: { selectedMode: "local" | "home"; budgetId?: string; prefill?: any };
+  GoalManager: { selectedMode: "local" | "home"; goalId?: string; prefill?: any };
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
