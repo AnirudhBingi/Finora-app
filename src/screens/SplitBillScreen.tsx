@@ -25,8 +25,7 @@ import { mockGroups } from "../utils/mockData";
 import { Picker } from "@react-native-picker/picker";
 import * as ImagePicker from "expo-image-picker";
 import * as FileSystem from "expo-file-system";
-import { aiAssistant } from "../services/AIAssistantService";
-import { getOpenAIClient } from "../api/openai";
+
 import { ScreenTopBar } from "../components/TopBar";
 import PeoplePicker from "../components/PeoplePicker";
 import { useUIStore } from "../state/useUIStore";
@@ -431,309 +430,6 @@ export default function SplitBillScreen() {
     }
   };
 
-  // Enhanced receipt analysis with better prompt
-  const analyzeReceipt = async (imageUri: string) => {
-    try {
-      setIsScanning(true);
-
-      const openAIClient = getOpenAIClient();
-      if (!openAIClient) {
-        throw new Error("OpenAI client not available");
-      }
-
-      const base64 = await FileSystem.readAsStringAsync(imageUri, {
-        encoding: FileSystem.EncodingType.Base64,
-      });
-
-      const response = await openAIClient.chat.completions.create({
-        model: "gpt-4o-mini",
-        messages: [
-          {
-            role: "user",
-            content: [
-              {
-                type: "text",
-                text: `You are a receipt OCR expert. Analyze this receipt image and extract ALL visible items.
-
-EXTRACT EVERYTHING:
-- Store name, date, totals
-- EVERY line item (be thorough, include all 10+ items if present)
-- Product names (expand abbreviations: "TAL 64OZ" → "Tall 64oz Beverage")
-- All prices and quantities
-- Smart categorization
-
-CATEGORIES:
-- groceries: food, beverages, produce, dairy, meat, snacks
-- food: prepared meals, deli, restaurant items  
-- shopping: household, electronics, cleaning, personal care
-- entertainment: alcohol, games, books, media
-- healthcare: pharmacy, vitamins, medical
-- other: unclear items
-
-CRITICAL: Return ONLY valid JSON with NO extra text, explanations, or formatting.
-
-{
-  "merchant": "store name",
-  "date": "2024-12-07", 
-  "total": 145.49,
-  "tax": 6.69,
-  "tip": 0,
-  "items": [
-    {
-      "name": "descriptive name",
-      "price": 4.99,
-      "quantity": 1,
-      "category": "groceries"
-    }
-  ]
-}
-
-INCLUDE ALL ITEMS - be comprehensive, not conservative.`,
-              },
-              {
-                type: "image_url",
-                image_url: {
-                  url: `data:image/jpeg;base64,${base64}`,
-                },
-              },
-            ],
-          },
-        ],
-        max_tokens: 2000,
-      });
-
-      const analysisText = response.choices[0]?.message?.content || "";
-
-      try {
-        // Clean the response to extract JSON
-        let jsonText = analysisText.trim();
-
-        // Find JSON boundaries
-        const jsonStart = jsonText.indexOf("{");
-        const jsonEnd = jsonText.lastIndexOf("}") + 1;
-
-        if (jsonStart >= 0 && jsonEnd > jsonStart) {
-          jsonText = jsonText.substring(jsonStart, jsonEnd);
-        }
-
-        const analysisData = JSON.parse(jsonText);
-
-        // Validate the response has the expected structure
-        if (!analysisData.items || !Array.isArray(analysisData.items)) {
-          throw new Error("Invalid response structure");
-        }
-
-        // Process receipt items
-        const processedItems = analysisData.items.map((item: any, index: number) => ({
-          id: `receipt_item_${index}`,
-          name: item.name || `Item ${index + 1}`,
-          price: parseFloat(item.price) || 0,
-          quantity: parseInt(item.quantity) || 1,
-          category: item.category || "other",
-          sku: item.sku || "",
-          selected: true,
-          splitWith: [currentUser?.id || ""],
-        }));
-
-        setReceiptItems(processedItems);
-        setSelectedReceiptItems(processedItems.map((item: any) => item.id));
-
-        // Auto-fill form with receipt data
-        setTitle(`📸 ${analysisData.merchant || "Receipt"} - ${processedItems.length} items`);
-        setAmount(analysisData.total?.toString() || "");
-        setDescription(`Receipt from ${analysisData.merchant} with ${processedItems.length} items`);
-
-        showBanner({
-          type: "success",
-          message: `Found ${processedItems.length} items. Review and select which ones to split.`,
-        });
-      } catch (parseError) {
-        console.error("JSON Parse Error:", parseError);
-        console.error("Raw response:", analysisText);
-
-        showConfirm({
-          title: "Analysis Issue",
-          message: "AI response needs processing. Use demo data?",
-          confirmText: "Use Demo Data",
-          cancelText: "Cancel",
-          onConfirm: useMockReceiptData,
-        });
-      }
-    } catch (error) {
-      console.error("Receipt analysis error:", error);
-      showConfirm({
-        title: "Analysis Failed",
-        message: "Could not analyze receipt. Try demo data?",
-        confirmText: "Use Demo Data",
-        cancelText: "Cancel",
-        onConfirm: useMockReceiptData,
-      });
-    } finally {
-      setIsScanning(false);
-    }
-  };
-
-  // Enhanced mock data based on the Walmart receipt - comprehensive 15 items
-  const useMockReceiptData = () => {
-    console.log("Using mock receipt data for demo");
-
-    const mockItems = [
-      {
-        id: "item_0",
-        name: "TAL 64OZ (Beverage)",
-        price: 21.82,
-        quantity: 1,
-        category: "groceries" as ExpenseCategory,
-        selected: true,
-        splitWith: [currentUser?.id || ""],
-      },
-      {
-        id: "item_1",
-        name: "Blackberry",
-        price: 4.94,
-        quantity: 1,
-        category: "groceries" as ExpenseCategory,
-        selected: true,
-        splitWith: [currentUser?.id || ""],
-      },
-      {
-        id: "item_2",
-        name: "Blueberries",
-        price: 4.78,
-        quantity: 1,
-        category: "groceries" as ExpenseCategory,
-        selected: true,
-        splitWith: [currentUser?.id || ""],
-      },
-      {
-        id: "item_3",
-        name: "OIK PRO QT (Protein Drink)",
-        price: 6.53,
-        quantity: 1,
-        category: "groceries" as ExpenseCategory,
-        selected: true,
-        splitWith: [currentUser?.id || ""],
-      },
-      {
-        id: "item_4",
-        name: "DESI WM YOG (Yogurt)",
-        price: 3.98,
-        quantity: 1,
-        category: "groceries" as ExpenseCategory,
-        selected: true,
-        splitWith: [currentUser?.id || ""],
-      },
-      {
-        id: "item_5",
-        name: "Tomato Roma (2.70 lb)",
-        price: 3.46,
-        quantity: 1,
-        category: "groceries" as ExpenseCategory,
-        selected: true,
-        splitWith: [currentUser?.id || ""],
-      },
-      {
-        id: "item_6",
-        name: "BRM ORG OAT (Organic Oats)",
-        price: 6.28,
-        quantity: 1,
-        category: "groceries" as ExpenseCategory,
-        selected: true,
-        splitWith: [currentUser?.id || ""],
-      },
-      {
-        id: "item_7",
-        name: "Wheat Tart",
-        price: 3.27,
-        quantity: 1,
-        category: "groceries" as ExpenseCategory,
-        selected: true,
-        splitWith: [currentUser?.id || ""],
-      },
-      {
-        id: "item_8",
-        name: "Red Onion (3 lbs)",
-        price: 4.24,
-        quantity: 1,
-        category: "groceries" as ExpenseCategory,
-        selected: true,
-        splitWith: [currentUser?.id || ""],
-      },
-      {
-        id: "item_9",
-        name: "Red Onion (additional)",
-        price: 4.24,
-        quantity: 1,
-        category: "groceries" as ExpenseCategory,
-        selected: true,
-        splitWith: [currentUser?.id || ""],
-      },
-      {
-        id: "item_10",
-        name: "Butter",
-        price: 4.96,
-        quantity: 1,
-        category: "groceries" as ExpenseCategory,
-        selected: true,
-        splitWith: [currentUser?.id || ""],
-      },
-      {
-        id: "item_11",
-        name: "Foil",
-        price: 13.46,
-        quantity: 1,
-        category: "shopping" as ExpenseCategory,
-        selected: true,
-        splitWith: [currentUser?.id || ""],
-      },
-      {
-        id: "item_12",
-        name: "Cheesecake",
-        price: 7.98,
-        quantity: 1,
-        category: "food" as ExpenseCategory,
-        selected: true,
-        splitWith: [currentUser?.id || ""],
-      },
-      {
-        id: "item_13",
-        name: "53Q Touch Device",
-        price: 18.93,
-        quantity: 1,
-        category: "shopping" as ExpenseCategory,
-        selected: true,
-        splitWith: [currentUser?.id || ""],
-      },
-      {
-        id: "item_14",
-        name: "Tray Table",
-        price: 11.64,
-        quantity: 1,
-        category: "shopping" as ExpenseCategory,
-        selected: true,
-        splitWith: [currentUser?.id || ""],
-      },
-      {
-        id: "item_15",
-        name: "MS FLOORLAM (Flooring)",
-        price: 17.74,
-        quantity: 1,
-        category: "shopping" as ExpenseCategory,
-        selected: true,
-        splitWith: [currentUser?.id || ""],
-      },
-    ];
-
-    setReceiptItems(mockItems);
-    setSelectedReceiptItems(mockItems.map((item) => item.id));
-    setTitle("📸 Walmart Receipt - 16 items");
-    setAmount("145.49");
-    setDescription("Sample Walmart receipt with comprehensive item breakdown");
-    setReceiptMode(true);
-
-    showBanner({ type: "info", message: "Demo receipt loaded. 16 items ready for selective splitting." });
-  };
-
   // Image picker without fixed aspect ratio
   const pickImage = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -751,7 +447,7 @@ INCLUDE ALL ITEMS - be comprehensive, not conservative.`,
     if (!result.canceled) {
       setImageUri(result.assets[0].uri);
       setReceiptMode(true);
-      await analyzeReceipt(result.assets[0].uri);
+      // AI receipt analysis removed - use manual input instead
     }
   };
 
@@ -770,7 +466,7 @@ INCLUDE ALL ITEMS - be comprehensive, not conservative.`,
     if (!result.canceled) {
       setImageUri(result.assets[0].uri);
       setReceiptMode(true);
-      await analyzeReceipt(result.assets[0].uri);
+      // AI receipt analysis removed - use manual input instead
     }
   };
 
@@ -1395,7 +1091,10 @@ INCLUDE ALL ITEMS - be comprehensive, not conservative.`,
 
             {/* Demo button for testing */}
             <Pressable
-              onPress={useMockReceiptData}
+              onPress={() => {
+                // Demo data functionality removed - use manual input instead
+                showBanner({ type: "info", message: "Please enter expense details manually" });
+              }}
               style={{
                 marginTop: 12,
                 padding: 12,

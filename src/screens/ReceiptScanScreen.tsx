@@ -23,7 +23,6 @@ import { useUserStore } from "../state/useUserStore";
 import { useExpenseStore } from "../state/useExpenseStore";
 import { useTheme } from "../context/ThemeContext";
 import { ExpenseCategory, Expense } from "../types";
-import { aiAssistant } from "../services/AIAssistantService";
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 type ReceiptScanRouteProp = RouteProp<RootStackParamList, "ReceiptScan">;
@@ -101,39 +100,13 @@ export default function ReceiptScanScreen() {
 
     try {
       // Use AI service to analyze receipt
-      const analysisResult = await aiAssistant.analyzeReceipt(imageBase64);
+      // AI receipt analysis removed - use manual input instead
+      const analysisResult = null;
 
-      if (analysisResult && analysisResult.items) {
-        // Process AI analysis results
-        const processedItems: ReceiptItem[] = analysisResult.items.map((item: any, index: number) => ({
-          id: `item_${index}`,
-          name: item.name || `Item ${index + 1}`,
-          price: parseFloat(item.price.toString()) || 0,
-          quantity: 1,
-          category: (item.category as ExpenseCategory) || "other",
-          selected: true,
-          splitWith: [currentUser.id],
-        }));
-
-        const receiptData: ReceiptData = {
-          merchant: analysisResult.merchant || "Unknown Store",
-          date: analysisResult.date || new Date().toISOString().split("T")[0],
-          total: parseFloat(analysisResult.total.toString()) || 0,
-          tax: 0, // AI doesn't typically extract tax
-          tip: 0, // AI doesn't typically extract tip
-          items: processedItems,
-        };
-
-        setReceiptData(receiptData);
-        setSelectedItems(processedItems.map((item) => item.id));
-
-        // Auto-select all items for splitting
-        setSelectedFriends([currentUser.id]);
-
-        console.log("✅ Receipt analyzed successfully");
-      } else {
-        throw new Error("Invalid analysis result");
-      }
+      // AI receipt analysis removed - use manual input instead
+      Alert.alert("Manual Input Required", "Receipt scanning requires manual input. Please enter details manually.", [
+        { text: "OK", onPress: () => createManualReceipt() },
+      ]);
     } catch (error) {
       console.error("❌ Receipt analysis failed:", error);
 
