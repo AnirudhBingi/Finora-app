@@ -53,3 +53,4 @@ service-account-key.json
 # Maestro
 .maestro/reports/
 .maestro/screenshots/
+".env" 
