@@ -1,17 +1,22 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, TextInput, ScrollView, Pressable, Alert, FlatList, ActivityIndicator, Modal } from 'react-native';
+import { View, Text, TextInput, ScrollView, Pressable, Alert, ActivityIndicator, Modal } from 'react-native';
+import OptimizedFlatList from '../components/OptimizedFlatList';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import { useUserStore } from '../state/useUserStore';
-import { useExpenseStore } from '../state/useExpenseStore';
+import { useProfileStore } from '../state/stores/useProfileStore';
+import { useFriendsStore } from '../state/stores/useFriendsStore';
+import { useGroupStore } from '../state/stores/useGroupStore';
+// Removed useExpenseStore - not needed in this screen
 
 import { User, FriendRequest, Group } from '../types';
+import { ReliabilityScore } from '../types/community';
 
-import { importContactsAndMatch } from '../services/contactsService';
+import { importContactsAndMatch } from '../utils/contacts';
 import { 
   BoldCard, 
   BoldActionButton, 
   BoldMetricCard, 
+  CompactFriendRequestCard,
   BoldQuickActionGrid,
   TabBar
 } from '../components/UIComponents';
@@ -19,6 +24,8 @@ import { useTheme } from '../context/ThemeContext';
 import TopBar from '../components/TopBar';
 import { RootStackParamList } from '../types';
 import { NativeStackNavigationProp, NativeStackScreenProps } from '@react-navigation/native-stack';
+import UserAvatar from '../components/UserAvatar';
+import { advancedFeaturesService } from '../services/facade/advancedFeaturesService';
 
 type AddFriendScreenNavigationProp = NativeStackNavigationProp<RootStackParamList>;
 type RouteProps = NativeStackScreenProps<RootStackParamList, 'AddFriend'>;
@@ -34,21 +41,25 @@ export default function AddFriendScreen() {
   const navigation = useNavigation<NavigationProps>();
   const route = useRoute() as any;
   const { colors } = useTheme();
-  const { 
-    settings, 
-    friends, 
+  const { settings, currentUser } = useProfileStore();
+
+  // Use dedicated friends store for better syncing
+  const {
+    friends,
     friendRequests,
-    currentUser,
-    sendFriendRequest, 
-    searchUsers, 
+    isLoadingFriends,
+    sendFriendRequest,
+    searchUsers,
     getFriendshipStatus,
     acceptFriendRequest,
     declineFriendRequest,
     cancelFriendRequest,
-    removeFriend
-  } = useUserStore();
+    removeFriend,
+    loadFriendsFromFirebase,
+    subscribeToFriendRequests
+  } = useFriendsStore();
 
-  const { groups, addGroup, updateGroup, deleteGroup, loadGroupsFromFirebase } = useExpenseStore();
+  const { groups, addGroup, updateGroup, deleteGroup, loadGroupsFromFirebase, subscribeToGroups } = useGroupStore();
 
   
   // Enhanced friend request management
@@ -57,7 +68,9 @@ export default function AddFriendScreen() {
   
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<User[]>([]);
+  const [topUsers, setTopUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadingTopUsers, setLoadingTopUsers] = useState(false);
   const [selectedTab, setSelectedTab] = useState<'discover' | 'invite' | 'friends' | 'groups' | 'contacts'>('discover');
   const [contactMatches, setContactMatches] = useState<User[]>([]);
   const [contactsLoading, setContactsLoading] = useState(false);
@@ -78,34 +91,112 @@ export default function AddFriendScreen() {
     }
   }, [searchQuery]);
 
-  // Load groups when component mounts
-  useEffect(() => {
-    if (currentUser?.id) {
-      setGroupsLoading(true);
-      loadGroupsFromFirebase(currentUser.id).finally(() => setGroupsLoading(false));
-    }
-  }, [currentUser?.id]);
+  const mapReliabilityScoreToUser = useCallback((score: ReliabilityScore): User => {
+    const lastHistoryEntry = score.history?.[score.history.length - 1];
+    return {
+      id: score.userId,
+      name: score.userName,
+      email: `${score.userId}@community.local`,
+      createdAt: lastHistoryEntry?.date ?? new Date(),
+      profilePicture: (score as any).userProfilePicture ?? undefined,
+      communityStats: {
+        totalExpenses: score.splitBillMetrics.totalSplitExpenses,
+        totalChores: score.choreMetrics.totalGroupChores,
+        totalPoints: Math.round(score.score),
+        dependencyScore: score.score / 100,
+        reliabilityScore: score.score / 100,
+        activityLevel: 'medium',
+        lastActiveAt: score.lastUpdated ?? new Date(),
+        groupsJoined: 0,
+        friendsCount: 0,
+        averageResponseTime: 0,
+        completionRate: score.choreMetrics.completionRate / 100,
+      },
+      preferences: {
+        privacySettings: {
+          showInCommunity: true,
+          showDependencyScore: true,
+          showActivityLevel: true,
+          profileVisibility: 'public',
+          expenseVisibility: 'friends',
+        },
+        notifications: {
+          email: true,
+          sms: false,
+          push: true,
+        },
+      },
+    };
+  }, []);
 
-  // Debug logging for groups data
+  // Load top-scoring users for discovery
   useEffect(() => {
-    if (groups) {
-      console.log('🔍 Groups data:', groups);
-      console.log('🔍 Groups length:', groups.length);
-      console.log('🔍 Groups IDs:', groups.map(g => g?.id));
-    }
-  }, [groups]);
+    const loadTopUsers = async () => {
+      if (!currentUser?.id) return;
+      if (loadingTopUsers || topUsers.length > 0) return; // Prevent concurrent calls or if already loaded
+      if (selectedTab !== 'discover' || searchQuery.length >= 2) return;
+      
+      setLoadingTopUsers(true);
+      try {
+        const scores = await advancedFeaturesService.reliability.scores.getTopForDiscovery(currentUser.id, 15);
+        setTopUsers(scores.map(mapReliabilityScoreToUser));
+      } catch (error) {
+        console.error('❌ Failed to load top users:', error);
+      } finally {
+        setLoadingTopUsers(false);
+      }
+    };
 
-  // Refresh groups when screen comes into focus
+    loadTopUsers();
+  }, [currentUser?.id, selectedTab, searchQuery.length, mapReliabilityScoreToUser]);
+
+  // Load and subscribe to friends when component mounts and on focus
   useEffect(() => {
-    const unsubscribe = navigation.addListener('focus', () => {
+    if (!currentUser?.id) return;
+    
+    // Load friends initially
+    loadFriendsFromFirebase();
+    
+    // Subscribe to real-time friend request updates
+    const unsubscribeFriendRequests = subscribeToFriendRequests(currentUser.id);
+    
+    // Reload friends when screen comes into focus
+    const unsubscribeFocus = navigation.addListener('focus', () => {
       if (currentUser?.id) {
-        setGroupsLoading(true);
-        loadGroupsFromFirebase(currentUser.id).finally(() => setGroupsLoading(false));
+        loadFriendsFromFirebase();
       }
     });
+    
+    return () => {
+      unsubscribeFriendRequests();
+      unsubscribeFocus();
+    };
+  }, [currentUser?.id, loadFriendsFromFirebase, subscribeToFriendRequests, navigation]);
 
-    return unsubscribe;
-  }, [navigation, currentUser?.id]);
+  // Load groups when component mounts and on focus
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    
+    const loadGroups = () => {
+      setGroupsLoading(true);
+      loadGroupsFromFirebase(currentUser.id).finally(() => setGroupsLoading(false));
+    };
+    
+    loadGroups();
+    
+    let unsubscribeGroups: (() => void) | null = null;
+    const unsubscribeFocus = navigation.addListener('focus', loadGroups);
+    
+    // Subscribe to real-time group updates (cache-first, async)
+    (async () => {
+      unsubscribeGroups = await subscribeToGroups(currentUser.id);
+    })();
+    
+    return () => {
+      unsubscribeGroups?.();
+      unsubscribeFocus();
+    };
+  }, [currentUser?.id, navigation, subscribeToGroups]);
 
   const performSearch = async () => {
     setLoading(true);
@@ -468,87 +559,94 @@ export default function AddFriendScreen() {
     }
     
     return (
-      <BoldCard
-        color={colors.surface}
-        style={{ marginBottom: 12 }}
+      <Pressable
+        onPress={() => {
+          // Navigate to friend's user profile (their public profile)
+          try {
+            (navigation as any).navigate('MySpace', { userId: item.id });
+          } catch (e) {
+            Alert.alert('Error', 'Unable to open friend profile.');
+          }
+        }}
       >
-        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-          <View style={{
-            width: 48,
-            height: 48,
-            borderRadius: 24,
-            backgroundColor: colors.primary,
-            alignItems: 'center',
-            justifyContent: 'center',
-            marginRight: 12
-          }}>
-            <Text style={{ color: '#FFFFFF', fontWeight: 'bold', fontSize: 18 }}>
-              {item.name && item.name.length > 0 ? item.name.charAt(0).toUpperCase() : '?'}
-            </Text>
+        <BoldCard
+          color={colors.surface}
+          style={{ marginBottom: 12 }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <View style={{ marginRight: 12 }}>
+              <UserAvatar user={item} size={48} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={{
+                fontSize: 16,
+                fontWeight: '600',
+                color: colors.textPrimary,
+                marginBottom: 4
+              }}>
+                {item.name || 'Unknown User'}
+              </Text>
+              <Text style={{
+                fontSize: 14,
+                color: colors.textSecondary
+              }}>
+                {item.email || 'No email'}
+              </Text>
+            </View>
+            <View style={{ flexDirection: 'row', gap: 4 }}>
+              <Pressable
+                onPress={(e) => {
+                  // Stop event propagation to prevent card navigation
+                  e.stopPropagation();
+                  // Navigate to existing chat screen with this friend
+                  try {
+                    (navigation as any).navigate('Chat', { otherUserId: item.id });
+                  } catch (error) {
+                    Alert.alert('Error', 'Unable to open chat.');
+                  }
+                }}
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 20,
+                  backgroundColor: colors.info,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  shadowColor: colors.info,
+                  shadowOffset: { width: 0, height: 2 },
+                  shadowOpacity: 0.3,
+                  shadowRadius: 4,
+                  elevation: 3,
+                }}
+              >
+                <Ionicons name="chatbubble" size={18} color="white" />
+              </Pressable>
+              <Pressable
+                onPress={(e) => {
+                  // Stop event propagation to prevent card navigation
+                  e.stopPropagation();
+                  handleUnfriend(item.id, item.name || 'Unknown User');
+                }}
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 20,
+                  backgroundColor: colors.error,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  shadowColor: colors.error,
+                  shadowOffset: { width: 0, height: 2 },
+                  shadowOpacity: 0.3,
+                  shadowRadius: 4,
+                  elevation: 3,
+                }}
+              >
+                <Ionicons name="person-remove" size={18} color="white" />
+              </Pressable>
+            </View>
           </View>
-          <View style={{ flex: 1 }}>
-            <Text style={{
-              fontSize: 16,
-              fontWeight: '600',
-              color: colors.textPrimary,
-              marginBottom: 4
-            }}>
-              {item.name || 'Unknown User'}
-            </Text>
-            <Text style={{
-              fontSize: 14,
-              color: colors.textSecondary
-            }}>
-              {item.email || 'No email'}
-            </Text>
-          </View>
-          <View style={{ flexDirection: 'row', gap: 4 }}>
-            <Pressable
-              onPress={() => {
-                // Navigate to existing chat screen with this friend
-                try {
-                  navigation.navigate('Chat', { otherUserId: item.id });
-                } catch (e) {
-                  Alert.alert('Error', 'Unable to open chat.');
-                }
-              }}
-              style={{
-                width: 40,
-                height: 40,
-                borderRadius: 20,
-                backgroundColor: colors.info,
-                alignItems: 'center',
-                justifyContent: 'center',
-                shadowColor: colors.info,
-                shadowOffset: { width: 0, height: 2 },
-                shadowOpacity: 0.3,
-                shadowRadius: 4,
-                elevation: 3,
-              }}
-            >
-              <Ionicons name="chatbubble" size={18} color="white" />
-            </Pressable>
-            <Pressable
-              onPress={() => handleUnfriend(item.id, item.name || 'Unknown User')}
-              style={{
-                width: 40,
-                height: 40,
-                borderRadius: 20,
-                backgroundColor: colors.error,
-                alignItems: 'center',
-                justifyContent: 'center',
-                shadowColor: colors.error,
-                shadowOffset: { width: 0, height: 2 },
-                shadowOpacity: 0.3,
-                shadowRadius: 4,
-                elevation: 3,
-              }}
-            >
-              <Ionicons name="person-remove" size={18} color="white" />
-            </Pressable>
-          </View>
-        </View>
-      </BoldCard>
+        </BoldCard>
+      </Pressable>
     );
   };
 
@@ -699,7 +797,10 @@ export default function AddFriendScreen() {
     switch (selectedTab) {
       case 'discover':
         return (
-          <View>
+          <ScrollView 
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={{ paddingBottom: 20 }}
+          >
             <TextInput
               placeholder="Search for friends by name or email"
               placeholderTextColor={colors.textTertiary}
@@ -722,30 +823,87 @@ export default function AddFriendScreen() {
                 <Text style={{ color: colors.textSecondary }}>Searching...</Text>
               </View>
             ) : searchResults.length > 0 ? (
-              <FlatList
-                data={searchResults}
-                renderItem={renderUserItem}
-                keyExtractor={(item) => item.id}
-                showsVerticalScrollIndicator={false}
-              />
+              <View>
+                {searchResults.map((item) => (
+                  <View key={item.id}>
+                    {renderUserItem({ item, index: searchResults.indexOf(item) })}
+                  </View>
+                ))}
+              </View>
             ) : searchQuery.length >= 2 ? (
               <View style={{ alignItems: 'center', padding: 20 }}>
                 <Text style={{ color: colors.textSecondary }}>No users found</Text>
               </View>
             ) : (
-              <View style={{ alignItems: 'center', padding: 20 }}>
-                <Ionicons name="search" size={48} color={colors.textTertiary} />
-                <Text style={{ 
-                  color: colors.textSecondary, 
-                  fontSize: 16, 
-                  marginTop: 12,
-                  textAlign: 'center'
-                }}>
-                  Start typing to discover friends
-                </Text>
-              </View>
+              <>
+                {/* Top-Rated Users Section */}
+                {!loadingTopUsers && topUsers.length > 0 && (
+                  <View style={{ marginBottom: 24 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                      <Text style={{ 
+                        fontSize: 18, 
+                        fontWeight: '700', 
+                        color: colors.textPrimary 
+                      }}>
+                        🌟 Top-Rated Users
+                      </Text>
+                      <View style={{ 
+                        backgroundColor: colors.primary + '20', 
+                        paddingHorizontal: 12, 
+                        paddingVertical: 4, 
+                        borderRadius: 12 
+                      }}>
+                        <Text style={{ 
+                          fontSize: 12, 
+                          fontWeight: '600', 
+                          color: colors.primary 
+                        }}>
+                          Based on Reliability Score
+                        </Text>
+                      </View>
+                    </View>
+                    <Text style={{ 
+                      fontSize: 14, 
+                      color: colors.textSecondary, 
+                      marginBottom: 16,
+                      lineHeight: 20
+                    }}>
+                      Connect with highly-rated users in the community
+                    </Text>
+                    <View>
+                      {topUsers.map((item) => (
+                        <View key={item.id}>
+                          {renderUserItem({ item, index: topUsers.indexOf(item) })}
+                        </View>
+                      ))}
+                    </View>
+                  </View>
+                )}
+                
+                {/* Loading state */}
+                {loadingTopUsers && (
+                  <View style={{ alignItems: 'center', padding: 20 }}>
+                    <Text style={{ color: colors.textSecondary }}>Loading top users...</Text>
+                  </View>
+                )}
+                
+                {/* Empty state */}
+                {!loadingTopUsers && topUsers.length === 0 && (
+                  <View style={{ alignItems: 'center', padding: 20 }}>
+                    <Ionicons name="search" size={48} color={colors.textTertiary} />
+                    <Text style={{ 
+                      color: colors.textSecondary, 
+                      fontSize: 16, 
+                      marginTop: 12,
+                      textAlign: 'center'
+                    }}>
+                      Start typing to discover friends
+                    </Text>
+                  </View>
+                )}
+              </>
             )}
-          </View>
+          </ScrollView>
         );
 
       case 'invite':
@@ -766,8 +924,8 @@ export default function AddFriendScreen() {
               'mail',
               async () => {
                 try {
-                  const { shareInvite } = await import('../services/inviteService');
-                  await shareInvite('email');
+                  const { groupsService } = await import('../services/facade/groupsService');
+                  await groupsService.invites.share('email');
                 } catch {
                   Alert.alert('Email Invite', 'Email not available on this device.');
                 }
@@ -780,8 +938,8 @@ export default function AddFriendScreen() {
               'chatbubble',
               async () => {
                 try {
-                  const { shareInvite } = await import('../services/inviteService');
-                  await shareInvite('sms');
+                  const { groupsService } = await import('../services/facade/groupsService');
+                  await groupsService.invites.share('sms');
                 } catch {
                   Alert.alert('SMS Invite', 'SMS not available on this device.');
                 }
@@ -794,8 +952,8 @@ export default function AddFriendScreen() {
               'share',
               async () => {
                 try {
-                  const { shareInvite } = await import('../services/inviteService');
-                  await shareInvite('share');
+                  const { groupsService } = await import('../services/facade/groupsService');
+                  await groupsService.invites.share('share');
                 } catch {
                   Alert.alert('Share Link', 'Sharing is not available on this device.');
                 }
@@ -808,8 +966,8 @@ export default function AddFriendScreen() {
               'qr-code',
               async () => {
                 try {
-                  const { openInviteQRCode } = await import('../services/inviteService');
-                  await openInviteQRCode(navigation as any);
+                  const { groupsService } = await import('../services/facade/groupsService');
+                  await groupsService.invites.openQRCode(navigation as any);
                 } catch {
                   Alert.alert('QR Code', 'Unable to generate QR code.');
                 }
@@ -833,7 +991,7 @@ export default function AddFriendScreen() {
             {friends.length > 0 ? (
               <>
                 {/* Friends List */}
-                <FlatList
+                <OptimizedFlatList
                   data={friends}
                   renderItem={renderFriendItem}
                   keyExtractor={(item) => item.id}
@@ -1226,7 +1384,10 @@ export default function AddFriendScreen() {
                     {/* Friends list */}
                     <ScrollView style={{ maxHeight: 200, marginBottom: 20 }}>
                       {friends.length > 0 ? (
-                        friends.map(friend => (
+                        // ✅ FIXED: Deduplicate friends by ID before rendering
+                        Array.from(
+                          new Map(friends.filter(f => f && f.id).map(f => [f.id, f])).values()
+                        ).map(friend => (
                           <Pressable
                             key={friend.id}
                             onPress={() => toggleMember(friend.id)}
@@ -1466,8 +1627,6 @@ export default function AddFriendScreen() {
       <TopBar 
         variant="screen"
         title="Connect Friends" 
-        showBack={true}
-        showSettings={true}
         rightIcon="search"
         onRightPress={() => {/* Add search functionality */}}
       />
@@ -1483,87 +1642,85 @@ export default function AddFriendScreen() {
           ]}
           activeTab={selectedTab}
           onTabPress={(k) => setSelectedTab(k as typeof selectedTab)}
-          style={{ marginHorizontal: 16, marginTop: 8 }}
+          style={{ marginHorizontal: 16, marginTop: 12 }}
         />
 
       {/* Content with proper padding */}
-      <View style={{ flex: 1, padding: 16 }}>
-        {/* Friend Requests Summary */}
+      <View style={{ flex: 1, paddingHorizontal: 16, paddingTop: 16 }}>
+        {/* Ultra Compact Friend Requests Summary */}
         {(pendingReceived.length > 0 || pendingSent.length > 0) && (
           <View style={{
             backgroundColor: colors.surface,
-            padding: 16,
-            borderRadius: 12,
-            marginBottom: 20,
+            padding: 8,
+            borderRadius: 8,
+            marginBottom: 12,
             borderWidth: 1,
             borderColor: colors.border
           }}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <Text style={{
-                fontSize: 16,
-                fontWeight: '600',
-                color: colors.textPrimary
-              }}>
-                Friend Requests
-              </Text>
-              <View style={{ flexDirection: 'row', gap: 6 }}>
-                <Pressable
-                  onPress={handleNavigateToFriendRequests}
-                  style={{
-                    paddingHorizontal: 12,
-                    paddingVertical: 8,
-                    borderRadius: 16,
-                    backgroundColor: colors.accent,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    shadowColor: colors.accent,
-                    shadowOffset: { width: 0, height: 2 },
-                    shadowOpacity: 0.3,
-                    shadowRadius: 4,
-                    elevation: 3,
-                  }}
-                >
-                  <Text style={{ color: 'white', fontWeight: '600', fontSize: 12 }}>View All</Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => setSelectedTab('friends')}
-                  style={{
-                    paddingHorizontal: 12,
-                    paddingVertical: 8,
-                    borderRadius: 16,
-                    backgroundColor: colors.primary,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    shadowColor: colors.primary,
-                    shadowOffset: { width: 0, height: 2 },
-                    shadowOpacity: 0.3,
-                    shadowRadius: 4,
-                    elevation: 3,
-                  }}
-                >
-                  <Text style={{ color: 'white', fontWeight: '600', fontSize: 12 }}>Friends</Text>
-                </Pressable>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <Text style={{
+                  fontSize: 14,
+                  fontWeight: '600',
+                  color: colors.textPrimary
+                }}>
+                  Friend Requests
+                </Text>
+                <View style={{
+                  backgroundColor: '#FF6B6B',
+                  paddingHorizontal: 6,
+                  paddingVertical: 2,
+                  borderRadius: 8,
+                  marginLeft: 8
+                }}>
+                  <Text style={{ color: 'white', fontSize: 8, fontWeight: 'bold' }}>NEW</Text>
+                </View>
               </View>
+              <Pressable
+                onPress={handleNavigateToFriendRequests}
+                style={{
+                  paddingHorizontal: 8,
+                  paddingVertical: 4,
+                  borderRadius: 12,
+                  backgroundColor: colors.accent,
+                }}
+              >
+                <Text style={{ color: 'white', fontWeight: '600', fontSize: 10 }}>View All</Text>
+              </Pressable>
             </View>
             
-            <View style={{ flexDirection: 'row', gap: 16 }}>
+            {/* Ultra compact badges */}
+            <View style={{ flexDirection: 'row', gap: 8 }}>
               {pendingReceived.length > 0 && (
-                <BoldMetricCard
-                  title="Received"
-                  value={pendingReceived.length.toString()}
-                  subtitle="Pending requests"
-                  color={colors.accent}
-                  icon="mail"
-                />
+                <View style={{ 
+                  flexDirection: 'row', 
+                  alignItems: 'center', 
+                  backgroundColor: colors.accent,
+                  paddingHorizontal: 8,
+                  paddingVertical: 4,
+                  borderRadius: 12,
+                }}>
+                  <Ionicons name="mail" size={12} color="white" style={{ marginRight: 4 }} />
+                  <Text style={{ color: 'white', fontWeight: '600', fontSize: 12 }}>
+                    {pendingReceived.length}
+                  </Text>
+                </View>
               )}
+              
               {pendingSent.length > 0 && (
-                <BoldMetricCard
-                  title="Sent"
-                  value={pendingSent.length.toString()}
-                  subtitle="Waiting for response"
-                  color={colors.warning}
-                  icon="time"
-                />
+                <View style={{ 
+                  flexDirection: 'row', 
+                  alignItems: 'center', 
+                  backgroundColor: colors.warning,
+                  paddingHorizontal: 8,
+                  paddingVertical: 4,
+                  borderRadius: 12,
+                }}>
+                  <Ionicons name="time" size={12} color="white" style={{ marginRight: 4 }} />
+                  <Text style={{ color: 'white', fontWeight: '600', fontSize: 12 }}>
+                    {pendingSent.length}
+                  </Text>
+                </View>
               )}
             </View>
           </View>

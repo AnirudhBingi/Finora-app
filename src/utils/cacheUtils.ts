@@ -16,12 +16,13 @@ if (!(global.crypto as any).getRandomBase64) {
 }
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { firestore as db } from '../lib/firebase';
+import { getFirestore } from '../lib/firebase';
 import { doc, getDoc, collection, getDocs } from 'firebase/firestore';
 
 /**
  * Utility functions to clear cached data that might contain old user information
  */
+const db = getFirestore();
 
 export const clearAllUserCaches = async (): Promise<void> => {
   try {

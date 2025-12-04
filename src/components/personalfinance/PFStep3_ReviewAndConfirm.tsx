@@ -90,6 +90,31 @@ export const PFStep3_ReviewAndConfirm: React.FC<PFStep3Props> = ({
   const isExpense = state.transactionType === 'expense';
   const amount = parseFloat(state.amount) || 0;
   const currencySymbol = state.currency === 'USD' ? '$' : '₹';
+  const nextRunDate = React.useMemo(() => {
+    if (!state.isRecurring) return null;
+    const base = state.transactionDate instanceof Date ? new Date(state.transactionDate) : new Date();
+    const next = new Date(base);
+    const safeInterval = Math.max(1, state.recurringInterval || 1);
+    switch (state.recurringFrequency) {
+      case 'daily':
+        next.setDate(next.getDate() + safeInterval);
+        break;
+      case 'weekly':
+        next.setDate(next.getDate() + safeInterval * 7);
+        break;
+      case 'yearly':
+        next.setFullYear(next.getFullYear() + safeInterval);
+        break;
+      case 'monthly':
+      default:
+        next.setMonth(next.getMonth() + safeInterval);
+        break;
+    }
+    if (state.recurringEndDate && next > state.recurringEndDate) {
+      return state.recurringEndDate;
+    }
+    return next;
+  }, [state]);
 
   const handlePhotoCapture = async () => {
     try {
@@ -101,10 +126,8 @@ export const PFStep3_ReviewAndConfirm: React.FC<PFStep3Props> = ({
       }
 
       const imageUri = await safePickImageFromLibrary({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
-        allowsEditing: true,
-        aspect: [4, 3],
-        quality: 0.8,
+        mediaTypes: ['images'],
+        // No forced editing or aspect ratio - use original photo like social media apps
       });
 
       if (imageUri && validateImageUri(imageUri)) {
@@ -191,21 +214,39 @@ export const PFStep3_ReviewAndConfirm: React.FC<PFStep3Props> = ({
 
           {/* Recurring Pattern */}
           {state.isRecurring && (
-            <View style={[styles.summaryRow, styles.summaryRowLast]}>
-              <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>
-                Recurring
-              </Text>
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Ionicons name="repeat" size={16} color={colors.primary} style={{ marginRight: 4 }} />
-                <Text style={[styles.summaryValue, { color: colors.textPrimary, marginRight: SPACING.sm }]}>
-                  Every {state.recurringInterval > 1 ? `${state.recurringInterval} ` : ''}
-                  {state.recurringFrequency}
+            <>
+              <View style={styles.summaryRow}>
+                <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>
+                  Recurring
                 </Text>
-                <Pressable onPress={() => onEditStep(2)}>
-                  <Ionicons name="create-outline" size={20} color={colors.primary} />
-                </Pressable>
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <Ionicons name="repeat" size={16} color={colors.primary} style={{ marginRight: 4 }} />
+                  <Text style={[styles.summaryValue, { color: colors.textPrimary, marginRight: SPACING.sm }]}>
+                    Every {state.recurringInterval > 1 ? `${state.recurringInterval} ` : ''}
+                    {state.recurringFrequency}
+                  </Text>
+                  <Pressable onPress={() => onEditStep(2)}>
+                    <Ionicons name="create-outline" size={20} color={colors.primary} />
+                  </Pressable>
+                </View>
               </View>
-            </View>
+              <View style={styles.summaryRow}>
+                <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>
+                  Status
+                </Text>
+                <Text style={[styles.summaryValue, { color: colors.textPrimary, textTransform: 'capitalize' }]}>
+                  {state.recurringStatus}
+                </Text>
+              </View>
+              <View style={[styles.summaryRow, styles.summaryRowLast]}>
+                <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>
+                  Next run
+                </Text>
+                <Text style={[styles.summaryValue, { color: colors.textPrimary }]}>
+                  {nextRunDate ? nextRunDate.toLocaleDateString() : 'Pending schedule'}
+                </Text>
+              </View>
+            </>
           )}
 
           {/* Description (if provided) */}
@@ -288,6 +329,7 @@ export const PFStep3_ReviewAndConfirm: React.FC<PFStep3Props> = ({
               variant="secondary"
               size="large"
               onPress={onBack}
+              disabled={isSaving}
             />
           </View>
           <View style={{ flex: 2, marginLeft: SPACING.sm }}>
@@ -298,6 +340,7 @@ export const PFStep3_ReviewAndConfirm: React.FC<PFStep3Props> = ({
               size="large"
               onPress={onCreate}
               disabled={isSaving}
+              loading={isSaving}
             />
           </View>
         </View>

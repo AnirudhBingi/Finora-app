@@ -1,3 +1,4 @@
+import { describe, it, expect } from '@jest/globals';
 import { cn } from './cn';
 
 describe('cn utility function', () => {
@@ -30,6 +31,6 @@ describe('cn utility function', () => {
   });
 
   it('should filter out falsy values', () => {
-    expect(cn('base', 0 && 'zero', false && 'false', null && 'null')).toBe('base');
+    expect(cn('base', 0 as any, false as any, null as any)).toBe('base');
   });
 });

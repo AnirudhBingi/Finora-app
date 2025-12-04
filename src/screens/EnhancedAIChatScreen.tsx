@@ -11,14 +11,16 @@
  */
 
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
-import { View, Text, ScrollView, TextInput, Pressable, Alert, SafeAreaView, KeyboardAvoidingView, Platform, Modal } from 'react-native';
+import { View, Text, ScrollView, TextInput, Pressable, Alert, KeyboardAvoidingView, Platform, Modal } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../types';
-import { useUserStore } from '../state/useUserStore';
-import { useExpenseStore } from '../state/useExpenseStore';
+import { useProfileStore } from '../state/stores/useProfileStore';
+import { useFriendsStore } from '../state/stores/useFriendsStore';
+import { usePersonalFinanceStore } from '../state/stores/usePersonalFinanceStore';
+import { useSharedExpenseStore } from '../state/stores/useSharedExpenseStore';
 import { useChoreStore } from '../state/useChoreStore';
 import { useTheme } from '../context/ThemeContext';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -26,10 +28,12 @@ import TopBar from '../components/TopBar';
 import Animated, { FadeInUp, FadeInDown, SlideInRight } from 'react-native-reanimated';
 
 // AI Services
-import { EnhancedAIService, EnhancedAIResponse } from '../services/EnhancedAIService';
-import { aiConfirmationSystem, AIConfirmationRequest } from '../services/AIConfirmationSystem';
-import { matchUserInput } from '../services/AITrainingPatterns';
-import UnifiedReceiptAnalysisService from '../services/UnifiedReceiptAnalysisService';
+import type { EnhancedAIResponse } from '../utils/lazyServices';
+import { useAIService } from '../hooks/useAIService';
+import { useReceiptAnalysisService } from '../hooks/useReceiptAnalysisService';
+import type { AIConfirmationRequest, ConversationMessage } from '../services/facade/advancedFeaturesService';
+import { advancedFeaturesService } from '../services/facade/advancedFeaturesService';
+// Note: matchUserInput available via aiService instance
 
 // UI Components
 import { 
@@ -38,12 +42,14 @@ import {
   BoldActionButton,
   SectionHeader
 } from '../components/UIComponents';
-import { CustomPieChart, CustomBarChart, MiniDonutChart } from '../components/CustomCharts';
+import { CustomPieChart, CustomBarChart, MiniDonutChart } from '../components/charts';
 import FinancialCoachingCard from '../components/FinancialCoachingCard';
 import { NextGenFinanceChart } from '../components/NextGenFinanceChart';
 import VoiceAssistant from '../components/VoiceAssistant';
 import AIBillchopModal from '../components/AIBillchopModal';
+import AppIcon from '../components/AppIcon';
 import * as ImagePicker from 'expo-image-picker';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -53,6 +59,14 @@ interface ChatMessage {
   isUser: boolean;
   timestamp: Date;
   isTyping?: boolean;
+  aiResponse?: EnhancedAIResponse;
+}
+
+interface StoredChatMessage {
+  id: string;
+  content: string;
+  isUser: boolean;
+  timestamp: string;
   aiResponse?: EnhancedAIResponse;
 }
 
@@ -87,12 +101,22 @@ export default function EnhancedAIChatScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<NavigationProp>();
   const { colors } = useTheme();
-  const { currentUser, friends } = useUserStore();
-  const { personalExpenses, budgets, financialGoals, addPersonalExpense } = useExpenseStore();
+  const { currentUser, settings } = useProfileStore();
+  const { friends } = useFriendsStore();
+  const { personalExpenses, budgets, financialGoals, addPersonalExpense } = usePersonalFinanceStore();
   const { chores } = useChoreStore();
-  
-  // Initialize AI service
-  const aiService = new EnhancedAIService();
+  const aiService = useAIService();
+  const receiptAnalysisService = useReceiptAnalysisService();
+
+  const allowAdvancedAI = settings?.aiAssistant?.allowLLM !== false;
+  const persistConversations = settings?.aiAssistant?.persistConversations ?? false;
+  const conversationStorageKey = useMemo(() => {
+    if (!persistConversations || !currentUser?.id) {
+      return null;
+    }
+    return `ai-conversation:${currentUser.id}`;
+  }, [persistConversations, currentUser?.id]);
+  const hasRestoredHistoryRef = useRef(false);
   
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
@@ -102,6 +126,8 @@ export default function EnhancedAIChatScreen() {
       timestamp: new Date()
     }
   ]);
+  const messagesRef = useRef<ChatMessage[]>(messages);
+  messagesRef.current = messages;
   const [inputText, setInputText] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [showConfirmation, setShowConfirmation] = useState(false);
@@ -110,9 +136,37 @@ export default function EnhancedAIChatScreen() {
   const [showSplitModal, setShowSplitModal] = useState(false);
   const scrollViewRef = useRef<ScrollView>(null);
 
+  const persistMessagesToStorage = useCallback(async (chatMessages: ChatMessage[]) => {
+    if (!persistConversations || !conversationStorageKey) {
+      return;
+    }
+
+    try {
+      const sanitized = chatMessages
+        .filter((msg) => !msg.isTyping)
+        .slice(-40)
+        .map<StoredChatMessage>((msg) => ({
+          id: msg.id,
+          content: msg.content,
+          isUser: msg.isUser,
+          timestamp: msg.timestamp.toISOString(),
+          aiResponse: msg.aiResponse,
+        }));
+
+      if (sanitized.length === 0) {
+        await AsyncStorage.removeItem(conversationStorageKey);
+        return;
+      }
+
+      await AsyncStorage.setItem(conversationStorageKey, JSON.stringify(sanitized));
+    } catch (error) {
+      console.warn('⚠️ Failed to persist AI conversation history:', error);
+    }
+  }, [persistConversations, conversationStorageKey]);
+
   // Subscribe to confirmation requests
   useEffect(() => {
-    const unsubscribe = aiConfirmationSystem.subscribe((request) => {
+    const unsubscribe = advancedFeaturesService.ai.confirmations.subscribe((request) => {
       if (request) {
         setCurrentConfirmation(request);
         setShowConfirmation(true);
@@ -124,9 +178,83 @@ export default function EnhancedAIChatScreen() {
     return unsubscribe;
   }, []);
 
-  const buildChatContext = () => {
+  useEffect(() => {
+    if (!persistConversations || !conversationStorageKey || hasRestoredHistoryRef.current) {
+      return;
+    }
+
+    let isMounted = true;
+
+    (async () => {
+      try {
+        const raw = await AsyncStorage.getItem(conversationStorageKey);
+        if (!isMounted) {
+          return;
+        }
+
+        if (!raw) {
+          hasRestoredHistoryRef.current = true;
+          return;
+        }
+
+        const parsed = JSON.parse(raw) as StoredChatMessage[];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const restored: ChatMessage[] = parsed.map((item) => ({
+            id: item.id,
+            content: item.content,
+            isUser: item.isUser,
+            timestamp: item.timestamp ? new Date(item.timestamp) : new Date(),
+            aiResponse: item.aiResponse,
+          }));
+          setMessages(restored);
+        }
+      } catch (error) {
+        console.warn('⚠️ Failed to restore AI conversation history:', error);
+      } finally {
+        if (isMounted) {
+          hasRestoredHistoryRef.current = true;
+        }
+      }
+    })();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [persistConversations, conversationStorageKey]);
+
+  useEffect(() => {
+    if (!persistConversations || !conversationStorageKey) {
+      return;
+    }
+
+    if (!hasRestoredHistoryRef.current) {
+      return;
+    }
+
+    persistMessagesToStorage(messages).catch((error) =>
+      console.warn('⚠️ Failed to sync AI conversation history:', error)
+    );
+  }, [messages, persistConversations, conversationStorageKey, persistMessagesToStorage]);
+
+  useEffect(() => {
+    if (persistConversations) {
+      return;
+    }
+
+    hasRestoredHistoryRef.current = false;
+
+    if (!currentUser?.id) {
+      return;
+    }
+
+    AsyncStorage.removeItem(`ai-conversation:${currentUser.id}`).catch((error) =>
+      console.warn('⚠️ Failed to remove AI conversation history when disabled:', error)
+    );
+  }, [persistConversations, currentUser?.id]);
+
+  const buildChatContext = useCallback(() => {
     // Get current user's balance
-    const { getUserBalance, balances } = useExpenseStore.getState();
+    const { getUserBalance, balances } = useSharedExpenseStore.getState();
     const userBalance = currentUser ? getUserBalance(currentUser.id) : null;
 
     return {
@@ -153,62 +281,100 @@ export default function EnhancedAIChatScreen() {
       spendingPatterns: [],
       monthlyReports: [],
     };
-  };
+  }, [currentUser, personalExpenses, budgets, financialGoals, friends, chores]);
 
   const sendMessage = useCallback(async (text: string) => {
-    if (!text.trim() || isLoading) return;
+    const trimmed = text.trim();
+    if (!trimmed || isLoading) {
+      return;
+    }
+
+    if (!aiService) {
+      Alert.alert('AI Initializing', 'Please wait a moment and try again.');
+      return;
+    }
+
+    const historySeed: ConversationMessage[] = messagesRef.current
+      .filter((msg) => !msg.isTyping && msg.id !== 'typing')
+      .slice(-10)
+      .map((msg) => ({
+        id: msg.id,
+        author: msg.isUser ? 'user' : 'ai',
+        content: msg.isUser ? msg.content : msg.aiResponse?.message ?? msg.content,
+        timestamp: msg.timestamp ?? new Date(),
+      }));
+
+    const historyForAssistant: ConversationMessage[] = [
+      ...historySeed,
+      {
+        id: `${Date.now()}_user`,
+        author: 'user',
+        content: trimmed,
+        timestamp: new Date(),
+      },
+    ];
 
     const userMessage: ChatMessage = {
       id: Date.now().toString(),
-      content: text.trim(),
+      content: trimmed,
       isUser: true,
-      timestamp: new Date()
+      timestamp: new Date(),
     };
 
-    setMessages(prev => [...prev, userMessage]);
+    setMessages((prev) => [...prev, userMessage]);
     setInputText('');
     setIsLoading(true);
 
-    // Add typing indicator
     const typingMessage: ChatMessage = {
       id: 'typing',
       content: '',
       isUser: false,
       timestamp: new Date(),
-      isTyping: true
+      isTyping: true,
     };
-    setMessages(prev => [...prev, typingMessage]);
+    setMessages((prev) => [...prev, typingMessage]);
 
     try {
-      // Use the new comprehensive AI service
-      const aiResponse = await aiService.chat(text, buildChatContext());
+      const aiResponse = await aiService.chat(
+        trimmed,
+        JSON.stringify(buildChatContext()),
+        {
+        history: historyForAssistant,
+        allowLLM: allowAdvancedAI,
+        }
+      );
 
-      // Remove typing indicator and add AI response
-      setMessages(prev => prev.filter(msg => msg.id !== 'typing').concat({
-        id: Date.now().toString(),
-        content: aiResponse.message,
-        isUser: false,
-        timestamp: new Date(),
-        aiResponse
-      }));
+      setMessages((prev) =>
+        prev
+          .filter((msg) => msg.id !== 'typing')
+          .concat({
+            id: Date.now().toString(),
+            content: aiResponse.message,
+            isUser: false,
+            timestamp: new Date(),
+            aiResponse,
+          }),
+      );
 
-      // Handle actions if any (now they're attached to the message for rendering)
       if (aiResponse.actions && aiResponse.actions.length > 0) {
-        console.log('[AI] Generated actions:', aiResponse.actions.map(a => a.label));
+        console.log('[AI] Generated actions:', aiResponse.actions.map((a: any) => a.label));
       }
-
     } catch (error) {
       console.error('Chat error:', error);
-      setMessages(prev => prev.filter(msg => msg.id !== 'typing').concat({
-        id: Date.now().toString(),
-        content: "I'm sorry, I encountered an error. Please try again! 😊",
-        isUser: false,
-        timestamp: new Date()
-      }));
+      setMessages((prev) =>
+        prev
+          .filter((msg) => msg.id !== 'typing')
+          .concat({
+            id: Date.now().toString(),
+            content: "I'm sorry, I ran into an issue. Please try again shortly! 😊",
+            isUser: false,
+            timestamp: new Date(),
+          }),
+      );
     } finally {
       setIsLoading(false);
     }
-  }, [isLoading, aiService, currentUser?.id, personalExpenses, budgets, financialGoals, chores, friends]);
+  }, [isLoading, aiService, buildChatContext, allowAdvancedAI]);
 
   const handleQuickAction = useCallback(async (action: typeof QUICK_ACTIONS[0]) => {
     switch (action.action) {
@@ -253,6 +419,10 @@ export default function EnhancedAIChatScreen() {
 
   const handleReceiptScan = async () => {
     try {
+      if (!receiptAnalysisService) {
+        Alert.alert('Scanner Initializing', 'Please wait and try again.');
+        return;
+      }
       // Request camera permission
       const { status } = await ImagePicker.requestCameraPermissionsAsync();
       
@@ -265,11 +435,11 @@ export default function EnhancedAIChatScreen() {
         return;
       }
 
-      // Launch camera
+      // Launch camera - use native camera directly for receipts
       const result = await ImagePicker.launchCameraAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
-        quality: 1,
-        allowsEditing: true,
+        mediaTypes: ['images'],
+        quality: 0.9, // High quality
+        allowsEditing: false, // Use native camera directly - no forced cropping
       });
 
       if (!result.canceled) {
@@ -283,8 +453,7 @@ export default function EnhancedAIChatScreen() {
         setMessages(prev => [...prev, loadingMessage]);
 
         // Process with OCR (using new Unified service)
-        const receiptService = UnifiedReceiptAnalysisService.getInstance();
-        const receiptData = await receiptService.analyzeReceipt(result.assets[0].uri, {
+        const receiptData = await receiptAnalysisService.analyzeReceipt(result.assets[0].uri, {
           userId: currentUser?.id || '',
           offline: false,
           skipLLM: false,
@@ -365,24 +534,25 @@ export default function EnhancedAIChatScreen() {
     if (!message.aiResponse) return null;
 
     const { aiResponse } = message;
+    const visualData: any = aiResponse.visualData || {};
 
     return (
       <View style={{ marginTop: 12 }}>
         {/* Render based on visual type */}
-        {aiResponse.visualType === 'metric' && aiResponse.visualData && (
+        {aiResponse.visualType === 'metric' && visualData && (
           <BoldMetricCard
-            title={aiResponse.visualData.title || 'Metric'}
-            value={aiResponse.visualData.value}
-            subtitle={aiResponse.visualData.subtitle}
-            icon={aiResponse.visualData.icon}
-            trend={aiResponse.visualData.trend}
+            title={visualData.title || 'Metric'}
+            value={String(visualData.value ?? '')}
+            subtitle={visualData.subtitle}
+            icon={visualData.icon}
+            trend={visualData.trend}
           />
         )}
 
-        {aiResponse.visualType === 'chart' && aiResponse.visualData && (
+        {aiResponse.visualType === 'chart' && visualData && (
           <View style={{ marginVertical: 12 }}>
             {/* Show metrics */}
-            {aiResponse.visualData.metrics && (
+            {visualData.metrics && (
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
                 <View style={{ 
                   flex: 1, 
@@ -395,7 +565,7 @@ export default function EnhancedAIChatScreen() {
                 }}>
                   <Text style={{ fontSize: 12, color: colors.textSecondary }}>Income</Text>
                   <Text style={{ fontSize: 20, fontWeight: '700', color: '#10B981', marginTop: 4 }}>
-                    ${aiResponse.visualData.metrics.totalIncome?.toFixed(2)}
+                    ${visualData.metrics.totalIncome?.toFixed(2)}
                   </Text>
                 </View>
                 <View style={{ 
@@ -409,7 +579,7 @@ export default function EnhancedAIChatScreen() {
                 }}>
                   <Text style={{ fontSize: 12, color: colors.textSecondary }}>Expenses</Text>
                   <Text style={{ fontSize: 20, fontWeight: '700', color: '#EF4444', marginTop: 4 }}>
-                    ${aiResponse.visualData.metrics.totalExpenses?.toFixed(2)}
+                    ${visualData.metrics.totalExpenses?.toFixed(2)}
                   </Text>
                 </View>
                 <View style={{ 
@@ -423,14 +593,14 @@ export default function EnhancedAIChatScreen() {
                 }}>
                   <Text style={{ fontSize: 12, color: colors.textSecondary }}>Savings Rate</Text>
                   <Text style={{ fontSize: 20, fontWeight: '700', color: colors.primary, marginTop: 4 }}>
-                    {aiResponse.visualData.metrics.savingsRate}%
+                    {visualData.metrics.savingsRate}%
                   </Text>
                 </View>
               </View>
             )}
 
             {/* Show chart */}
-            {aiResponse.visualData.chartData && aiResponse.visualData.chartData.length > 0 && (
+            {Array.isArray(visualData.chartData) && visualData.chartData.length > 0 && (
               <View style={{ 
                 backgroundColor: colors.surface, 
                 borderRadius: 16, 
@@ -442,19 +612,20 @@ export default function EnhancedAIChatScreen() {
                   Category Breakdown
                 </Text>
                 <MiniDonutChart 
-                  data={aiResponse.visualData.chartData.map((item: any, index: number) => ({
-                    value: item.amount,
-                    label: item.category,
-                    color: ['#3B82F6', '#10B981', '#F59E0B', '#8B5CF6', '#EF4444', '#06B6D4'][index % 6]
-                  }))}
                   size={200}
+                  value={1}
+                  label={`$${visualData.chartData.reduce(
+                    (sum: number, item: any) => sum + Number(item.amount ?? 0),
+                    0,
+                  ).toFixed(0)}`}
+                  color={colors.primary}
                 />
               </View>
             )}
           </View>
         )}
 
-        {aiResponse.visualType === 'list' && aiResponse.visualData && (
+        {aiResponse.visualType === 'list' && visualData && (
           <View style={{ 
             backgroundColor: colors.surface, 
             borderRadius: 12, 
@@ -463,12 +634,12 @@ export default function EnhancedAIChatScreen() {
             borderWidth: 1,
             borderColor: colors.border 
           }}>
-            {aiResponse.visualData.participants?.map((participant: any, index: number) => (
+            {visualData.participants?.map((participant: any, index: number) => (
               <View key={index} style={{ 
                 flexDirection: 'row', 
                 justifyContent: 'space-between',
                 paddingVertical: 8,
-                borderBottomWidth: index < aiResponse.visualData.participants.length - 1 ? 1 : 0,
+                borderBottomWidth: index < visualData.participants.length - 1 ? 1 : 0,
                 borderBottomColor: colors.border
               }}>
                 <Text style={{ fontSize: 15, color: colors.textPrimary }}>{participant.name}</Text>
@@ -539,7 +710,7 @@ export default function EnhancedAIChatScreen() {
                   gap: 6,
                 }}
               >
-                {action.icon && <Ionicons name={action.icon as any} size={16} color="white" />}
+                {action.icon && <AppIcon name={action.icon as any} size={16} color="white" />}
                 <Text style={{ color: 'white', fontSize: 14, fontWeight: '600' }}>
                   {action.label}
                 </Text>
@@ -549,7 +720,7 @@ export default function EnhancedAIChatScreen() {
         )}
 
         {/* Show suggestions */}
-        {aiResponse.suggestions && aiResponse.suggestions.length > 0 && (
+        {Array.isArray(aiResponse.suggestions) && aiResponse.suggestions.length > 0 && (
           <View style={{ marginTop: 12 }}>
             <Text style={{ fontSize: 12, color: colors.textSecondary, marginBottom: 8 }}>
               Try asking:
@@ -591,7 +762,9 @@ export default function EnhancedAIChatScreen() {
       navigation.navigate(screen as any, params);
     } else if (action.action === 'create_expense' || action.action === 'create_income') {
       // Handle expense/income creation through confirmation modal
-      const confirmationRequest = {
+      const confirmationRequest: AIConfirmationRequest = {
+        id: `local_${Date.now()}`,
+        type: 'transaction',
         title: action.action === 'create_expense' ? 'Confirm Expense' : 'Confirm Income',
         message: `Add ${action.data.type} of $${action.data.amount}?`,
         preview: action.data,
@@ -696,8 +869,6 @@ export default function EnhancedAIChatScreen() {
         variant="screen"
         title="🤖 AI Assistant"
         subtitle="Enhanced with visual intelligence"
-        showBack={true}
-        showSettings={true}
         rightIcon="refresh"
         onRightPress={() => {
           Alert.alert(
@@ -721,7 +892,7 @@ export default function EnhancedAIChatScreen() {
       >
         {/* Quick Actions */}
         <Animated.View entering={FadeInUp}>
-          <View style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 8 }}>
+        <View style={{ paddingHorizontal: 16, paddingTop: 24, paddingBottom: 16 }}>
             <ScrollView horizontal showsHorizontalScrollIndicator={false}>
               <View style={{ flexDirection: 'row', gap: 8 }}>
                 {QUICK_ACTIONS.map(action => (
@@ -748,7 +919,7 @@ export default function EnhancedAIChatScreen() {
                       justifyContent: 'center',
                       marginBottom: 6,
                     }}>
-                      <Ionicons name={action.icon} size={16} color={action.color} />
+                      <AppIcon name={action.icon as any} size={16} color={action.color} />
                     </View>
                     <Text style={{ fontSize: 11, fontWeight: '600', color: colors.textPrimary, textAlign: 'center' }} numberOfLines={1}>
                       {action.title.replace(/[📸📊🧾]/g, '').trim()}
@@ -764,7 +935,11 @@ export default function EnhancedAIChatScreen() {
         <ScrollView 
           ref={scrollViewRef}
           style={{ flex: 1 }}
-          contentContainerStyle={{ padding: 16 }}
+          contentContainerStyle={{ 
+            paddingHorizontal: 16,
+            paddingTop: 24,
+            paddingBottom: Math.max(insets.bottom + 160, 200),
+          }}
           showsVerticalScrollIndicator={false}
         >
           {useMemo(() => 
@@ -777,8 +952,8 @@ export default function EnhancedAIChatScreen() {
         {/* Input Area with Integrated Voice Assistant */}
         <View 
           style={{
-            paddingHorizontal: 20,
-            paddingVertical: 16,
+            paddingHorizontal: 16,
+            paddingTop: 16,
             paddingBottom: Math.max(insets.bottom, 16),
             backgroundColor: colors.surface,
             borderTopWidth: 1,
@@ -946,37 +1121,65 @@ export default function EnhancedAIChatScreen() {
 
                 {/* Actions */}
                 <View style={{ gap: 12 }}>
-                  {currentConfirmation.actions.map((action) => (
-                    <Pressable
-                      key={action.id}
-                      onPress={action.onPress}
-                      style={{
-                        padding: 16,
-                        borderRadius: 12,
-                        backgroundColor: action.style === 'primary' ? colors.primary : 
-                                       action.style === 'danger' ? '#EF4444' : colors.surfaceVariant,
-                        alignItems: 'center',
-                        flexDirection: 'row',
-                        justifyContent: 'center',
-                        gap: 8,
-                      }}
-                    >
-                      {action.icon && (
-                        <Ionicons 
-                          name={action.icon as any} 
-                          size={20} 
-                          color={action.style === 'primary' || action.style === 'danger' ? 'white' : colors.textPrimary} 
-                        />
-                      )}
-                      <Text style={{ 
-                        fontSize: 16, 
-                        fontWeight: '600', 
-                        color: action.style === 'primary' || action.style === 'danger' ? 'white' : colors.textPrimary 
-                      }}>
-                        {action.label}
-                      </Text>
-                    </Pressable>
-                  ))}
+                  {(currentConfirmation.actions || []).map((rawAction) => {
+                    const action = rawAction as {
+                      id: string;
+                      label: string;
+                      style?: 'primary' | 'secondary' | 'danger';
+                      icon?: keyof typeof Ionicons.glyphMap;
+                      onPress?: () => void | Promise<void>;
+                    };
+
+                    const handleActionPress = () => {
+                      const handler =
+                        action.onPress ||
+                        (action.id === 'confirm' ? currentConfirmation.onConfirm : action.id === 'cancel' ? currentConfirmation.onCancel : undefined);
+                      if (typeof handler === 'function') {
+                        Promise.resolve(handler()).catch((error) => console.warn('Confirmation action failed', error));
+                      }
+                    };
+
+                    const iconName = action.icon;
+                    const isPrimaryStyle = action.style === 'primary' || action.style === 'danger';
+
+                    return (
+                      <Pressable
+                        key={action.id}
+                        onPress={handleActionPress}
+                        style={{
+                          padding: 16,
+                          borderRadius: 12,
+                          backgroundColor:
+                            action.style === 'primary'
+                              ? colors.primary
+                              : action.style === 'danger'
+                              ? '#EF4444'
+                              : colors.surfaceVariant,
+                          alignItems: 'center',
+                          flexDirection: 'row',
+                          justifyContent: 'center',
+                          gap: 8,
+                        }}
+                      >
+                        {iconName && (
+                          <AppIcon
+                            name={iconName as any}
+                            size={20}
+                            color={isPrimaryStyle ? 'white' : colors.textPrimary}
+                          />
+                        )}
+                        <Text
+                          style={{
+                            fontSize: 16,
+                            fontWeight: '600',
+                            color: isPrimaryStyle ? 'white' : colors.textPrimary,
+                          }}
+                        >
+                          {action.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
                 </View>
               </>
             )}
@@ -1009,7 +1212,7 @@ export default function EnhancedAIChatScreen() {
                 🎤 Voice Assistant
               </Text>
               <Pressable onPress={() => setShowVoiceModal(false)}>
-                <Ionicons name="close" size={24} color={colors.textSecondary} />
+                <AppIcon name={'close' as any} size={24} color={colors.textSecondary} />
               </Pressable>
             </View>
             

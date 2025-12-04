@@ -1,4 +1,5 @@
 import * as ImagePicker from 'expo-image-picker';
+import * as ImageManipulator from 'expo-image-manipulator';
 
 /**
  * Utility functions for handling image operations safely
@@ -81,19 +82,28 @@ export const validateImageUri = (uri: string | null): boolean => {
 
 /**
  * Safe image picker from library
+ * Uses native camera/gallery - no forced cropping or aspect ratios
+ * Like social media apps, users can use photos in their original aspect ratio
+ * Automatically converts HEIC images to JPEG for compatibility
  */
 export const safePickImageFromLibrary = async (
   options: ImagePicker.ImagePickerOptions = {}
 ): Promise<string | null> => {
   try {
     const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      allowsEditing: false,
-      quality: 1.0, // Maximum quality for better OCR
+      mediaTypes: ['images'],
+      allowsEditing: false, // No forced cropping - use original photo
+      quality: 0.9, // High quality but not max to save storage
       ...options
     });
     
-    return extractImageUri(result);
+    const uri = extractImageUri(result);
+    if (!uri) {
+      return null;
+    }
+    
+    // Convert HEIC to JPEG if needed
+    return await convertHeicToJpeg(uri);
   } catch (error) {
     console.error('Error picking image from library:', error);
     return null;
@@ -101,17 +111,48 @@ export const safePickImageFromLibrary = async (
 };
 
 /**
+ * Convert HEIC/HEIF images to JPEG format
+ * React Native Image component doesn't support HEIC format
+ */
+const convertHeicToJpeg = async (uri: string): Promise<string> => {
+  try {
+    const extension = getFileExtension(uri).toLowerCase();
+    if (extension !== 'heic' && extension !== 'heif') {
+      return uri; // Not a HEIC file, return as-is
+    }
+
+    // Convert HEIC to JPEG using ImageManipulator
+    const manipulated = await ImageManipulator.manipulateAsync(
+      uri,
+      [], // No transformations, just convert format
+      {
+        compress: 0.9,
+        format: ImageManipulator.SaveFormat.JPEG,
+      }
+    );
+
+    return manipulated.uri;
+  } catch (error) {
+    console.error('Error converting HEIC to JPEG:', error);
+    // Return original URI if conversion fails
+    return uri;
+  }
+};
+
+/**
  * Safe multiple image picker from library
+ * Uses native gallery - no forced cropping or aspect ratios
+ * Automatically converts HEIC images to JPEG for compatibility
  */
 export const safePickMultipleImagesFromLibrary = async (
   options: ImagePicker.ImagePickerOptions = {}
 ): Promise<string[]> => {
   try {
     const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      mediaTypes: ['images'],
       allowsMultipleSelection: true,
-      allowsEditing: false,
-      quality: 1.0, // Maximum quality for better OCR
+      allowsEditing: false, // No forced cropping - use original photos
+      quality: 0.9, // High quality but not max to save storage
       ...options
     });
     
@@ -119,9 +160,15 @@ export const safePickMultipleImagesFromLibrary = async (
       return [];
     }
     
-    return result.assets
-      .filter(asset => asset.uri && validateImageUri(asset.uri))
-      .map(asset => asset.uri);
+    // Filter valid URIs and convert HEIC images to JPEG
+    const validAssets = result.assets.filter(asset => asset.uri && validateImageUri(asset.uri));
+    
+    // Convert HEIC images to JPEG
+    const convertedUris = await Promise.all(
+      validAssets.map(asset => convertHeicToJpeg(asset.uri))
+    );
+    
+    return convertedUris;
   } catch (error) {
     console.error('Error picking multiple images from library:', error);
     return [];
@@ -130,14 +177,16 @@ export const safePickMultipleImagesFromLibrary = async (
 
 /**
  * Safe image picker from camera
+ * Uses native phone camera directly - no custom camera UI or forced cropping
+ * Like social media apps, users can take photos in their natural aspect ratio
  */
 export const safePickImageFromCamera = async (
   options: ImagePicker.ImagePickerOptions = {}
 ): Promise<string | null> => {
   try {
     const result = await ImagePicker.launchCameraAsync({
-      allowsEditing: false,
-      quality: 1.0, // Maximum quality for better OCR
+      allowsEditing: false, // No forced cropping - use native camera directly
+      quality: 0.9, // High quality but not max to save storage
       ...options
     });
     
@@ -254,4 +303,31 @@ export const isValidImageFormat = (uri: string): boolean => {
   const validFormats = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp'];
   const extension = getFileExtension(uri);
   return validFormats.includes(extension);
+};
+
+/**
+ * Check if image is HEIC/HEIF format
+ */
+export const isHeicFormat = (uri: string): boolean => {
+  const extension = getFileExtension(uri).toLowerCase();
+  return extension === 'heic' || extension === 'heif';
+};
+
+/**
+ * Convert HEIC image to JPEG if needed (for display)
+ * Use this as a fallback when images fail to load
+ */
+export const convertHeicForDisplay = async (uri: string): Promise<string | null> => {
+  try {
+    if (!isHeicFormat(uri)) {
+      return uri; // Not HEIC, return as-is
+    }
+
+    // Convert HEIC to JPEG
+    const converted = await convertHeicToJpeg(uri);
+    return converted;
+  } catch (error) {
+    console.error('Error converting HEIC for display:', error);
+    return null;
+  }
 };

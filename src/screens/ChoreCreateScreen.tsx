@@ -1,29 +1,46 @@
-import React, { useMemo, useState, useEffect } from 'react';
-import { View, KeyboardAvoidingView, Platform } from 'react-native';
-import { useNavigation, useRoute } from '@react-navigation/native';
+import React, { useMemo, useState, useEffect, useCallback } from 'react';
+import { View, Text, KeyboardAvoidingView, Platform, Alert, StyleSheet, Pressable } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useNavigation, useRoute, useIsFocused } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RouteProp } from '@react-navigation/native';
 import { useTheme } from '../context/ThemeContext';
 import { RootStackParamList } from '../types/navigation';
-import { useExpenseStore } from '../state/useExpenseStore';
+import { useGroupStore } from '../state/stores/useGroupStore';
 import { useChoreWizard } from '../hooks/useChoreWizard';
-import TopBar from '../components/TopBar';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ProgressIndicator } from '../components/billchop/ProgressIndicator';
 import Step1_Basics from '../components/chores/ChoreWizardStep1Basics';
 import Step2_PeopleAndSchedule from '../components/chores/ChoreWizardStep2PeopleAndSchedule';
 import Step3_Review from '../components/chores/ChoreWizardStep3Review';
-import { useUserStore } from '../state/useUserStore';
+import { useProfileStore } from '../state/stores/useProfileStore';
+import { useFriendsStore } from '../state/stores/useFriendsStore';
+import { getCurrentUserId } from '../utils/authUtils';
 import { useChoreStore } from '../state/useChoreStore';
-import { SplitCreatedSuccess } from "../components/SuccessAnimation";
+import { TaskCreatedSuccess } from "../components/SuccessAnimation";
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 
-export default function ChoreCreateScreen() {
+function ChoreCreateScreen() {
   const navigation = useNavigation<Nav>();
   const route = useRoute<RouteProp<RootStackParamList, 'ChoreCreate'>>();
+  const isFocused = useIsFocused();
+  const [isReady, setIsReady] = useState(false);
+  
+  // Wait for screen to be focused and ready before showing modal content
+  useEffect(() => {
+    if (isFocused) {
+      // Small delay to ensure screen is fully mounted and layout is ready
+      const timer = setTimeout(() => setIsReady(true), 100);
+      return () => clearTimeout(timer);
+    } else {
+      setIsReady(false);
+    }
+  }, [isFocused]);
   const { colors, isDark } = useTheme();
-  const { groups } = useExpenseStore();
-  const { friends, currentUser } = useUserStore();
+  const { groups } = useGroupStore();
+  const { currentUser } = useProfileStore();
+  const { friends } = useFriendsStore();
   const { addChore } = useChoreStore();
   const [state, actions] = useChoreWizard();
   const [showSuccess, setShowSuccess] = useState(false);
@@ -41,6 +58,53 @@ export default function ChoreCreateScreen() {
     }
   }, [route.params?.quickChore, actions]);
 
+  // Handle prefillAssignee from chat quick action
+  useEffect(() => {
+    if (route.params?.prefillAssignee) {
+      actions.updateMany({
+        assignmentMode: 'single',
+        assignees: [route.params.prefillAssignee]
+      });
+    }
+  }, [route.params?.prefillAssignee, actions]);
+
+  const { top, bottom } = useSafeAreaInsets();
+
+  const handleClose = () => {
+    // Check for unsaved changes
+    const hasUnsavedChanges = 
+      state.title.trim().length > 0 ||
+      (state.description?.trim().length ?? 0) > 0 ||
+      state.assignees.length > 0 ||
+      state.groupId.length > 0 ||
+      state.points > 0;
+
+    if (hasUnsavedChanges && !showSuccess) {
+      Alert.alert(
+        'Discard changes?',
+        'You have unsaved changes. Are you sure you want to leave?',
+        [
+          {
+            text: "Keep Editing",
+            style: 'cancel',
+            onPress: () => {},
+          },
+          {
+            text: 'Discard',
+            style: 'destructive',
+            onPress: () => {
+              actions.reset();
+              navigation.goBack();
+            },
+          },
+        ]
+      );
+    } else {
+      actions.reset();
+      navigation.goBack();
+    }
+  };
+
   const groupOptions = useMemo(() => {
     // Ensure unique groups and limit to 2 to avoid demo-data overload / duplicate keys
     const uniq = new Map<string, { id: string; name: string }>();
@@ -51,10 +115,35 @@ export default function ChoreCreateScreen() {
     return Array.from(uniq.values()).slice(0, 2);
   }, [groups]);
 
+  // Don't render anything until screen is ready to prevent layout flash
+  if (!isFocused || !isReady) {
+    return null;
+  }
+
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <View style={{ flex: 1, backgroundColor: isDark ? '#0B0F13' : '#F7F7F9' }}>
-        <TopBar variant="screen" title="Create Chore" showBack />
+    <KeyboardAvoidingView
+      behavior={Platform.select({ ios: "padding", android: undefined })}
+      style={[styles.flex, { backgroundColor: isDark ? '#0B0F13' : '#F7F7F9' }]}
+    >
+      <View
+        style={[
+          styles.container,
+          {
+            paddingTop: top + 16,
+            paddingBottom: bottom > 20 ? bottom : bottom + 16,
+            backgroundColor: isDark ? '#0B0F13' : '#F7F7F9',
+          },
+        ]}
+      >
+        <View style={styles.header}>
+          <Text style={[styles.title, { color: isDark ? '#FFFFFF' : '#111827' }]}>
+            Create Chore
+          </Text>
+          <Pressable onPress={handleClose} style={styles.closeButton}>
+            <Ionicons name="close" size={24} color={isDark ? '#9CA3AF' : '#6B7280'} />
+          </Pressable>
+        </View>
+
         <ProgressIndicator currentStep={state.currentStep} stepLabels={["Basics", "People & Schedule", "Review"]} />
 
         {state.currentStep === 1 && (
@@ -66,28 +155,38 @@ export default function ChoreCreateScreen() {
             updateField={actions.updateField}
             onNext={actions.nextStep}
             onBack={actions.previousStep}
-            members={[...(currentUser ? [{ id: currentUser.id, name: currentUser.name || 'You' }] : []), ...friends]}
+            members={[...(currentUser ? [{ id: currentUser.id, name: 'You' }] : []), ...friends]}
           />
         )}
         {state.currentStep === 3 && (
           <Step3_Review
             state={state}
             onBack={actions.previousStep}
+            groups={groupOptions}
             onCreate={() => {
+              // ✅ FIX: Handle optional groupId - use empty string or undefined for individual chores
+              const choreGroupId = state.groupId || (state.assignmentMode === 'single' ? '' : undefined);
+              
               addChore({
                 id: Date.now().toString(),
                 title: state.title,
-                groupId: state.groupId,
+                description: state.description || undefined,
+                groupId: choreGroupId || '', // Use empty string if no group (individual chore)
                 category: state.category,
                 points: state.points,
                 assignedTo: state.assignmentMode === 'single' ? state.assignees[0] : undefined,
                 dueDate: state.dueDate,
                 status: 'pending',
                 createdAt: new Date(),
-                createdBy: currentUser?.id || '',
+                createdBy: getCurrentUserId() || '', // ✅ SECURITY: Use authenticated userId
+                photo: state.photo || undefined,
+                isRecurring: state.recurrence.type !== 'none',
+                recurringPattern: state.recurrence.type !== 'none' ? (state.recurrence.type as 'daily' | 'weekly' | 'monthly') : undefined,
+                choreType: state.assignmentMode === 'grab' ? 'grab' : state.assignmentMode === 'rotate' ? 'group' : 'individual',
+                grabStatus: state.assignmentMode === 'grab' ? 'available' : undefined,
                 rotation: state.assignmentMode === 'rotate' ? { members: state.rotationPool } as any : undefined,
-                recurrence: state.recurrence as any,
-                reminders: state.reminders as any,
+                recurrence: state.recurrence.type !== 'none' ? state.recurrence as any : undefined,
+                reminders: state.reminders.enabled ? state.reminders as any : undefined,
               } as any);
               setShowSuccess(true);
               setTimeout(() => {
@@ -95,11 +194,11 @@ export default function ChoreCreateScreen() {
                 navigation.goBack();
               }, 2500);
             }}
-            members={[...(currentUser ? [{ id: currentUser.id, name: currentUser.name || 'You' }] : []), ...friends]}
+            members={[...(currentUser ? [{ id: currentUser.id, name: 'You' }] : []), ...friends]}
           />
         )}
         {showSuccess && (
-          <SplitCreatedSuccess onComplete={() => {
+          <TaskCreatedSuccess onComplete={() => {
             setShowSuccess(false);
           }} />
         )}
@@ -107,5 +206,31 @@ export default function ChoreCreateScreen() {
     </KeyboardAvoidingView>
   );
 }
+
+const styles = StyleSheet.create({
+  flex: {
+    flex: 1,
+  },
+  container: {
+    flex: 1,
+    paddingHorizontal: 16,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  title: {
+    fontSize: 22,
+    fontWeight: '700',
+  },
+  closeButton: {
+    padding: 8,
+    borderRadius: 999,
+  },
+});
+
+export default React.memo(ChoreCreateScreen);
 
 

@@ -150,7 +150,7 @@ export const PFStep1_AmountAndBasicInfo: React.FC<PFStep1Props> = ({
           📅 When?
         </Text>
         <Pressable
-          onPress={() => setShowDatePicker(true)}
+          onPress={() => setShowDatePicker((prev) => !prev)}
           style={[
             styles.dateButton,
             {
@@ -178,8 +178,14 @@ export const PFStep1_AmountAndBasicInfo: React.FC<PFStep1Props> = ({
             value={state.transactionDate}
             mode="date"
             display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+            themeVariant={isDark ? 'dark' : 'light'}
+            {...(Platform.OS === 'ios' ? { textColor: isDark ? '#FFFFFF' : '#111827' } : {})}
             onChange={(event, selectedDate) => {
-              setShowDatePicker(Platform.OS === 'ios');
+              if (Platform.OS === 'ios') {
+                setShowDatePicker(true);
+              } else {
+                setShowDatePicker(false);
+              }
               if (selectedDate) {
                 onUpdateField('transactionDate', selectedDate);
               }

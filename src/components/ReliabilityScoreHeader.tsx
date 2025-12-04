@@ -3,10 +3,10 @@ import { View, Text, Pressable, Animated } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useTheme } from '../context/ThemeContext';
-import { useUserStore } from '../state/useUserStore';
-import { UnifiedCommunityService } from '../services/UnifiedCommunityService';
-import { ReliabilityScore } from '../types';
+import { useProfileStore } from '../state/stores/useProfileStore';
+import { advancedFeaturesService } from '../services/facade/advancedFeaturesService';
 import { adjustColorForDarkMode, adjustGradientForDarkMode } from '../utils/darkModeColors';
+import type { ReliabilityScore } from '../types/community';
 
 interface ReliabilityScoreHeaderProps {
   onPress?: () => void;
@@ -14,7 +14,7 @@ interface ReliabilityScoreHeaderProps {
 
 export default function ReliabilityScoreHeader({ onPress }: ReliabilityScoreHeaderProps) {
   const { colors, isDark } = useTheme();
-  const { currentUser } = useUserStore();
+  const { currentUser } = useProfileStore();
   const [reliabilityScore, setReliabilityScore] = useState<ReliabilityScore | null>(null);
   const [rank, setRank] = useState<number | null>(null);
   const [weeklyChange, setWeeklyChange] = useState<number>(0);
@@ -33,14 +33,12 @@ export default function ReliabilityScoreHeader({ onPress }: ReliabilityScoreHead
     if (!currentUser?.id) return;
 
     try {
-      const communityService = UnifiedCommunityService.getInstance();
-      
       // Get reliability score
-      const score = await communityService.getReliabilityScore(currentUser.id);
-      setReliabilityScore(score);
+      const scoreData = await advancedFeaturesService.reliability.scores.get(currentUser.id);
+      setReliabilityScore(scoreData);
 
       // Get all scores to calculate rank
-      const allScores = await communityService.getAllReliabilityScores();
+      const allScores = await advancedFeaturesService.reliability.scores.getAll();
       const sortedScores = allScores.sort((a, b) => b.score - a.score);
       const userRank = sortedScores.findIndex(s => s.userId === currentUser.id) + 1;
       setRank(userRank || null);
@@ -49,14 +47,14 @@ export default function ReliabilityScoreHeader({ onPress }: ReliabilityScoreHead
       setWeeklyChange(Math.floor(Math.random() * 10) - 2); // -2 to +7
 
       // Determine next badge
-      if (score) {
-        if (score.score < 75) {
+      if (scoreData) {
+        if (scoreData.score < 75) {
           setNextBadge({ name: 'Reliable Member', required: 75 });
-        } else if (score.score < 85) {
+        } else if (scoreData.score < 85) {
           setNextBadge({ name: 'Trusted Member', required: 85 });
-        } else if (score.score < 90) {
+        } else if (scoreData.score < 90) {
           setNextBadge({ name: 'Super Reliable', required: 90 });
-        } else if (score.score < 95) {
+        } else if (scoreData.score < 95) {
           setNextBadge({ name: 'Elite Member', required: 95 });
         } else {
           setNextBadge({ name: 'Legend Status', required: 100 });
@@ -64,9 +62,9 @@ export default function ReliabilityScoreHeader({ onPress }: ReliabilityScoreHead
       }
 
       // Animate progress bar
-      if (score) {
+      if (scoreData) {
         Animated.spring(progressAnim, {
-          toValue: score.score,
+          toValue: scoreData.score,
           useNativeDriver: false,
           tension: 50,
           friction: 7,

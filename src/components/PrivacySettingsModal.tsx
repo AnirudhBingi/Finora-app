@@ -10,11 +10,11 @@ import {
   Switch,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../context/ThemeContext';
-import { settingsService, PrivacySettings } from '../services/SettingsService';
+import { settingsService, PrivacySettings } from '../utils/settings';
 import Animated, { FadeInUp } from 'react-native-reanimated';
 import { BoldCard, BoldActionButton, BoldMetricCard } from './UIComponents';
+import TopBar from './TopBar';
 
 interface PrivacySettingsModalProps {
   visible: boolean;
@@ -28,7 +28,6 @@ export default function PrivacySettingsModal({
   userId,
 }: PrivacySettingsModalProps) {
   const { colors } = useTheme();
-  const insets = useSafeAreaInsets();
   
   const [settings, setSettings] = useState<PrivacySettings>({
     shareExpenses: true,
@@ -89,9 +88,18 @@ export default function PrivacySettingsModal({
       <Modal visible={visible} animationType="slide" presentationStyle="pageSheet">
         <View style={{ 
           flex: 1, 
-          backgroundColor: colors.background,
-          paddingTop: insets.top 
+          backgroundColor: colors.background
         }}>
+          <TopBar
+            variant="modal"
+            title="Privacy Settings"
+            showBack={false}
+            showSettings={false}
+            showProfile={false}
+            showNotifications={false}
+            leftIcon="close"
+            onLeftPress={onClose}
+          />
           <View style={{ 
             flex: 1, 
             justifyContent: 'center', 
@@ -118,54 +126,21 @@ export default function PrivacySettingsModal({
     >
       <View style={{ 
         flex: 1, 
-        backgroundColor: colors.background,
-        paddingTop: insets.top 
+        backgroundColor: colors.background
       }}>
-        {/* Header */}
-        <View style={{ 
-          flexDirection: 'row', 
-          alignItems: 'center', 
-          paddingHorizontal: 16, 
-          paddingVertical: 12, 
-          borderBottomWidth: 1, 
-          borderBottomColor: colors.border 
-        }}>
-          <Pressable 
-            onPress={handleCancel} 
-            style={{ 
-              marginRight: 16, 
-              padding: 8, 
-              borderRadius: 20,
-              backgroundColor: colors.surface 
-            }}
-          >
-            <Ionicons name="close" size={20} color={colors.textPrimary} />
-          </Pressable>
-          <View style={{ flex: 1 }}>
-            <Text style={{ 
-              fontSize: 18, 
-              fontWeight: '600', 
-              color: colors.textPrimary 
-            }}>
-              Privacy Settings
-            </Text>
-            <Text style={{ 
-              fontSize: 14, 
-              marginTop: 2, 
-              color: colors.textSecondary 
-            }}>
-              Control who can see your information
-            </Text>
-          </View>
-          <BoldActionButton
-            title={loading ? "Saving..." : "Save"}
-            icon="checkmark"
-            variant="primary"
-            size="small"
-            onPress={handleSave}
-            disabled={loading}
-          />
-        </View>
+        <TopBar
+          variant="modal"
+          title="Privacy Settings"
+          subtitle="Control who can see your information"
+          showBack={false}
+          showSettings={false}
+          showProfile={false}
+          showNotifications={false}
+          leftIcon="close"
+          onLeftPress={handleCancel}
+          rightIcon={loading ? undefined : "checkmark"}
+          onRightPress={!loading ? handleSave : undefined}
+        />
 
         <ScrollView 
           style={{ flex: 1 }}

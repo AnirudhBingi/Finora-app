@@ -1,4 +1,4 @@
-import { Expense, User, Group } from '../types/index';
+import { Expense, User, Group } from '../types';
 
 // Interfaces for balance calculations
 export interface BalanceCalculation {
@@ -68,6 +68,43 @@ export function calculateIndividualAmounts(expense: Expense): { [userId: string]
     return individualAmounts;
   }
 
+  // ✅ FIXED: For rideshare expenses, handle different ride types
+  // - give_ride & community_post: Each passenger owes the FULL ride amount
+  // - split_ride: Split equally among all participants (driver + passengers)
+  const isRideShare = expense.isRideShare === true;
+  const rideType = expense.rideDetails?.rideType;
+  
+  // CRITICAL: Check isRideShare FIRST before checking splitMethod
+  // This ensures rideshare expenses always use rideshare logic, not default equal split
+  if (isRideShare) {
+    if (rideType === 'split_ride') {
+      // Split ride: Equal split among all participants
+      // ✅ FIXED: If driver is in splitBetween, they're included in the count
+      // If driver is NOT in splitBetween, they don't pay (only passengers split)
+      const driverId = expense.paidBy;
+      const driverInSplit = expense.splitBetween.includes(driverId);
+      const totalParticipants = driverInSplit 
+        ? expense.splitBetween.length  // Driver is in splitBetween, so count them
+        : expense.splitBetween.length + 1; // Driver not in splitBetween, but they paid, so add +1
+      
+      const splitAmount = expense.amount / totalParticipants;
+      expense.splitBetween.forEach((userId) => {
+        individualAmounts[userId] = splitAmount;
+      });
+      // If driver is not in splitBetween, they don't owe anything (they're the payer)
+      // If driver is in splitBetween, they owe their share (but they're the payer, so net is 0)
+    } else {
+      // give_ride & community_post: Each person in splitBetween owes the FULL amount
+      // This is the key difference - NOT split equally, but full amount per passenger
+      expense.splitBetween.forEach((userId) => {
+        individualAmounts[userId] = expense.amount; // Full amount for each passenger
+      });
+    }
+    // Return early - don't fall through to default split logic
+    return individualAmounts;
+  }
+  
+  // Non-rideshare expenses use standard split methods
   if (expense.splitMethod === "percentage" && expense.splitPercentages) {
     expense.splitBetween.forEach((userId) => {
       const percentage = expense.splitPercentages![userId] || 0;
@@ -78,7 +115,7 @@ export function calculateIndividualAmounts(expense: Expense): { [userId: string]
       individualAmounts[userId] = expense.splitAmounts![userId] || 0;
     });
   } else {
-    // Default to equal split
+    // Default to equal split for regular expenses
     const splitAmount = expense.amount / expense.splitBetween.length;
     expense.splitBetween.forEach((userId) => {
       individualAmounts[userId] = splitAmount;
@@ -191,7 +228,10 @@ export function calculateFriendBalances(
     let lastDate: Date | null = null;
     let expenseCount = 0;
 
-    // 1. Direct (non-group, non-rideshare) expenses
+    // Track expense IDs to prevent double-counting
+    const processedExpenseIds = new Set<string>();
+    
+    // 1. Direct (non-group) expenses (includes rideshare expenses without groups)
     expenses
       .filter(exp => 
         !exp.groupId && 
@@ -206,6 +246,7 @@ export function calculateFriendBalances(
         const share = individualAmounts[currentUserId] || 0;
         const expDate = new Date(exp.date);
         expenseCount++;
+        processedExpenseIds.add(exp.id); // Mark as processed
         
         if (exp.paidBy === currentUserId) {
           balance += individualAmounts[friend.id] || 0;
@@ -232,6 +273,7 @@ export function calculateFriendBalances(
             const individualAmounts = calculateIndividualAmounts(exp);
             const expDate = new Date(exp.date);
             expenseCount++;
+            processedExpenseIds.add(exp.id); // Mark as processed
             
             // If currentUser paid, friend is in split
             if (exp.paidBy === currentUserId && exp.splitBetween.includes(friend.id)) {
@@ -246,20 +288,23 @@ export function calculateFriendBalances(
       }
     });
 
-    // 3. Rideshare expenses (expenses with rideshare tag or specific rideshare group)
+    // 3. Rideshare expenses - Only count rideshare expenses that weren't already counted in sections 1 & 2
+    // This prevents double-counting rideshare expenses that are in groups or direct expenses
+    const alreadyCountedExpenseIds = new Set<string>();
     expenses
       .filter(exp => 
-        (exp.category === 'transportation' || 
+        (exp.isRideShare || 
+         exp.category === 'transportation' || 
          exp.title?.toLowerCase().includes('ride') ||
          exp.title?.toLowerCase().includes('uber') ||
          exp.title?.toLowerCase().includes('lyft') ||
-         exp.title?.toLowerCase().includes('taxi') ||
-         exp.groupId?.includes('rideshare')) &&
+         exp.title?.toLowerCase().includes('taxi')) &&
         !exp.isDraft && 
         exp.splitBetween && 
         Array.isArray(exp.splitBetween) && 
         exp.splitBetween.includes(friend.id) && 
-        (exp.splitBetween.includes(currentUserId) || exp.paidBy === currentUserId || exp.paidBy === friend.id)
+        (exp.splitBetween.includes(currentUserId) || exp.paidBy === currentUserId || exp.paidBy === friend.id) &&
+        !processedExpenseIds.has(exp.id) // ✅ FIXED: Don't double-count expenses already processed in sections 1 & 2
       )
       .forEach(exp => {
         const individualAmounts = calculateIndividualAmounts(exp);

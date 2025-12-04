@@ -65,9 +65,9 @@ export default function EnhancedSmartInsights({
 
   // Calculate category analytics
   const categoryAnalytics = useMemo((): CategoryAnalytics[] => {
-    const categoryMap = new Map<string, { amounts: number[], count: number }>();
-    
-    filteredExpenses.forEach(expense => {
+    const categoryMap = new Map<string, { amounts: number[]; count: number }>();
+
+    filteredExpenses.forEach((expense) => {
       if (!categoryMap.has(expense.category)) {
         categoryMap.set(expense.category, { amounts: [], count: 0 });
       }
@@ -76,33 +76,40 @@ export default function EnhancedSmartInsights({
       categoryData.count++;
     });
 
-    const totalAmount = filteredExpenses.reduce((sum, expense) => sum + expense.amount, 0);
-    
-    return Array.from(categoryMap.entries()).map(([category, data]) => {
-      const totalAmount = data.amounts.reduce((sum, amount) => sum + amount, 0);
-      const averageAmount = totalAmount / data.count;
-      const percentage = totalAmount > 0 ? (totalAmount / filteredExpenses.reduce((sum, expense) => sum + expense.amount, 0)) * 100 : 0;
-      
-      return {
-        category,
-        totalAmount,
-        transactionCount: data.count,
-        averageAmount,
-        percentage,
-        trend: 'stable', // Simplified - would need historical data for real trends
-        monthlyComparison: 0 // Simplified - would need previous period data
-      };
-    }).sort((a, b) => b.totalAmount - a.totalAmount);
+    const totalSpent = filteredExpenses.reduce((sum, expense) => sum + expense.amount, 0);
+
+    return Array.from(categoryMap.entries())
+      .map(([category, data]) => {
+        const categoryTotal = data.amounts.reduce((sum, amount) => sum + amount, 0);
+        const averageAmount = categoryTotal / data.count;
+        const percentage = totalSpent > 0 ? (categoryTotal / totalSpent) * 100 : 0;
+
+        return {
+          category,
+          totalAmount: categoryTotal,
+          transactionCount: data.count,
+          averageAmount,
+          percentage,
+          trend: 'stable' as const,
+          monthlyComparison: 0,
+        };
+      })
+      .sort((a, b) => b.totalAmount - a.totalAmount);
   }, [filteredExpenses]);
 
   // Calculate spending patterns
   const spendingPatterns = useMemo((): SpendingPattern[] => {
-    return filteredExpenses.map(expense => ({
-      period: new Date(expense.date).toISOString().split('T')[0],
-      amount: expense.amount,
-      category: expense.category,
-      date: expense.date
-    })).sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    return filteredExpenses
+      .map((expense) => {
+        const isoDate = new Date(expense.date).toISOString();
+        return {
+          period: isoDate.split('T')[0],
+          amount: expense.amount,
+          category: expense.category,
+          date: isoDate,
+        };
+      })
+      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
   }, [filteredExpenses]);
 
   // Calculate budget performance

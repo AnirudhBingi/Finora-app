@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, Pressable, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
-import { FinancialOverview, CategorySpending } from '../services/EnhancedFinancialInsightsService';
+import type { FinancialOverview } from '../services/facade/advancedFeaturesService';
 import { BoldCard } from './UIComponents';
 import CompactBarChart from './CompactBarChart';
 import CompactFinancialHealthScore from './CompactFinancialHealthScore';
@@ -21,35 +21,6 @@ export default function PersonalFinanceOverview({
   onViewBills
 }: PersonalFinanceOverviewProps) {
   const { colors, isDark } = useTheme();
-
-  const getHealthScoreColor = (score: number) => {
-    if (score >= 80) return colors.success;
-    if (score >= 60) return colors.warning;
-    return colors.error;
-  };
-
-  const getHealthScoreLabel = (score: number) => {
-    if (score >= 80) return 'Excellent';
-    if (score >= 60) return 'Good';
-    if (score >= 40) return 'Fair';
-    return 'Needs Attention';
-  };
-
-  const getTrendIcon = (trend: string) => {
-    switch (trend) {
-      case 'improving': return 'trending-up';
-      case 'declining': return 'trending-down';
-      default: return 'remove';
-    }
-  };
-
-  const getTrendColor = (trend: string) => {
-    switch (trend) {
-      case 'improving': return colors.success;
-      case 'declining': return colors.error;
-      default: return colors.textSecondary;
-    }
-  };
 
   const formatCurrency = (amount: number, mode: 'local' | 'home') => {
     const symbol = mode === 'local' ? '$' : '₹';
@@ -217,40 +188,38 @@ export default function PersonalFinanceOverview({
                 </Text>
               </View>
               
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Ionicons 
-                  name={getTrendIcon(category.trend)} 
-                  size={16} 
-                  color={getTrendColor(category.trend)} 
-                  style={{ marginRight: 8 }}
-                />
-                <Ionicons 
-                  name="chevron-forward" 
-                  size={16} 
-                  color={colors.textSecondary} 
-                />
-              </View>
+              <Ionicons 
+                name="chevron-forward" 
+                size={16} 
+                color={colors.textSecondary} 
+              />
             </Pressable>
           ))}
         </View>
       )}
 
       {/* Quick Stats - Compact Bar Chart */}
+      {(() => {
+        const income = overview.monthlyComparison.current.income;
+        const expenses = overview.monthlyComparison.current.expenses;
+        const savingsRate = income > 0 ? Math.max(0, Math.min(100, ((income - expenses) / income) * 100)) : 0;
+        const averageDailySpending = expenses / 30;
+        return (
       <CompactBarChart
         title="⚡ Quick Stats"
         data={[
           {
             label: 'Savings Rate',
-            value: overview.quickStats.savingsRate,
+            value: savingsRate,
             maxValue: 100, // Percentage scale
             color: colors.success,
-            trend: overview.quickStats.savingsRate > 20 ? 'up' : 
-                   overview.quickStats.savingsRate > 10 ? 'stable' : 'down'
+            trend: savingsRate > 20 ? 'up' : 
+                   savingsRate > 10 ? 'stable' : 'down'
           },
           {
             label: 'Daily Average Spending',
-            value: overview.quickStats.averageDailySpending,
-            maxValue: Math.max(overview.quickStats.averageDailySpending * 2, 100), // Dynamic scale
+            value: averageDailySpending,
+            maxValue: Math.max(averageDailySpending * 2, 100), // Dynamic scale
             color: colors.primary
           }
         ]}
@@ -258,35 +227,9 @@ export default function PersonalFinanceOverview({
           index === 0 ? `${value.toFixed(1)}%` : formatCurrency(value, overview.mode)
         }
       />
+      );
+      })()}
 
-      {/* Upcoming Bills */}
-      {overview.upcomingBills.count > 0 && (
-        <BoldCard
-          color={colors.warning}
-          style={{ marginBottom: 16, padding: 16 }}
-          onPress={onViewBills}
-        >
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-            <View style={{ flex: 1 }}>
-              <Text style={{
-                fontSize: 16,
-                fontWeight: '600',
-                color: 'white',
-                marginBottom: 4
-              }}>
-                📅 Upcoming Bills
-              </Text>
-              <Text style={{
-                fontSize: 14,
-                color: 'rgba(255, 255, 255, 0.9)'
-              }}>
-                {overview.upcomingBills.count} bills • {formatCurrency(overview.upcomingBills.totalAmount, overview.mode)}
-              </Text>
-            </View>
-            <Ionicons name="chevron-forward" size={20} color="white" />
-          </View>
-        </BoldCard>
-      )}
     </ScrollView>
   );
 }

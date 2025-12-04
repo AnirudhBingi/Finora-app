@@ -1,0 +1,25 @@
+# Chore Flow E2E Test
+# Tests: Create chore → Assign → Complete → Verify points
+
+appId: ${APP_ID}
+---
+- launchApp
+- assertVisible: "Dashboard"
+- tapOn: "Chores"
+- assertVisible: "Chores"
+- tapOn: "Add Chore"
+- assertVisible: "Create Chore"
+- inputText: "Dishes"
+- tapOn: "Points"
+- inputText: "10"
+- tapOn: "Assign To"
+- tapOn: "User 1"
+- tapOn: "Create"
+- assertVisible: "Chore created"
+- assertVisible: "Dishes"
+- tapOn: "Dishes"
+- assertVisible: "Complete"
+- tapOn: "Complete"
+- assertVisible: "Completed"
+- assertVisible: "+10 points" # Verify points awarded
+

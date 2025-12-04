@@ -4,11 +4,13 @@ import { Ionicons } from "@expo/vector-icons";
 import { useNavigation } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { RootStackParamList } from "../types";
-import { aiFinancialCoach } from "../services/AIFinancialCoach";
-import { useExpenseStore } from "../state/useExpenseStore";
-import { useUserStore } from "../state/useUserStore";
+import { useAIService } from "../hooks/useAIService";
+import { usePersonalFinanceStore } from "../state/stores/usePersonalFinanceStore";
+import { useSharedExpenseStore } from "../state/stores/useSharedExpenseStore";
+import { useProfileStore } from "../state/stores/useProfileStore";
 import Animated, { FadeInUp, FadeOutUp } from "react-native-reanimated";
 import { LinearGradient } from "expo-linear-gradient";
+import { useTheme } from "../context/ThemeContext";
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -20,7 +22,7 @@ interface CoachingInsight {
   action?: {
     label: string;
     type: "navigate" | "modal" | "function";
-    destination?: string;
+    destination?: keyof RootStackParamList | string;
     execute?: () => void;
   };
   priority: number;
@@ -41,8 +43,13 @@ export default function FinancialCoachingCard({
   maxInsights = 1,
 }: FinancialCoachingCardProps) {
   const navigation = useNavigation<NavigationProp>();
-  const { currentUser } = useUserStore();
-  const { personalExpenses, budgets, financialGoals, getUserBalance } = useExpenseStore();
+  const { colors: themeColors } = useTheme();
+  const { currentUser } = useProfileStore();
+  const personalExpenses = usePersonalFinanceStore((state) => state.personalExpenses);
+  const budgets = usePersonalFinanceStore((state) => state.budgets);
+  const financialGoals = usePersonalFinanceStore((state) => state.financialGoals);
+  const getUserBalance = useSharedExpenseStore((state) => state.getUserBalance);
+  const aiService = useAIService();
 
   const [insights, setInsights] = useState<CoachingInsight[]>([]);
   const [isVisible, setIsVisible] = useState(false);
@@ -50,17 +57,27 @@ export default function FinancialCoachingCard({
 
   useEffect(() => {
     generateInsights();
-  }, [personalExpenses, budgets, financialGoals]);
+  }, [personalExpenses, budgets, financialGoals, aiService]);
 
   const generateInsights = async () => {
+    if (!aiService) {
+      return;
+    }
     try {
       const userBalance = getUserBalance(currentUser?.id || "");
-      const coachingInsights = aiFinancialCoach.generateCoachingInsights(
+      const balanceSummary = userBalance
+        ? {
+            net:
+              Object.values(userBalance.owedBy ?? {}).reduce((sum, amount) => sum + Number(amount), 0) -
+              Object.values(userBalance.owes ?? {}).reduce((sum, amount) => sum + Number(amount), 0),
+          }
+        : undefined;
+      const coachingInsights = aiService.generateCoachingInsights(
         personalExpenses.filter((e) => e.userId === currentUser?.id),
         budgets.filter((b) => b.userId === currentUser?.id),
         financialGoals.filter((g) => g.userId === currentUser?.id),
-        userBalance,
-        currentUser,
+        balanceSummary,
+        currentUser ?? undefined,
       );
 
       if (coachingInsights.length > 0) {
@@ -105,7 +122,7 @@ export default function FinancialCoachingCard({
   const handleAction = (insight: CoachingInsight) => {
     if (insight.action) {
       if (insight.action.type === "navigate" && insight.action.destination) {
-        navigation.navigate(insight.action.destination);
+        navigation.navigate(insight.action.destination as never);
       } else if (insight.action.execute) {
         insight.action.execute();
       }
@@ -122,7 +139,7 @@ export default function FinancialCoachingCard({
   }
 
   const insight = insights[0]; // Show the highest priority insight
-  const colors = getInsightColor(insight.type);
+  const gradientColors = getInsightColor(insight.type);
 
   return (
     <Animated.View
@@ -140,12 +157,16 @@ export default function FinancialCoachingCard({
         elevation: 3,
       }}
     >
-      <LinearGradient colors={[colors[0] + "15", colors[1] + "10"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}>
+      <LinearGradient
+        colors={[`${gradientColors[0]}15`, `${gradientColors[1]}10`] as [string, string]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+      >
         <View
           style={{
             padding: 16,
             borderWidth: 1,
-            borderColor: colors[0] + "30",
+            borderColor: `${gradientColors[0]}30`,
             borderRadius: 16,
             backgroundColor: "rgba(255,255,255,0.9)",
           }}
@@ -157,7 +178,7 @@ export default function FinancialCoachingCard({
                 width: 32,
                 height: 32,
                 borderRadius: 16,
-                backgroundColor: colors[0],
+                backgroundColor: gradientColors[0],
                 alignItems: "center",
                 justifyContent: "center",
                 marginRight: 12,
@@ -167,14 +188,14 @@ export default function FinancialCoachingCard({
             </View>
 
             <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 16, fontWeight: "600", color: colors.textPrimary }}>{insight.title}</Text>
+              <Text style={{ fontSize: 16, fontWeight: "600", color: themeColors.textPrimary }}>{insight.title}</Text>
               {showBookReference && insight.bookReference && (
-                <Text style={{ fontSize: 12, color: colors.textSecondary, marginTop: 2 }}>📚 {insight.bookReference}</Text>
+                <Text style={{ fontSize: 12, color: themeColors.textSecondary, marginTop: 2 }}>📚 {insight.bookReference}</Text>
               )}
             </View>
 
             <Pressable onPress={dismissInsight} style={{ padding: 4 }}>
-              <Ionicons name="close" size={20} color={colors.textSecondary} />
+              <Ionicons name="close" size={20} color={themeColors.textSecondary} />
             </Pressable>
           </View>
 
@@ -182,7 +203,7 @@ export default function FinancialCoachingCard({
           <Text
             style={{
               fontSize: 14,
-              color: colors.textSecondary,
+              color: themeColors.textSecondary,
               lineHeight: 20,
               marginBottom: insight.action ? 12 : 0,
             }}
@@ -195,7 +216,7 @@ export default function FinancialCoachingCard({
             <Pressable
               onPress={() => handleAction(insight)}
               style={{
-                backgroundColor: colors[0],
+                backgroundColor: gradientColors[0],
                 paddingHorizontal: 16,
                 paddingVertical: 8,
                 borderRadius: 8,
@@ -214,16 +235,16 @@ export default function FinancialCoachingCard({
                 marginTop: 8,
                 paddingTop: 8,
                 borderTopWidth: 1,
-                borderTopColor: colors.border,
+                borderTopColor: themeColors.border,
                 flexDirection: "row",
                 alignItems: "center",
                 justifyContent: "center",
               }}
             >
-              <Text style={{ color: colors.textSecondary, fontSize: 12, marginRight: 4 }}>
+              <Text style={{ color: themeColors.textSecondary, fontSize: 12, marginRight: 4 }}>
                 +{insights.length - 1} more insight{insights.length > 2 ? "s" : ""}
               </Text>
-              <Ionicons name={isExpanded ? "chevron-up" : "chevron-down"} size={16} color={colors.textSecondary} />
+              <Ionicons name={isExpanded ? "chevron-up" : "chevron-down"} size={16} color={themeColors.textSecondary} />
             </Pressable>
           )}
         </View>

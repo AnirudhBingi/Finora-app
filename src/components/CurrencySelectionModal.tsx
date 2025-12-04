@@ -10,10 +10,10 @@ import {
   TextInput,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../context/ThemeContext';
-import { settingsService } from '../services/SettingsService';
+import { settingsService } from '../utils/settings';
 import Animated, { FadeInUp } from 'react-native-reanimated';
+import TopBar from './TopBar';
 
 interface CurrencySelectionModalProps {
   visible: boolean;
@@ -51,7 +51,6 @@ export default function CurrencySelectionModal({
   onCurrencyUpdated,
 }: CurrencySelectionModalProps) {
   const { colors } = useTheme();
-  const insets = useSafeAreaInsets();
   
   const [selectedCurrency, setSelectedCurrency] = useState(currentCurrency);
   const [loading, setLoading] = useState(false);
@@ -108,62 +107,21 @@ export default function CurrencySelectionModal({
     >
       <View style={{ 
         flex: 1, 
-        backgroundColor: colors.background,
-        paddingTop: insets.top 
+        backgroundColor: colors.background
       }}>
-        {/* Header */}
-        <View style={{ 
-          flexDirection: 'row', 
-          alignItems: 'center', 
-          paddingHorizontal: 16, 
-          paddingVertical: 12, 
-          borderBottomWidth: 1, 
-          borderBottomColor: colors.border 
-        }}>
-          <Pressable 
-            onPress={handleCancel} 
-            style={{ 
-              marginRight: 16, 
-              padding: 8, 
-              borderRadius: 20,
-              backgroundColor: colors.surface 
-            }}
-          >
-            <Ionicons name="close" size={20} color={colors.textPrimary} />
-          </Pressable>
-          <View style={{ flex: 1 }}>
-            <Text style={{ 
-              fontSize: 18, 
-              fontWeight: '600', 
-              color: colors.textPrimary 
-            }}>
-              Select {type === 'primary' ? 'Primary' : 'Home'} Currency
-            </Text>
-            <Text style={{ 
-              fontSize: 14, 
-              marginTop: 2, 
-              color: colors.textSecondary 
-            }}>
-              Choose your preferred currency for {type === 'primary' ? 'app display' : 'home country'}
-            </Text>
-          </View>
-          <Pressable
-            onPress={handleSave}
-            disabled={loading || !selectedCurrency}
-            style={{ 
-              paddingHorizontal: 16, 
-              paddingVertical: 8, 
-              borderRadius: 12,
-              backgroundColor: (loading || !selectedCurrency) ? colors.border : colors.primary 
-            }}
-          >
-            {loading ? (
-              <ActivityIndicator size="small" color="white" />
-            ) : (
-              <Text style={{ color: 'white', fontWeight: '600' }}>Save</Text>
-            )}
-          </Pressable>
-        </View>
+        <TopBar
+          variant="modal"
+          title={`Select ${type === 'primary' ? 'Primary' : 'Home'} Currency`}
+          subtitle={`Choose your preferred currency for ${type === 'primary' ? 'app display' : 'home country'}`}
+          showBack={false}
+          showSettings={false}
+          showProfile={false}
+          showNotifications={false}
+          leftIcon="close"
+          onLeftPress={handleCancel}
+          rightIcon={loading ? undefined : "checkmark"}
+          onRightPress={!loading && selectedCurrency ? handleSave : undefined}
+        />
 
         <ScrollView 
           style={{ flex: 1 }}

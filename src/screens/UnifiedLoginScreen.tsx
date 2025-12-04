@@ -13,7 +13,7 @@ import {
   Animated,
   Image
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuthStore } from '../state/useAuthStore';
 import * as ImagePicker from 'expo-image-picker';
@@ -36,6 +36,9 @@ import ProfileCompletionWizard from '../components/ProfileCompletionWizard';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../types';
+import CountryPickerModal from '../components/CountryPickerModal';
+import { Country } from '../utils/countries';
+import PhoneAuthModal from '../components/PhoneAuthModal';
 
 // Removed unused dimensions
 
@@ -47,6 +50,7 @@ type AuthMode = 'signin' | 'signup' | 'forgot' | 'phone' | 'social';
 
 export default function UnifiedLoginScreen({ onAuthSuccess }: LoginScreenProps) {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const insets = useSafeAreaInsets();
   const [authMode, setAuthMode] = useState<AuthMode>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -71,6 +75,9 @@ export default function UnifiedLoginScreen({ onAuthSuccess }: LoginScreenProps) 
   const [showProfileWizard, setShowProfileWizard] = useState(false);
   const [newUserName, setNewUserName] = useState('');
   const [newUserId, setNewUserId] = useState('');
+  const [showResidenceCountryPicker, setShowResidenceCountryPicker] = useState(false);
+  const [showHomeCountryPicker, setShowHomeCountryPicker] = useState(false);
+  const [showPhoneAuth, setShowPhoneAuth] = useState(false);
   
   // Animation values
   const fadeAnim = useState(new Animated.Value(0))[0];
@@ -86,6 +93,47 @@ export default function UnifiedLoginScreen({ onAuthSuccess }: LoginScreenProps) 
   const passwordRef = useRef<TextInput>(null);
   const nameRef = useRef<TextInput>(null);
   const confirmPasswordRef = useRef<TextInput>(null);
+
+  // ✅ Back navigation warning for unsaved changes
+  useEffect(() => {
+    const hasUnsavedChanges = 
+      email.trim().length > 0 ||
+      password.trim().length > 0 ||
+      (authMode === 'signup' && (name.trim().length > 0 || confirmPassword.trim().length > 0)) ||
+      phone.trim().length > 0 ||
+      verificationCode.trim().length > 0 ||
+      profileImage !== null;
+
+    const unsubscribe = navigation.addListener('beforeRemove', (e) => {
+      if (!hasUnsavedChanges || loading) {
+        // No unsaved changes or currently loading - allow navigation
+        return;
+      }
+
+      // Prevent default behavior of leaving the screen
+      e.preventDefault();
+
+      // Show confirmation dialog
+      Alert.alert(
+        'Discard changes?',
+        'You have unsaved changes. Are you sure you want to leave?',
+        [
+          {
+            text: "Keep Editing",
+            style: 'cancel',
+            onPress: () => {},
+          },
+          {
+            text: 'Discard',
+            style: 'destructive',
+            onPress: () => navigation.dispatch(e.data.action),
+          },
+        ]
+      );
+    });
+
+    return unsubscribe;
+  }, [navigation, email, password, name, confirmPassword, phone, verificationCode, profileImage, authMode, loading]);
 
   // Load remembered email on mount
   useEffect(() => {
@@ -165,7 +213,8 @@ export default function UnifiedLoginScreen({ onAuthSuccess }: LoginScreenProps) 
         } else if (name.trim().length < 2) {
           newErrors.name = 'Name must be at least 2 characters';
         }
-        if (password !== confirmPassword) {
+        // Only check password match if confirmPassword has been entered
+        if (confirmPassword.trim() && password !== confirmPassword) {
           newErrors.confirmPassword = 'Passwords do not match';
         }
       }
@@ -241,7 +290,63 @@ export default function UnifiedLoginScreen({ onAuthSuccess }: LoginScreenProps) 
     }
   };
 
-  // Phone and Social auth methods removed - will be implemented in future releases
+  // Phone and Social auth handlers
+  const handlePhoneAuthSuccess = async (phoneUser: any) => {
+    try {
+      setLoading(true);
+      // PhoneAuthModal already creates the user, so we just need to handle success
+      if (onAuthSuccess) {
+        onAuthSuccess(phoneUser);
+      }
+      setShowPhoneAuth(false);
+    } catch (error) {
+      Alert.alert('Error', 'Failed to complete phone authentication');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    try {
+      setLoading(true);
+      // Note: Google Sign-In requires @react-native-google-signin/google-signin package
+      // and proper Firebase configuration. This is a placeholder implementation.
+      Alert.alert(
+        'Google Sign-In',
+        'Google Sign-In requires additional setup:\n\n' +
+        '1. Install: @react-native-google-signin/google-signin\n' +
+        '2. Configure OAuth credentials in Firebase Console\n' +
+        '3. Add iOS/Android client IDs to app config\n\n' +
+        'For now, please use email/password or phone authentication.',
+        [{ text: 'OK' }]
+      );
+    } catch (error) {
+      Alert.alert('Error', 'Google Sign-In is not configured yet');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleAppleSignIn = async () => {
+    try {
+      setLoading(true);
+      // Note: Apple Sign-In requires expo-apple-authentication package
+      // and proper Apple Developer configuration. This is a placeholder implementation.
+      Alert.alert(
+        'Apple Sign-In',
+        'Apple Sign-In requires additional setup:\n\n' +
+        '1. Install: expo-apple-authentication\n' +
+        '2. Configure Apple Sign-In in Apple Developer Console\n' +
+        '3. Add Service ID to Firebase Authentication\n\n' +
+        'For now, please use email/password or phone authentication.',
+        [{ text: 'OK' }]
+      );
+    } catch (error) {
+      Alert.alert('Error', 'Apple Sign-In is not configured yet');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleForgotPassword = async () => {
     if (!email.trim()) {
@@ -273,11 +378,13 @@ export default function UnifiedLoginScreen({ onAuthSuccess }: LoginScreenProps) 
       return;
     }
 
+    // For profile pictures, allow optional editing but don't force square
+    // Users can crop to any aspect ratio they want
     const imageUri = await safePickImageFromLibrary({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      allowsEditing: true,
-      aspect: [1, 1],
-      quality: 0.8,
+      mediaTypes: ['images'],
+      allowsEditing: true, // Allow editing for profile pics but don't force square
+      // No aspect restriction - let users choose their preferred crop
+      quality: 0.9, // High quality
     });
 
     if (imageUri && validateImageUri(imageUri)) {
@@ -569,24 +676,22 @@ export default function UnifiedLoginScreen({ onAuthSuccess }: LoginScreenProps) 
 
             {/* Residence Country */}
             <View style={styles.inputGroup}>
-              <View style={[
-                styles.inputWrapper,
-                { backgroundColor: colors.surface, borderColor: colors.border }
-              ]}>
+              <TouchableOpacity
+                style={[
+                  styles.inputWrapper,
+                  { backgroundColor: colors.surface, borderColor: colors.border }
+                ]}
+                onPress={() => setShowResidenceCountryPicker(true)}
+              >
                 <Ionicons name="flag" size={20} color={colors.textSecondary} style={styles.inputIcon} />
-                <TextInput
-                  style={[styles.input, { color: colors.textPrimary }]}
-                  placeholder="Country of residence"
-                  placeholderTextColor={colors.textTertiary}
-                  value={residenceCountry}
-                  onChangeText={setResidenceCountry}
-                  onFocus={() => setFocusedField('residenceCountry')}
-                  onBlur={() => setFocusedField(null)}
-                  autoCapitalize="words"
-                  returnKeyType="next"
-                  onSubmitEditing={() => setHasHomeCountry(true)}
-                />
-              </View>
+                <Text style={[styles.input, { 
+                  color: residenceCountry ? colors.textPrimary : colors.textTertiary,
+                  flex: 1 
+                }]}>
+                  {residenceCountry || 'Select country of residence'}
+                </Text>
+                <Ionicons name="chevron-down" size={20} color={colors.textSecondary} />
+              </TouchableOpacity>
             </View>
 
             {/* Home Country Toggle + Optional Field */}
@@ -599,24 +704,22 @@ export default function UnifiedLoginScreen({ onAuthSuccess }: LoginScreenProps) 
 
             {hasHomeCountry && (
               <View style={styles.inputGroup}>
-                <View style={[
-                  styles.inputWrapper,
-                  { backgroundColor: colors.surface, borderColor: colors.border }
-                ]}>
+                <TouchableOpacity
+                  style={[
+                    styles.inputWrapper,
+                    { backgroundColor: colors.surface, borderColor: colors.border }
+                  ]}
+                  onPress={() => setShowHomeCountryPicker(true)}
+                >
                   <Ionicons name="earth" size={20} color={colors.textSecondary} style={styles.inputIcon} />
-                  <TextInput
-                    style={[styles.input, { color: colors.textPrimary }]}
-                    placeholder="Home country (optional)"
-                    placeholderTextColor={colors.textTertiary}
-                    value={homeCountry}
-                    onChangeText={setHomeCountry}
-                    onFocus={() => setFocusedField('homeCountry')}
-                    onBlur={() => setFocusedField(null)}
-                    autoCapitalize="words"
-                    returnKeyType="go"
-                    onSubmitEditing={handleEmailAuth}
-                  />
-                </View>
+                  <Text style={[styles.input, { 
+                    color: homeCountry ? colors.textPrimary : colors.textTertiary,
+                    flex: 1 
+                  }]}>
+                    {homeCountry || 'Select home country (optional)'}
+                  </Text>
+                  <Ionicons name="chevron-down" size={20} color={colors.textSecondary} />
+                </TouchableOpacity>
               </View>
             )}
 
@@ -650,7 +753,14 @@ export default function UnifiedLoginScreen({ onAuthSuccess }: LoginScreenProps) 
         style={styles.keyboardView}
       >
         <ScrollView 
-          contentContainerStyle={styles.scrollContainer}
+          contentContainerStyle={[
+            styles.scrollContainer,
+            {
+              paddingHorizontal: 16,
+              paddingTop: 24,
+              paddingBottom: Math.max((insets.bottom || 0) + 200, 240),
+            }
+          ]}
           showsVerticalScrollIndicator={false}
         >
           {/* Header with Animated Finora Character */}
@@ -708,8 +818,61 @@ export default function UnifiedLoginScreen({ onAuthSuccess }: LoginScreenProps) 
               </TouchableOpacity>
             </View>
             
-            {/* Alternative Auth Methods - Removed unimplemented options */}
-            {/* Phone and Social auth will be added in future releases */}
+            {/* Alternative Auth Methods */}
+            <View style={{ marginTop: 20, gap: 12 }}>
+              <TouchableOpacity
+                style={[
+                  styles.alternativeAuthButton,
+                  { 
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border,
+                    borderWidth: 1
+                  }
+                ]}
+                onPress={() => setShowPhoneAuth(true)}
+              >
+                <Ionicons name="call-outline" size={20} color={colors.primary} />
+                <Text style={[styles.alternativeAuthText, { color: colors.textPrimary }]}>
+                  Continue with Phone
+                </Text>
+              </TouchableOpacity>
+              
+              <TouchableOpacity
+                style={[
+                  styles.alternativeAuthButton,
+                  { 
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border,
+                    borderWidth: 1
+                  }
+                ]}
+                onPress={handleGoogleSignIn}
+              >
+                <Ionicons name="logo-google" size={20} color={colors.primary} />
+                <Text style={[styles.alternativeAuthText, { color: colors.textPrimary }]}>
+                  Continue with Google
+                </Text>
+              </TouchableOpacity>
+              
+              {Platform.OS === 'ios' && (
+                <TouchableOpacity
+                  style={[
+                    styles.alternativeAuthButton,
+                    { 
+                      backgroundColor: colors.surface,
+                      borderColor: colors.border,
+                      borderWidth: 1
+                    }
+                  ]}
+                  onPress={handleAppleSignIn}
+                >
+                  <Ionicons name="logo-apple" size={20} color={colors.textPrimary} />
+                  <Text style={[styles.alternativeAuthText, { color: colors.textPrimary }]}>
+                    Continue with Apple
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
           </View>
 
           {/* Auth Forms */}
@@ -760,6 +923,12 @@ export default function UnifiedLoginScreen({ onAuthSuccess }: LoginScreenProps) 
       />
 
       {/* Profile Completion Wizard */}
+      <PhoneAuthModal
+        visible={showPhoneAuth}
+        onClose={() => setShowPhoneAuth(false)}
+        onSuccess={handlePhoneAuthSuccess}
+      />
+
       <ProfileCompletionWizard
         visible={showProfileWizard}
         userId={newUserId}
@@ -769,14 +938,40 @@ export default function UnifiedLoginScreen({ onAuthSuccess }: LoginScreenProps) 
           // Navigate to main app
           if (onAuthSuccess && currentUser) {
             onAuthSuccess(currentUser);
+            // Auto-navigate to onboarding checklist for new users
+            try {
+              navigation.navigate('OnboardingChecklist');
+            } catch {}
           }
         }}
         onSkip={() => {
           setShowProfileWizard(false);
           if (onAuthSuccess && currentUser) {
             onAuthSuccess(currentUser);
+            // Auto-navigate to onboarding checklist even when skipped
+            try {
+              navigation.navigate('OnboardingChecklist');
+            } catch {}
           }
         }}
+      />
+
+      {/* Country Picker Modals */}
+      <CountryPickerModal
+        visible={showResidenceCountryPicker}
+        onClose={() => setShowResidenceCountryPicker(false)}
+        onSelect={(country: Country) => setResidenceCountry(country.name)}
+        selectedCountry={residenceCountry}
+        title="Select Country of Residence"
+        placeholder="Search country of residence..."
+      />
+      <CountryPickerModal
+        visible={showHomeCountryPicker}
+        onClose={() => setShowHomeCountryPicker(false)}
+        onSelect={(country: Country) => setHomeCountry(country.name)}
+        selectedCountry={homeCountry}
+        title="Select Home Country"
+        placeholder="Search home country..."
       />
     </SafeAreaView>
   );
@@ -792,8 +987,6 @@ const styles = StyleSheet.create({
   scrollContainer: {
     flexGrow: 1,
     justifyContent: 'center',
-    paddingHorizontal: 20,
-    paddingVertical: 10,
   },
   header: {
     alignItems: 'center',
@@ -884,6 +1077,14 @@ const styles = StyleSheet.create({
   },
   primaryActionButton: {
     marginBottom: 8,
+  },
+  forgotPasswordButton: {
+    alignSelf: 'center',
+    paddingVertical: 4,
+  },
+  forgotPasswordText: {
+    fontSize: 13,
+    fontWeight: '500',
   },
   createAccountContainer: {
     marginTop: 20,

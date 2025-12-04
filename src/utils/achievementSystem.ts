@@ -251,6 +251,52 @@ export const ACHIEVEMENTS: Achievement[] = [
     isUnlocked: false,
     points: 500,
   },
+
+  // Onboarding Milestone Achievements
+  {
+    id: 'onboarding-milestone-25',
+    title: 'Getting Started',
+    description: 'Completed 25% of your onboarding checklist',
+    icon: 'star',
+    tier: 'bronze',
+    progress: 0,
+    maxProgress: 1,
+    isUnlocked: false,
+    points: 15,
+  },
+  {
+    id: 'onboarding-milestone-50',
+    title: 'Halfway Hero',
+    description: 'Completed 50% of your onboarding checklist',
+    icon: 'trophy',
+    tier: 'silver',
+    progress: 0,
+    maxProgress: 1,
+    isUnlocked: false,
+    points: 30,
+  },
+  {
+    id: 'onboarding-milestone-75',
+    title: 'Almost There',
+    description: 'Completed 75% of your onboarding checklist',
+    icon: 'medal',
+    tier: 'silver',
+    progress: 0,
+    maxProgress: 1,
+    isUnlocked: false,
+    points: 45,
+  },
+  {
+    id: 'onboarding-milestone-100',
+    title: 'Onboarding Complete',
+    description: 'Completed 100% of your onboarding checklist',
+    icon: 'checkmark-circle',
+    tier: 'gold',
+    progress: 0,
+    maxProgress: 1,
+    isUnlocked: false,
+    points: 100,
+  },
 ];
 
 /**

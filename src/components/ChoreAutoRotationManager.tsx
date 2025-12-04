@@ -3,7 +3,7 @@ import { View, Text, Pressable, Switch, Alert, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
 import { BoldCard } from './UIComponents';
-import choreAutoRotationService, { AutoRotationConfig, RotationStrategy } from '../services/choreAutoRotationService';
+import { choresService, type AutoRotationConfig, type RotationStrategy } from '../services/facade/choresService';
 
 interface ChoreAutoRotationManagerProps {
   groupId: string;
@@ -12,19 +12,19 @@ interface ChoreAutoRotationManagerProps {
 
 export default function ChoreAutoRotationManager({ groupId, onClose }: ChoreAutoRotationManagerProps) {
   const { colors, isDark } = useTheme();
-  const [config, setConfig] = useState<AutoRotationConfig>(choreAutoRotationService.getDefaultConfig());
+  const [config, setConfig] = useState<AutoRotationConfig>(choresService.rotation.getDefaultConfig() as AutoRotationConfig);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     // Load existing config for this group
-    const groupConfig = choreAutoRotationService.getGroupRotationConfig(groupId);
+    const groupConfig = choresService.rotation.getGroupConfig(groupId);
     setConfig(groupConfig);
   }, [groupId]);
 
   const handleSave = async () => {
     setLoading(true);
     try {
-      await choreAutoRotationService.updateGroupRotationConfig(groupId, config);
+      await choresService.rotation.updateGroupConfig(groupId, config);
       Alert.alert('Success', 'Auto-rotation settings saved!');
     } catch (error) {
       Alert.alert('Error', 'Failed to save settings. Please try again.');
@@ -36,7 +36,7 @@ export default function ChoreAutoRotationManager({ groupId, onClose }: ChoreAuto
   const handleRunNow = async () => {
     setLoading(true);
     try {
-      await choreAutoRotationService.autoRotateGroupChores(groupId, config);
+      await choresService.rotation.autoRotateGroupChores(groupId, config);
       Alert.alert('Success', 'Auto-rotation completed! Check your chores.');
     } catch (error) {
       Alert.alert('Error', 'Failed to run auto-rotation. Please try again.');
@@ -46,16 +46,16 @@ export default function ChoreAutoRotationManager({ groupId, onClose }: ChoreAuto
   };
 
   const updateStrategyWeight = (strategyType: string, weight: number) => {
-    setConfig(prev => ({
+    setConfig((prev: AutoRotationConfig) => ({
       ...prev,
-      strategies: prev.strategies.map(s => 
+      strategies: (prev.strategies || []).map((s: RotationStrategy) => 
         s.type === strategyType ? { ...s, weight } : s
       ),
     }));
   };
 
   const updateThreshold = (key: keyof AutoRotationConfig, value: number) => {
-    setConfig(prev => ({
+    setConfig((prev: AutoRotationConfig) => ({
       ...prev,
       [key]: value,
     }));
@@ -95,7 +95,7 @@ export default function ChoreAutoRotationManager({ groupId, onClose }: ChoreAuto
             </View>
             <Switch
               value={config.enabled}
-              onValueChange={(value) => setConfig(prev => ({ ...prev, enabled: value }))}
+              onValueChange={(value) => setConfig((prev: AutoRotationConfig) => ({ ...prev, enabled: value }))}
               trackColor={{ false: colors.border, true: colors.primary }}
               thumbColor={config.enabled ? '#fff' : colors.textSecondary}
             />
@@ -113,7 +113,7 @@ export default function ChoreAutoRotationManager({ groupId, onClose }: ChoreAuto
                 {(['daily', 'weekly', 'monthly'] as const).map((interval) => (
                   <Pressable
                     key={interval}
-                    onPress={() => setConfig(prev => ({ ...prev, rotationInterval: interval }))}
+                    onPress={() => setConfig((prev: AutoRotationConfig) => ({ ...prev, rotationInterval: interval }))}
                     style={{
                       flex: 1,
                       paddingVertical: 12,
@@ -140,7 +140,7 @@ export default function ChoreAutoRotationManager({ groupId, onClose }: ChoreAuto
               <Text style={{ fontSize: 16, fontWeight: '600', color: colors.textPrimary, marginBottom: 12 }}>
                 Rotation Strategies
               </Text>
-              {config.strategies.map((strategy) => (
+              {(config.strategies || []).map((strategy: RotationStrategy) => (
                 <View key={strategy.type} style={{ marginBottom: 16 }}>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                     <Text style={{ fontSize: 14, fontWeight: '500', color: colors.textPrimary, textTransform: 'capitalize' }}>
@@ -170,12 +170,12 @@ export default function ChoreAutoRotationManager({ groupId, onClose }: ChoreAuto
               
               <View style={{ marginBottom: 16 }}>
                 <Text style={{ fontSize: 14, fontWeight: '500', color: colors.textPrimary, marginBottom: 8 }}>
-                  Fairness Priority: {Math.round(config.fairnessThreshold * 100)}%
+                  Fairness Priority: {Math.round((config.fairnessThreshold ?? 0.5) * 100)}%
                 </Text>
                 <View style={{ height: 4, backgroundColor: colors.surfaceVariant, borderRadius: 2 }}>
                   <View style={{
                     height: 4,
-                    width: `${config.fairnessThreshold * 100}%`,
+                    width: `${(config.fairnessThreshold ?? 0.5) * 100}%`,
                     backgroundColor: colors.success,
                     borderRadius: 2,
                   }} />
@@ -184,12 +184,12 @@ export default function ChoreAutoRotationManager({ groupId, onClose }: ChoreAuto
 
               <View style={{ marginBottom: 16 }}>
                 <Text style={{ fontSize: 14, fontWeight: '500', color: colors.textPrimary, marginBottom: 8 }}>
-                  Workload Consideration: {Math.round(config.workloadThreshold * 100)}%
+                  Workload Consideration: {Math.round((config.workloadThreshold ?? 0.5) * 100)}%
                 </Text>
                 <View style={{ height: 4, backgroundColor: colors.surfaceVariant, borderRadius: 2 }}>
                   <View style={{
                     height: 4,
-                    width: `${config.workloadThreshold * 100}%`,
+                    width: `${(config.workloadThreshold ?? 0.5) * 100}%`,
                     backgroundColor: colors.warning,
                     borderRadius: 2,
                   }} />
@@ -198,12 +198,12 @@ export default function ChoreAutoRotationManager({ groupId, onClose }: ChoreAuto
 
               <View>
                 <Text style={{ fontSize: 14, fontWeight: '500', color: colors.textPrimary, marginBottom: 8 }}>
-                  Preference Weight: {Math.round(config.preferenceWeight * 100)}%
+                  Preference Weight: {Math.round((config.preferenceWeight ?? 0.3) * 100)}%
                 </Text>
                 <View style={{ height: 4, backgroundColor: colors.surfaceVariant, borderRadius: 2 }}>
                   <View style={{
                     height: 4,
-                    width: `${config.preferenceWeight * 100}%`,
+                    width: `${(config.preferenceWeight ?? 0.3) * 100}%`,
                     backgroundColor: colors.primary,
                     borderRadius: 2,
                   }} />

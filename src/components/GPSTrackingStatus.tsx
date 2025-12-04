@@ -3,7 +3,7 @@ import { View, Text, Pressable, Animated } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
 import { BoldCard } from './UIComponents';
-import enhancedGPSTrackingService, { TrackingConfig } from '../services/enhancedGPSTrackingService';
+import { rideshareService } from '../services/facade/rideshareService';
 
 interface GPSTrackingStatusProps {
   rideId?: string;
@@ -24,27 +24,30 @@ export default function GPSTrackingStatus({
     waypointsCount: 0,
     totalDistance: 0,
     duration: 0,
+    backgroundEnabled: false,
   });
   const [pulseAnim] = useState(new Animated.Value(1));
 
   useEffect(() => {
     // Check initial tracking status
-    const currentStatus = enhancedGPSTrackingService.getTrackingStatus();
+    const currentStatus = rideshareService.gps.getStatus();
     setIsTracking(currentStatus.isTracking);
     setStatus({
       waypointsCount: currentStatus.waypointsCount,
       totalDistance: currentStatus.totalDistance,
       duration: currentStatus.duration,
+      backgroundEnabled: currentStatus.backgroundEnabled,
     });
 
     // Set up interval to update status
     const interval = setInterval(() => {
-      const newStatus = enhancedGPSTrackingService.getTrackingStatus();
+      const newStatus = rideshareService.gps.getStatus();
       setIsTracking(newStatus.isTracking);
       setStatus({
         waypointsCount: newStatus.waypointsCount,
         totalDistance: newStatus.totalDistance,
         duration: newStatus.duration,
+        backgroundEnabled: newStatus.backgroundEnabled,
       });
     }, 1000);
 
@@ -99,11 +102,11 @@ export default function GPSTrackingStatus({
       if (onStopTracking) {
         onStopTracking();
       }
-      await enhancedGPSTrackingService.stopRouteTracking();
+      await rideshareService.gps.stopRouteTracking();
     } else {
       if (rideId && onStartTracking) {
         onStartTracking();
-        await enhancedGPSTrackingService.startRouteTracking(rideId);
+        await rideshareService.gps.startRouteTracking(rideId);
       }
     }
   };
@@ -119,17 +122,26 @@ export default function GPSTrackingStatus({
               color={isTracking ? colors.success : colors.textSecondary} 
             />
           </Animated.View>
-          <Text style={{ fontSize: 16, fontWeight: '600', color: colors.textPrimary }}>
-            GPS Tracking
-          </Text>
-          {isTracking && (
-            <View style={{
-              width: 8,
-              height: 8,
-              borderRadius: 4,
-              backgroundColor: colors.success,
-            }} />
-          )}
+          <View style={{ flexDirection: 'column', gap: 2 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Text style={{ fontSize: 16, fontWeight: '600', color: colors.textPrimary }}>
+                GPS Tracking
+              </Text>
+              {isTracking && (
+                <View style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: 4,
+                  backgroundColor: colors.success,
+                }} />
+              )}
+            </View>
+            {isTracking && status.backgroundEnabled && (
+              <Text style={{ fontSize: 11, color: colors.textSecondary }}>
+                Background tracking enabled
+              </Text>
+            )}
+          </View>
         </View>
         
         <View style={{ flexDirection: 'row', gap: 8 }}>

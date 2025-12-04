@@ -5,8 +5,9 @@ import { LinearGradient } from 'expo-linear-gradient';
 import Animated, { FadeInUp } from 'react-native-reanimated';
 import { useTheme } from '../context/ThemeContext';
 import { ReliabilityScore, User } from '../types';
+import { advancedFeaturesService } from '../services/facade/advancedFeaturesService';
 import TrustBadge, { BadgeRow, getUserBadges, BadgeType } from './TrustBadge';
-import { UnifiedCommunityService } from '../services/UnifiedCommunityService';
+// ✅ Uses advancedFeaturesService facade to keep reliability logic centralized
 
 interface EnhancedProfileCardProps {
   userId: string;
@@ -37,18 +38,18 @@ export default function EnhancedProfileCard({
 
   const loadUserData = async () => {
     try {
-      const communityService = UnifiedCommunityService.getInstance();
+      const { useProfileStore } = await import('../state/stores/useProfileStore');
       
       // Get user data
-      const userData = await communityService.getUserById(userId);
+      const userData = await useProfileStore.getState().getUserById(userId);
       setUser(userData);
 
       // Get reliability score
-      const score = await communityService.getReliabilityScore(userId);
-      setReliabilityScore(score);
+      const scoreData = await advancedFeaturesService.reliability.scores.get(userId);
+      setReliabilityScore(scoreData);
 
       // Get rank
-      const allScores = await communityService.getAllReliabilityScores();
+      const allScores = await advancedFeaturesService.reliability.scores.getAll();
       const sortedScores = allScores.sort((a, b) => b.score - a.score);
       const userRank = sortedScores.findIndex(s => s.userId === userId) + 1;
       setRank(userRank || null);
@@ -94,7 +95,13 @@ export default function EnhancedProfileCard({
 
   const score = reliabilityScore.score;
   const scoreColor = getScoreColor(score);
-  const badges = getUserBadges(score, reliabilityScore.verificationStatus);
+  // Map verificationStatus to the format expected by getUserBadges
+  const verificationFlags = {
+    phoneVerified: reliabilityScore.verificationStatus.securityBadges.includes('phone-verified') || reliabilityScore.verificationStatus.verificationLevel === 'verified' || reliabilityScore.verificationStatus.verificationLevel === 'premium',
+    emailVerified: reliabilityScore.verificationStatus.securityBadges.includes('email-verified') || reliabilityScore.verificationStatus.verificationLevel === 'verified' || reliabilityScore.verificationStatus.verificationLevel === 'premium',
+    idVerified: reliabilityScore.verificationStatus.securityBadges.includes('id-verified') || reliabilityScore.verificationStatus.verificationLevel === 'premium',
+  };
+  const badges = getUserBadges(score, verificationFlags);
 
   // Add achievement badges based on score and metrics
   const achievementBadges: BadgeType[] = [...badges];
@@ -440,9 +447,9 @@ export default function EnhancedProfileCard({
                 • {reliabilityScore.choreMetrics.completionRate}% chore completion rate
               </Text>
             )}
-            {reliabilityScore.verificationStatus.phoneVerified && 
-             reliabilityScore.verificationStatus.emailVerified &&
-             reliabilityScore.verificationStatus.idVerified && (
+            {verificationFlags.phoneVerified && 
+             verificationFlags.emailVerified &&
+             verificationFlags.idVerified && (
               <Text style={{ fontSize: 12, color: colors.textPrimary }}>
                 • Fully verified member
               </Text>

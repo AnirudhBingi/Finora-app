@@ -1,6 +1,9 @@
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RouteProp } from '@react-navigation/native';
-import { Expense, User } from './index';
+// ✅ FIXED: Removed circular dependency - import types directly instead of from index
+// Expense and User are only used as type references, so we can define minimal types here
+type Expense = { id: string; title: string; amount: number; currency: string; date: Date; createdBy: string; splitBetween: string[]; groupId?: string };
+type User = { id: string; name: string; email: string };
 
 // Root Stack Parameter List
 export type RootStackParamList = {
@@ -8,14 +11,19 @@ export type RootStackParamList = {
   MainTabs: undefined;
   Billchop: undefined;
   Chores: { openAdd?: boolean };
-  PersonalFinance: { selectedMode?: 'local' | 'home'; initialType?: 'income' | 'expense' } | undefined;
+  ChoreDetail: { choreId: string };
+  PersonalFinance: { selectedMode?: 'local' | 'home'; initialType?: 'income' | 'expense'; initialTab?: 'overview' | 'budget' | 'goals' | 'transactions' } | undefined;
   Community: undefined;
-  Settings: undefined;
+  CommunitySearch: undefined;
+  Settings: { openCurrencySection?: boolean } | undefined;
   UserGuide: undefined;
   
   // Feature screens
   ReceiptScan: undefined;
-  BillchopCreate: { editExpense?: Expense };
+  BillchopCreate: { 
+    editExpense?: Expense;
+    prefillParticipants?: string[];
+  };
   ChoreCreate: { 
     quickChore?: {
       title: string;
@@ -23,6 +31,8 @@ export type RootStackParamList = {
       difficulty: string;
       points: number;
     };
+    prefillAssignee?: string;
+    prefillAssigneeName?: string;
   } | undefined;
   SettleUp: { groupId?: string; friendId?: string; groupName?: string };
   SettlementConfirmation: {
@@ -39,7 +49,12 @@ export type RootStackParamList = {
   };
   Analytics: { selectedMode?: 'local' | 'home' } | undefined;
   SmartInsights: undefined;
-  CreateRide: { selectedPassenger?: string; rideDescription?: string } | undefined;
+  CreateRide: { 
+    selectedPassenger?: string;
+    selectedPassengerName?: string;
+    rideDescription?: string;
+    editExpense?: Expense;
+  } | undefined;
   AddFriend: { addAsFavoriteRider?: boolean } | undefined;
   CreateGroup: { 
     returnTo?: string;
@@ -51,6 +66,7 @@ export type RootStackParamList = {
   UserAccount: undefined;
   SecuritySettings: undefined;
   AccessibilitySettings: undefined;
+  PrivacySettings: undefined;
   
   // Additional feature screens
   RideLogger: undefined;
@@ -66,15 +82,13 @@ export type RootStackParamList = {
   // Community features
   MyPosts: undefined;
   MyListings: undefined;
-  UserProfile: { userId?: string; initialTab?: string };
+  MySpace: { userId?: string; initialTab?: string };
   CommunityPreferences: undefined;
   
   // Community Detail Screens
-  PostDetail: { postId: string };
-  MarketplaceItemDetail: { itemId: string };
-  RoomListingDetail: { roomId: string };
-  RoommateSearchDetail: { searchId: string };
-  EventDetail: { eventId: string };
+  UnifiedCommunityDetail: { contentId: string; contentType: 'post' | 'marketplace' | 'room' | 'roommate' | 'event' };
+  SavedItems: undefined;
+  DraftsList: { filterType?: 'post' | 'marketplace' | 'room' | 'roommate' | 'event' | 'billchop' | 'chore' } | undefined;
   
   // Auth & onboarding
   WelcomeOnboarding: { onComplete?: () => void } | undefined;
@@ -85,14 +99,25 @@ export type RootStackParamList = {
   NotificationCenter: undefined;
   
   // Chat and messaging
-  Chat: { otherUserId: string; chatId?: string };
+  Chat: { 
+    otherUserId: string; 
+    chatId?: string;
+    chatType?: 'direct' | 'group' | 'community';
+    communityContext?: {
+      listingId: string;
+      listingType: 'marketplace' | 'room' | 'roommate' | 'event';
+      listingTitle: string;
+      listingPrice?: number;
+      listingImage?: string;
+    };
+  };
+  Inbox: undefined;
   CommunityFeed: undefined;
-  ListingDetail: { itemType: 'room' | 'marketplace'; item: any };
   
   // Additional screens used in Dashboard
   BudgetManager: { selectedMode: 'local' | 'home'; budgetId?: string; prefill?: any };
   GoalManager: { selectedMode: 'local' | 'home'; goalId?: string; prefill?: any };
-  BillReminders: undefined;
+  Reminders: undefined;
   HelpCenter: undefined;
   CommunityGuidelines: undefined;
   Dashboard: undefined;
@@ -105,7 +130,10 @@ export type RootStackParamList = {
   EditChore: { choreId: string };
   OnboardingChecklist: undefined;
   TermsOfService: undefined;
-  CreateListing: { type: 'marketplace' | 'room' };
+  CommunityCreation: { 
+    type: 'post' | 'marketplace' | 'room' | 'roommate' | 'event';
+    context?: any;
+  };
   ExpenseHistory: undefined;
   Leaderboard: undefined;
 };
@@ -123,6 +151,7 @@ export type UserAccountScreenNavigationProp = NativeStackNavigationProp<RootStac
 export type DashboardScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'Dashboard'>;
 export type BillchopCreateScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'BillchopCreate'>;
 export type ChoresScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'Chores'>;
+export type ChoreDetailScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'ChoreDetail'>;
 export type PersonalScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'PersonalFinance'>;
 export type EnhancedCommunityScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'Community'>;
 export type SettingsScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'Settings'>;
@@ -136,11 +165,11 @@ export type GroupDetailScreenNavigationProp = NativeStackNavigationProp<RootStac
 export type FriendDetailScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'FriendDetail'>;
 export type ReceiptScanScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'ReceiptScan'>;
 export type RideLoggerScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'RideLogger'>;
-export type RideLogScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'RideLog'>;
+export type RideLogScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'RideLogger'>;
 export type RideshareHistoryScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'RideshareHistory'>;
 export type NotificationCenterScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'NotificationCenter'>;
 export type SearchScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'Search'>;
-export type UserProfileScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'UserProfile'>;
+export type MySpaceScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'MySpace'>;
 export type MyPostsScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'MyPosts'>;
 export type MyListingsScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'MyListings'>;
 export type SecuritySettingsScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'SecuritySettings'>;
@@ -154,13 +183,15 @@ export type CurrencySelectionScreenNavigationProp = NativeStackNavigationProp<Ro
 export type EditChoreScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'EditChore'>;
 export type OnboardingChecklistScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'OnboardingChecklist'>;
 export type TermsOfServiceScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'TermsOfService'>;
-export type CreateListingScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'CreateListing'>;
+// CreateListing screen removed - use MyListings instead
+// export type CreateListingScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'CreateListing'>;
 export type ExpenseHistoryScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'ExpenseHistory'>;
-export type BillRemindersScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'BillReminders'>;
 
 // Newly wired screen route props
 export type EditChoreRouteProp = RouteProp<RootStackParamList, 'EditChore'>;
-export type CreateListingRouteProp = RouteProp<RootStackParamList, 'CreateListing'>;
+export type ChoreDetailRouteProp = RouteProp<RootStackParamList, 'ChoreDetail'>;
+// CreateListing screen removed - use MyListings instead
+// export type CreateListingRouteProp = RouteProp<RootStackParamList, 'CreateListing'>;
 
 // Auth callback types
 export type AuthSuccessCallback = (user: User) => void;

@@ -5,12 +5,11 @@ import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../context/ThemeContext';
-import { useExpenseStore } from '../state/useExpenseStore';
-import { useUserStore } from '../state/useUserStore';
+import { useSharedExpenseStore } from '../state/stores/useSharedExpenseStore';
+import { useProfileStore } from '../state/stores/useProfileStore';
 import { BoldCard, BoldActionButton } from '../components/UIComponents';
 import TopBar from '../components/TopBar';
 import { RootStackParamList } from '../types';
-import { NotificationService } from '../services/notificationService';
 
 type PaymentMethod = 'cash' | 'venmo' | 'paypal' | 'zelle' | 'bank_transfer' | 'other';
 
@@ -34,8 +33,8 @@ export default function SettlementConfirmationScreen() {
   const navigation = useNavigation();
   const route = useRoute<SettlementConfirmationRouteProp>();
   const { colors, isDark } = useTheme();
-  const { currentUser } = useUserStore();
-  const { settleBalance } = useExpenseStore();
+  const { currentUser } = useProfileStore();
+  const { settleBalance } = useSharedExpenseStore();
   const insets = useSafeAreaInsets();
   
   const params = route.params as SettlementConfirmationParams;
@@ -127,9 +126,9 @@ export default function SettlementConfirmationScreen() {
       }
       
       const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaType.Images,
-        allowsEditing: true,
-        quality: 0.8,
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: false, // No forced cropping - use original photo
+        quality: 0.9, // High quality
       });
       
       if (!result.canceled && result.assets[0]) {
@@ -149,8 +148,8 @@ export default function SettlementConfirmationScreen() {
       }
       
       const result = await ImagePicker.launchCameraAsync({
-        allowsEditing: true,
-        quality: 0.8,
+        allowsEditing: false, // Use native camera directly - no forced cropping
+        quality: 0.9, // High quality
       });
       
       if (!result.canceled && result.assets[0]) {
@@ -212,24 +211,8 @@ export default function SettlementConfirmationScreen() {
           const toUserId = type === 'payment' ? member.memberId : currentUser!.id;
           const memberAmount = getMemberAmount(member) * multiplier;
           
-          await settleBalance(fromUserId, toUserId, memberAmount);
-          
-          // Send notifications to each member
-          await NotificationService.sendSettlementConfirmedNotification(
-            member.memberId,
-            memberAmount,
-            currentUser?.name || 'Someone',
-            type === 'payment' ? 'received' : 'paid'
-          );
+        await settleBalance(fromUserId, toUserId, memberAmount);
         }
-        
-        // Send notification to current user
-        await NotificationService.sendSettlementConfirmedNotification(
-          currentUser!.id,
-          totalAmount,
-          friendName,
-          type === 'payment' ? 'paid' : 'received'
-        );
         
         // Success feedback for group settlement
         Alert.alert(
@@ -249,21 +232,6 @@ export default function SettlementConfirmationScreen() {
         const settlementAmount = parseFloat(editableAmount) || 0;
         
         await settleBalance(fromUserId, toUserId, settlementAmount);
-        
-        // Send notifications to both parties
-        await NotificationService.sendSettlementConfirmedNotification(
-          friendId,
-          settlementAmount,
-          currentUser?.name || 'Someone',
-          type === 'payment' ? 'received' : 'paid'
-        );
-        
-        await NotificationService.sendSettlementConfirmedNotification(
-          currentUser!.id,
-          settlementAmount,
-          friendName,
-          type === 'payment' ? 'paid' : 'received'
-        );
         
         // Success feedback for individual settlement
         Alert.alert(

@@ -4,7 +4,6 @@ import {
   Text, 
   Pressable, 
   Alert, 
-  FlatList, 
   ScrollView,
   Modal,
   TextInput,
@@ -14,10 +13,12 @@ import { Ionicons } from "@expo/vector-icons";
 import { useNavigation } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { RootStackParamList } from "../types";
-import { useExpenseStore } from "../state/useExpenseStore";
-import { useUserStore } from "../state/useUserStore";
-import { budgetGoalTracker, GoalProgress } from "../services/BudgetGoalTracker";
+import { usePersonalFinanceStore } from "../state/stores/usePersonalFinanceStore";
+import { useSharedExpenseStore } from "../state/stores/useSharedExpenseStore";
+import { useTransactionStore } from "../state/stores/useTransactionStore";
+import { useProfileStore } from "../state/stores/useProfileStore";
 import { BoldCard, BoldActionButton } from "./UIComponents";
+import OptimizedFlatList from "./OptimizedFlatList";
 import { cn } from "../utils/cn";
 import Animated, { FadeInUp, FadeIn } from "react-native-reanimated";
 import { getPresetColor } from "../utils/darkModeColors";
@@ -25,7 +26,8 @@ import { useTheme } from "../context/ThemeContext";
 import { LinearGradient } from "expo-linear-gradient";
 import TopBar from "./TopBar";
 import GoalManagerModal from "../screens/GoalManagerModal";
-import GoalWizardModal from "../screens/GoalWizardModal";
+import { useFinancialInsightsService } from "../hooks/useFinancialInsightsService";
+import type { GoalProgress } from "../utils/lazyServices";
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -37,21 +39,24 @@ interface EnhancedGoalsTabProps {
 
 export default function EnhancedGoalsTab({ selectedMode, currentCurrency, userId }: EnhancedGoalsTabProps) {
   const navigation = useNavigation<NavigationProp>();
-  const { currentUser, settings } = useUserStore();
+  const { currentUser, settings } = useProfileStore();
   const {
     financialGoals,
     personalExpenses,
-    expenses: allExpenses,
-    transactions,
     updateGoal,
     deleteGoal,
     addPersonalExpense,
-  } = useExpenseStore();
+  } = usePersonalFinanceStore();
+  const { expenses: allExpenses } = useSharedExpenseStore();
+  const transactions = useTransactionStore((state) => state.transactions);
   const { colors, isDark } = useTheme();
+  const financialInsightsService = useFinancialInsightsService();
 
   const [goalProgresses, setGoalProgresses] = useState<GoalProgress[]>([]);
-  const [showCreateGoalModal, setShowCreateGoalModal] = useState(false);
-  const [showGoalManagerModal, setShowGoalManagerModal] = useState(false);
+  const [goalManagerModal, setGoalManagerModal] = useState<{ visible: boolean; mode: 'create' | 'manage' }>({
+    visible: false,
+    mode: 'manage',
+  });
   const [showAchievementModal, setShowAchievementModal] = useState(false);
   const [achievementInsights, setAchievementInsights] = useState<any[]>([]);
   const [showAddMoneyModal, setShowAddMoneyModal] = useState(false);
@@ -68,8 +73,13 @@ export default function EnhancedGoalsTab({ selectedMode, currentCurrency, userId
   );
 
   const calculateGoalProgresses = useCallback(() => {
+    if (!financialInsightsService) {
+      setGoalProgresses([]);
+      return;
+    }
+
     const progresses = userGoals.map((goal) =>
-      budgetGoalTracker.calculateGoalProgress(goal, personalExpenses, allExpenses, transactions, userId),
+      financialInsightsService.calculateGoalProgress(goal, personalExpenses, allExpenses, transactions, userId),
     );
     
     // Ensure uniqueness by goalId to prevent duplicate keys
@@ -80,13 +90,15 @@ export default function EnhancedGoalsTab({ selectedMode, currentCurrency, userId
     setGoalProgresses(uniqueProgresses);
 
     // Check for goal achievements
-    const alerts = budgetGoalTracker.generateGoalProgressAlerts(uniqueProgresses);
-    alerts.forEach((alert) => {
-      if (alert.type === "success") {
-        Alert.alert("Goal Achieved! 🎉", alert.message);
-      }
-    });
-  }, [userGoals, personalExpenses, allExpenses, transactions, userId]);
+    const alerts = financialInsightsService.generateGoalProgressAlerts(uniqueProgresses);
+    if (Array.isArray(alerts) && alerts.length > 0) {
+      alerts.forEach((alert) => {
+        if (alert && alert.type === "success") {
+          Alert.alert("Goal Achieved! 🎉", alert.message);
+        }
+      });
+    }
+  }, [userGoals, personalExpenses, allExpenses, transactions, userId, financialInsightsService]);
 
   useEffect(() => {
     calculateGoalProgresses();
@@ -216,7 +228,7 @@ export default function EnhancedGoalsTab({ selectedMode, currentCurrency, userId
     // Enhanced status with better visual feedback
     let statusColor = colors.primary; // Blue
     let statusText = "In progress";
-    let statusIcon = "flag";
+    let statusIcon: keyof typeof Ionicons.glyphMap = "flag";
     
     if (isCompleted) {
       statusColor = colors.success; // Green
@@ -536,8 +548,6 @@ export default function EnhancedGoalsTab({ selectedMode, currentCurrency, userId
     </Modal>
   );
 
-  // Goal Wizard Modal removed - now using GoalWizardModal component directly
-
   const renderAddMoneyModal = () => (
     <Modal
       visible={showAddMoneyModal}
@@ -608,214 +618,295 @@ export default function EnhancedGoalsTab({ selectedMode, currentCurrency, userId
   const totalGoalSaved = goalProgresses.reduce((sum, progress) => sum + progress.totalSaved, 0);
   const completedGoals = goalProgresses.filter(progress => progress.isCompleted).length;
   const nearCompletionGoals = goalProgresses.filter(progress => progress.progressPercentage >= 80 && !progress.isCompleted).length;
+  const totalGoalRemaining = totalGoalTarget - totalGoalSaved;
 
   return (
-    <View>
-      {/* Header with Actions - Simplified */}
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-        <View style={{ flexDirection: 'row', gap: 8 }}>
-          <Pressable
-            onPress={() => setShowCreateGoalModal(true)}
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              backgroundColor: colors.success,
-              paddingHorizontal: 12,
-              paddingVertical: 8,
-              borderRadius: 20,
-            }}
-          >
-            <Ionicons name="add" size={16} color="white" style={{ marginRight: 4 }} />
-            <Text style={{ color: 'white', fontWeight: '600', fontSize: 12 }}>New</Text>
-          </Pressable>
-          
-          <Pressable
-            onPress={() => setShowGoalManagerModal(true)}
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              backgroundColor: colors.surfaceVariant,
-              paddingHorizontal: 12,
-              paddingVertical: 8,
-              borderRadius: 20,
-            }}
-          >
-            <Ionicons name="settings" size={16} color={colors.textPrimary} style={{ marginRight: 4 }} />
-            <Text style={{ color: colors.textPrimary, fontWeight: '600', fontSize: 12 }}>Manage</Text>
-          </Pressable>
-        </View>
-      </View>
-
-      {/* Goal Summary Card */}
-      {userGoals.length > 0 && (
-        <Animated.View entering={FadeInUp} style={{ marginBottom: 16 }}>
-          <BoldCard color={colors.surface}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-              <Text style={{ fontSize: 18, fontWeight: '700', color: colors.textPrimary }}>
-                🎯 Overall Goal Progress
+    <>
+      <ScrollView
+        style={{ flex: 1 }}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingBottom: 120, paddingTop: 16, gap: 20 }}
+      >
+        <LinearGradient
+          colors={isDark ? ['#312E81', '#1F2937'] : ['#EC4899', '#F59E0B']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={{
+            marginHorizontal: 16,
+            borderRadius: 24,
+            padding: 24,
+            shadowColor: '#EC4899',
+            shadowOpacity: 0.3,
+            shadowRadius: 24,
+            shadowOffset: { width: 0, height: 16 },
+            elevation: 10,
+            gap: 20,
+          }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: 'rgba(255,255,255,0.72)', fontSize: 13, fontWeight: '600' }}>
+                {selectedMode === 'home' ? 'Home goals' : 'Local goals'}
               </Text>
-              <View style={{ 
-                paddingHorizontal: 12, 
-                paddingVertical: 6, 
-                borderRadius: 16, 
-                backgroundColor: completedGoals > 0 ? colors.success + '15' : 
-                               nearCompletionGoals > 0 ? colors.warning + '15' : colors.primary + '15'
-              }}>
-                <Text style={{ 
-                  fontSize: 13, 
-                  fontWeight: '700', 
-                  color: completedGoals > 0 ? colors.success : 
-                        nearCompletionGoals > 0 ? colors.warning : colors.primary
-                }}>
-                  {completedGoals > 0 ? `${completedGoals} completed` : 
-                   nearCompletionGoals > 0 ? `${nearCompletionGoals} almost done` : 'In progress'}
-                </Text>
-              </View>
+              <Text style={{ color: 'white', fontSize: 26, fontWeight: '800', marginTop: 6 }}>
+                Goal Journey
+              </Text>
             </View>
+            <Pressable
+              onPress={() => setGoalManagerModal({ visible: true, mode: 'manage' })}
+              style={{ padding: 10, borderRadius: 999, backgroundColor: 'rgba(15,23,42,0.35)' }}
+            >
+              <Ionicons name="settings-outline" size={18} color="white" />
+            </Pressable>
+          </View>
 
-            {/* Enhanced Progress Bar */}
-            <View style={{ 
-              backgroundColor: colors.surfaceVariant, 
-              borderRadius: 12, 
-              height: 12, 
-              marginBottom: 16, 
-              overflow: 'hidden',
-              position: 'relative'
-            }}>
-              <View
-                style={{
-                  height: '100%',
-                  borderRadius: 12,
-                  width: `${totalGoalTarget > 0 ? (totalGoalSaved / totalGoalTarget) * 100 : 0}%`,
-                  backgroundColor: colors.primary,
-                  shadowColor: colors.primary,
-                  shadowOffset: { width: 0, height: 2 },
-                  shadowOpacity: 0.3,
-                  shadowRadius: 4,
-                  elevation: 3,
-                }}
-              />
-              {/* Progress percentage overlay */}
-              {totalGoalTarget > 0 && (totalGoalSaved / totalGoalTarget) * 100 > 10 && (
-                <View style={{
-                  position: 'absolute',
-                  right: 8,
-                  top: 0,
-                  height: '100%',
-                  justifyContent: 'center',
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: 'rgba(255,255,255,0.68)', fontSize: 12 }}>Total target</Text>
+              <Text style={{ color: 'white', fontSize: 18, fontWeight: '700', marginTop: 4 }}>
+                {currentCurrency.symbol}{totalGoalTarget.toFixed(2)}
+              </Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: 'rgba(255,255,255,0.68)', fontSize: 12 }}>Saved so far</Text>
+              <Text style={{ color: 'white', fontSize: 18, fontWeight: '700', marginTop: 4 }}>
+                {currentCurrency.symbol}{totalGoalSaved.toFixed(2)}
+              </Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: 'rgba(255,255,255,0.68)', fontSize: 12 }}>Remaining</Text>
+              <Text style={{ color: 'white', fontSize: 18, fontWeight: '700', marginTop: 4 }}>
+                {currentCurrency.symbol}{Math.max(totalGoalRemaining, 0).toFixed(2)}
+              </Text>
+            </View>
+          </View>
+
+          <View style={{ backgroundColor: 'rgba(15,23,42,0.45)', borderRadius: 999, height: 10, overflow: 'hidden' }}>
+            <View
+              style={{
+                width: `${Math.min(totalGoalTarget > 0 ? (totalGoalSaved / totalGoalTarget) * 100 : 0, 100)}%`,
+                height: '100%',
+                borderRadius: 999,
+                backgroundColor: '#FDE68A',
+              }}
+            />
+          </View>
+
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <Pressable
+              onPress={() => setGoalManagerModal({ visible: true, mode: 'create' })}
+              style={{
+                flex: 1,
+                paddingVertical: 14,
+                borderRadius: 16,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: 'rgba(15,23,42,0.35)',
+                borderWidth: 1,
+                borderColor: 'rgba(255,255,255,0.25)',
+              }}
+            >
+              <Text style={{ color: 'white', fontWeight: '600', fontSize: 13 }}>New Goal</Text>
+            </Pressable>
+            <Pressable
+              onPress={generateAchievementInsights}
+              style={{
+                flex: 1,
+                paddingVertical: 14,
+                borderRadius: 16,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: 'rgba(15,23,42,0.35)',
+                borderWidth: 1,
+                borderColor: 'rgba(255,255,255,0.25)',
+              }}
+            >
+              <Text style={{ color: 'white', fontWeight: '600', fontSize: 13 }}>Insights</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setShowAddMoneyModal(true)}
+              style={{
+                flex: 1,
+                paddingVertical: 14,
+                borderRadius: 16,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: 'rgba(15,23,42,0.35)',
+                borderWidth: 1,
+                borderColor: 'rgba(255,255,255,0.25)',
+              }}
+            >
+              <Text style={{ color: 'white', fontWeight: '600', fontSize: 13 }}>Quick Save</Text>
+            </Pressable>
+          </View>
+        </LinearGradient>
+
+        <View style={{ paddingHorizontal: 16, gap: 20 }}>
+          {userGoals.length > 0 && (
+            <Animated.View entering={FadeInUp}>
+              <BoldCard color={colors.surface}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+                  <Text style={{ fontSize: 18, fontWeight: '700', color: colors.textPrimary }}>
+                    🎯 Overall Goal Progress
+                  </Text>
+                  <View style={{ 
+                    paddingHorizontal: 12, 
+                    paddingVertical: 6, 
+                    borderRadius: 16, 
+                    backgroundColor: completedGoals > 0 ? colors.success + '15' : 
+                                       nearCompletionGoals > 0 ? colors.warning + '15' : colors.primary + '15'
+                  }}>
+                    <Text style={{ 
+                      fontSize: 13, 
+                      fontWeight: '700', 
+                      color: completedGoals > 0 ? colors.success : 
+                            nearCompletionGoals > 0 ? colors.warning : colors.primary
+                    }}>
+                      {completedGoals > 0 ? `${completedGoals} completed` : 
+                       nearCompletionGoals > 0 ? `${nearCompletionGoals} almost done` : 'In progress'}
+                    </Text>
+                  </View>
+                </View>
+
+                {/* Enhanced Progress Bar */}
+                <View style={{ 
+                  backgroundColor: colors.surfaceVariant, 
+                  borderRadius: 12, 
+                  height: 12, 
+                  marginBottom: 16, 
+                  overflow: 'hidden',
+                  position: 'relative'
+                }}>
+                  <View
+                    style={{
+                      height: '100%',
+                      borderRadius: 12,
+                      width: `${totalGoalTarget > 0 ? (totalGoalSaved / totalGoalTarget) * 100 : 0}%`,
+                      backgroundColor: colors.primary,
+                      shadowColor: colors.primary,
+                      shadowOffset: { width: 0, height: 2 },
+                      shadowOpacity: 0.3,
+                      shadowRadius: 4,
+                      elevation: 3,
+                    }}
+                  />
+                  {/* Progress percentage overlay */}
+                  {totalGoalTarget > 0 && (totalGoalSaved / totalGoalTarget) * 100 > 10 && (
+                    <View style={{
+                      position: 'absolute',
+                      right: 8,
+                      top: 0,
+                      height: '100%',
+                      justifyContent: 'center',
+                      alignItems: 'center'
+                    }}>
+                      <Text style={{ 
+                        fontSize: 10, 
+                        fontWeight: '700', 
+                        color: 'white',
+                        textShadowColor: 'rgba(0,0,0,0.3)',
+                        textShadowOffset: { width: 0, height: 1 },
+                        textShadowRadius: 2
+                      }}>
+                        {((totalGoalSaved / totalGoalTarget) * 100).toFixed(0)}%
+                      </Text>
+                    </View>
+                  )}
+                </View>
+
+                {/* Enhanced Financial Summary */}
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                  <View style={{ alignItems: 'center', flex: 1 }}>
+                    <Text style={{ fontSize: 12, color: colors.textSecondary, marginBottom: 4, fontWeight: '600' }}>TOTAL SAVED</Text>
+                    <Text style={{ fontSize: 18, fontWeight: '800', color: colors.primary }}>
+                      {currentCurrency.symbol}{totalGoalSaved.toFixed(2)}
+                    </Text>
+                  </View>
+                  <View style={{ alignItems: 'center', flex: 1 }}>
+                    <Text style={{ fontSize: 12, color: colors.textSecondary, marginBottom: 4, fontWeight: '600' }}>TOTAL TARGET</Text>
+                    <Text style={{ fontSize: 18, fontWeight: '800', color: colors.textPrimary }}>
+                      {currentCurrency.symbol}{totalGoalTarget.toFixed(2)}
+                    </Text>
+                  </View>
+                  <View style={{ alignItems: 'center', flex: 1 }}>
+                    <Text style={{ fontSize: 12, color: colors.textSecondary, marginBottom: 4, fontWeight: '600' }}>PROGRESS</Text>
+                    <Text style={{ fontSize: 18, fontWeight: '800', color: totalGoalTarget > 0 ? 
+                      ((totalGoalSaved / totalGoalTarget) * 100) >= 100 ? colors.success : colors.primary : colors.textSecondary }}>
+                      {totalGoalTarget > 0 ? ((totalGoalSaved / totalGoalTarget) * 100).toFixed(1) : 0}%
+                    </Text>
+                  </View>
+                </View>
+
+                {/* Additional Context */}
+                <View style={{ 
+                  marginTop: 16,
+                  paddingTop: 16,
+                  borderTopWidth: 1,
+                  borderTopColor: colors.surfaceVariant,
+                  flexDirection: 'row',
+                  justifyContent: 'space-between',
                   alignItems: 'center'
                 }}>
-                  <Text style={{ 
-                    fontSize: 10, 
-                    fontWeight: '700', 
-                    color: 'white',
-                    textShadowColor: 'rgba(0,0,0,0.3)',
-                    textShadowOffset: { width: 0, height: 1 },
-                    textShadowRadius: 2
-                  }}>
-                    {((totalGoalSaved / totalGoalTarget) * 100).toFixed(0)}%
-                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    <Ionicons name="flag-outline" size={16} color={colors.textSecondary} style={{ marginRight: 6 }} />
+                    <Text style={{ fontSize: 12, color: colors.textSecondary }}>
+                      {userGoals.length} active goal{userGoals.length !== 1 ? 's' : ''}
+                    </Text>
+                  </View>
+                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    <Ionicons name="wallet-outline" size={16} color={colors.textSecondary} style={{ marginRight: 6 }} />
+                    <Text style={{ fontSize: 12, color: colors.textSecondary }}>
+                      {currentCurrency.symbol}{(totalGoalTarget - totalGoalSaved).toFixed(2)} to save
+                    </Text>
+                  </View>
                 </View>
-              )}
-            </View>
+              </BoldCard>
+            </Animated.View>
+          )}
 
-            {/* Enhanced Financial Summary */}
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-              <View style={{ alignItems: 'center', flex: 1 }}>
-                <Text style={{ fontSize: 12, color: colors.textSecondary, marginBottom: 4, fontWeight: '600' }}>TOTAL SAVED</Text>
-                <Text style={{ fontSize: 18, fontWeight: '800', color: colors.primary }}>
-                  {currentCurrency.symbol}{totalGoalSaved.toFixed(2)}
-                </Text>
-              </View>
-              <View style={{ alignItems: 'center', flex: 1 }}>
-                <Text style={{ fontSize: 12, color: colors.textSecondary, marginBottom: 4, fontWeight: '600' }}>TOTAL TARGET</Text>
-                <Text style={{ fontSize: 18, fontWeight: '800', color: colors.textPrimary }}>
-                  {currentCurrency.symbol}{totalGoalTarget.toFixed(2)}
-                </Text>
-              </View>
-              <View style={{ alignItems: 'center', flex: 1 }}>
-                <Text style={{ fontSize: 12, color: colors.textSecondary, marginBottom: 4, fontWeight: '600' }}>PROGRESS</Text>
-                <Text style={{ fontSize: 18, fontWeight: '800', color: totalGoalTarget > 0 ? 
-                  ((totalGoalSaved / totalGoalTarget) * 100) >= 100 ? colors.success : colors.primary : colors.textSecondary }}>
-                  {totalGoalTarget > 0 ? ((totalGoalSaved / totalGoalTarget) * 100).toFixed(1) : 0}%
-                </Text>
-              </View>
-            </View>
+          {goalProgresses.length > 0 ? (
+            <OptimizedFlatList
+              data={goalProgresses}
+              renderItem={renderGoalItem}
+              keyExtractor={(item) => item.goalId}
+              scrollEnabled={false}
+              showsVerticalScrollIndicator={false}
+            />
+          ) : (
+            <Animated.View entering={FadeInUp.delay(200)}>
+              <BoldCard color={colors.surface}>
+                <View style={{ alignItems: 'center', padding: 32 }}>
+                  <Ionicons name="flag-outline" size={48} color={colors.textSecondary} />
+                  <Text style={{ fontSize: 16, fontWeight: '600', color: colors.textPrimary, marginTop: 16, textAlign: 'center' }}>
+                    No goals created yet
+                  </Text>
+                  <Text style={{ fontSize: 14, color: colors.textSecondary, textAlign: 'center', marginTop: 8 }}>
+                    Set financial goals to track your savings progress and celebrate achievements
+                  </Text>
+                  <BoldActionButton
+                    title="Create First Goal"
+                    icon="add-circle"
+                    variant="success"
+                    size="medium"
+                    onPress={() => setGoalManagerModal({ visible: true, mode: 'create' })}
+                    style={{ marginTop: 16 }}
+                  />
+                </View>
+              </BoldCard>
+            </Animated.View>
+          )}
+        </View>
+      </ScrollView>
 
-            {/* Additional Context */}
-            <View style={{ 
-              marginTop: 16,
-              paddingTop: 16,
-              borderTopWidth: 1,
-              borderTopColor: colors.surfaceVariant,
-              flexDirection: 'row',
-              justifyContent: 'space-between',
-              alignItems: 'center'
-            }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Ionicons name="flag-outline" size={16} color={colors.textSecondary} style={{ marginRight: 6 }} />
-                <Text style={{ fontSize: 12, color: colors.textSecondary }}>
-                  {userGoals.length} active goal{userGoals.length !== 1 ? 's' : ''}
-                </Text>
-              </View>
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Ionicons name="wallet-outline" size={16} color={colors.textSecondary} style={{ marginRight: 6 }} />
-                <Text style={{ fontSize: 12, color: colors.textSecondary }}>
-                  {currentCurrency.symbol}{(totalGoalTarget - totalGoalSaved).toFixed(2)} to save
-                </Text>
-              </View>
-            </View>
-          </BoldCard>
-        </Animated.View>
-      )}
-
-      {/* Goals List */}
-      {goalProgresses.length > 0 ? (
-        <FlatList
-          data={goalProgresses}
-          renderItem={renderGoalItem}
-          keyExtractor={(item) => item.goalId}
-          scrollEnabled={false}
-          showsVerticalScrollIndicator={false}
-        />
-      ) : (
-        <Animated.View entering={FadeInUp.delay(200)}>
-          <BoldCard color={colors.surface}>
-            <View style={{ alignItems: 'center', padding: 32 }}>
-              <Ionicons name="flag-outline" size={48} color={colors.textSecondary} />
-              <Text style={{ fontSize: 16, fontWeight: '600', color: colors.textPrimary, marginTop: 16, textAlign: 'center' }}>
-                No financial goals set yet
-              </Text>
-              <Text style={{ fontSize: 14, color: colors.textSecondary, textAlign: 'center', marginTop: 8 }}>
-                Set goals to track your progress across all income sources
-              </Text>
-              <BoldActionButton
-                title="Create First Goal"
-                icon="add-circle"
-                variant="success"
-                onPress={() => setShowCreateGoalModal(true)}
-                style={{ marginTop: 16 }}
-              />
-            </View>
-          </BoldCard>
-        </Animated.View>
-      )}
-
-      {/* Modals */}
-      <GoalWizardModal
-        visible={showCreateGoalModal}
-        onClose={() => setShowCreateGoalModal(false)}
+      <GoalManagerModal
+        visible={goalManagerModal.visible}
+        onClose={() => setGoalManagerModal({ visible: false, mode: 'manage' })}
         selectedMode={selectedMode}
+        initialTab={goalManagerModal.mode === 'manage' ? 'active' : 'templates'}
+        openCreateOnMount={goalManagerModal.mode === 'create'}
       />
       {renderAchievementModal()}
       {renderAddMoneyModal()}
-      
-      {/* Goal Manager Modal */}
-      <GoalManagerModal
-        visible={showGoalManagerModal}
-        onClose={() => setShowGoalManagerModal(false)}
-        selectedMode={selectedMode}
-      />
-    </View>
+    </>
   );
 }

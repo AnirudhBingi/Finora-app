@@ -18,8 +18,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { FadeInUp } from 'react-native-reanimated';
 
 import { RootStackParamList } from "../types";
-import { useExpenseStore } from "../state/useExpenseStore";
-import { useUserStore } from "../state/useUserStore";
+import { useSharedExpenseStore } from "../state/stores/useSharedExpenseStore";
+import { useGroupStore } from "../state/stores/useGroupStore";
+import { useProfileStore } from "../state/stores/useProfileStore";
+import { useFriendsStore } from "../state/stores/useFriendsStore";
 import { useTheme } from "../context/ThemeContext";
 import {
   calculateGroupBalances,
@@ -29,8 +31,7 @@ import {
 } from "../utils/balanceCalculator";
 import { Expense } from "../types";
 import { BoldCard, BoldActionButton, BoldMetricCard } from "../components/UIComponents";
-import paymentReminderService, { PaymentReminder } from '../services/paymentReminderService';
-import { NotificationService } from '../services/notificationService';
+import { billchopService } from '../services/facade/billchopService';
 
 type SettleUpRouteProp = RouteProp<RootStackParamList, "SettleUp">;
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
@@ -44,14 +45,23 @@ type GroupBalance = {
 
 type FriendBalance = CalculatorFriendBalance;
 
+type PaymentReminder = {
+  id: string;
+  amount: number;
+  reminderDate: Date;
+  creditorId?: string;
+};
+
 export default function SettleUpScreen() {
+  const insets = useSafeAreaInsets();
   const route = useRoute<SettleUpRouteProp>();
   const navigation = useNavigation<NavigationProp>();
   const { groupId, friendId, groupName } = route.params || {};
-  const { groups, expenses, getUserBalance, settleBalance, getDetailedUserBalance } = useExpenseStore();
-  const { currentUser, friends, settings } = useUserStore();
+  const { expenses, getUserBalance, settleBalance, getDetailedUserBalance } = useSharedExpenseStore();
+  const { groups } = useGroupStore();
+  const { currentUser, settings } = useProfileStore();
+  const { friends } = useFriendsStore();
   const { colors, isDark } = useTheme();
-  const insets = useSafeAreaInsets();
 
   // State management
   const [totalBalance, setTotalBalance] = useState<BalanceCalculation | null>(null);
@@ -216,13 +226,31 @@ export default function SettleUpScreen() {
 
   // Subscribe to payment reminders
   useEffect(() => {
-    if (currentUser?.id) {
-      const unsub = paymentReminderService.subscribeToUserReminders(
-        currentUser.id,
-        setActiveReminders
-      );
-      return () => unsub();
+    if (!currentUser?.id) {
+      return;
     }
+
+    let unsubscribe: (() => void) | undefined;
+
+    try {
+      unsubscribe = billchopService.reminders.subscribe((items) => {
+        const mapped: PaymentReminder[] = (items || []).map((item: any) => ({
+          id: String(item.id ?? ""),
+          amount: item.amount ?? 0,
+          reminderDate: item.dueDate ?? new Date(),
+          creditorId: item.creditorId,
+        }));
+        setActiveReminders(mapped);
+      });
+    } catch (error) {
+      console.error('Failed to subscribe to reminders:', error);
+    }
+
+    return () => {
+      if (unsubscribe) {
+        unsubscribe();
+      }
+    };
   }, [currentUser?.id]);
 
   // Quick settle handler - 1-tap settlement (Innovation: Faster than Splitwise)
@@ -243,14 +271,6 @@ export default function SettleUpScreen() {
               
               await settleBalance(fromUserId, toUserId, amount);
               
-              // Send notifications
-              await NotificationService.sendSettlementConfirmedNotification(
-                targetId,
-                amount,
-                currentUser.name || 'Someone',
-                type
-              );
-              
               Alert.alert("✅ Settled!", `$${amount.toFixed(2)} marked as settled with ${targetName}`);
             } catch (error) {
               console.error('Quick settlement failed:', error);
@@ -270,6 +290,27 @@ export default function SettleUpScreen() {
       amount,
       type
     });
+  };
+
+  const handleSettle = (targetId: string, amount: number) => {
+    // Derive a sensible default name and type from existing balances
+    const friend = friendBalances.find((f) => f.friendId === targetId);
+    const group = groupBalances.find((g) => g.groupId === targetId);
+
+    const targetName =
+      friend?.friendName ??
+      group?.groupName ??
+      'Friend';
+
+    const net =
+      friend?.balance ??
+      group?.balance ??
+      0;
+
+    const type: 'payment' | 'receipt' = net < 0 ? 'payment' : 'receipt';
+
+    handleFullSettle(targetId, targetName, amount, type);
+    setShowSettlementModal(false);
   };
 
   // Show expense breakdown
@@ -299,12 +340,13 @@ export default function SettleUpScreen() {
   // Send reminder handler
   const handleSendReminder = async (userId: string, amount: number, userName: string) => {
     try {
-      await paymentReminderService.sendGentleReminder(
+      await billchopService.reminders.sendGentle({
         userId,
-        currentUser!.id,
-        userName,
-        amount
-      );
+        creditorId: currentUser!.id,
+        creditorName: currentUser!.name || 'You',
+        amount,
+        currency: 'USD' // TODO: Get actual currency from settings
+      });
       Alert.alert('Reminder Sent', `A gentle reminder has been sent to ${userName}.`);
     } catch (error) {
       Alert.alert('Error', 'Failed to send reminder');
@@ -470,12 +512,10 @@ export default function SettleUpScreen() {
           variant="screen"
           title="Settle Up"
           subtitle="Balance management"
-          showBack={true}
-          showSettings={true}
         />
 
         {/* Tab Navigation */}
-        <Animated.View entering={FadeInUp} style={{ marginTop: 24, marginHorizontal: 16 }}>
+        <Animated.View entering={FadeInUp} style={{ marginTop: 12, marginHorizontal: 16 }}>
           <View style={{
             flexDirection: 'row',
             backgroundColor: colors.surface,
@@ -516,12 +556,16 @@ export default function SettleUpScreen() {
         {/* Content */}
         <ScrollView 
           style={{ flex: 1 }}
-          contentContainerStyle={{ paddingBottom: 100 }}
+          contentContainerStyle={{ 
+            paddingHorizontal: 16,
+            paddingTop: 24,
+            paddingBottom: Math.max(140, (insets?.bottom || 0) + 120) 
+          }}
           showsVerticalScrollIndicator={false}
         >
           {/* Active Reminders Section */}
           {activeReminders.length > 0 && (
-            <Animated.View entering={FadeInUp} style={{ marginTop: 24, paddingHorizontal: 16 }}>
+            <Animated.View entering={FadeInUp} style={{ marginBottom: 16 }}>
               <Text style={{
                 fontSize: 18,
                 fontWeight: '700',
@@ -563,7 +607,9 @@ export default function SettleUpScreen() {
                               { text: 'No', style: 'cancel' },
                               { 
                                 text: 'Yes', 
-                                onPress: () => paymentReminderService.cancelReminder(reminder.id)
+                                onPress: async () => {
+                                  await billchopService.reminders.cancel(reminder.id);
+                                }
                               }
                             ]
                           );
@@ -585,7 +631,7 @@ export default function SettleUpScreen() {
 
           {/* Overview Tab */}
           {activeTab === "overview" && totalBalance && (
-            <Animated.View entering={FadeInUp} style={{ marginTop: 24, paddingHorizontal: 16 }}>
+            <Animated.View entering={FadeInUp}>
               {/* Tab Cards */}
               <View style={{ flexDirection: "row", gap: 12, marginBottom: 24 }}>
                 {/* You're Owed Tab */}
@@ -1059,7 +1105,7 @@ export default function SettleUpScreen() {
 
           {/* Groups Tab */}
           {activeTab === "groups" && (
-            <Animated.View entering={FadeInUp} style={{ marginTop: 24, paddingHorizontal: 16 }}>
+            <Animated.View entering={FadeInUp}>
               <Text style={{
                 fontSize: 20,
                 fontWeight: '700',
@@ -1225,7 +1271,7 @@ export default function SettleUpScreen() {
 
           {/* Friends Tab */}
           {activeTab === "friends" && (
-            <Animated.View entering={FadeInUp} style={{ marginTop: 24, paddingHorizontal: 16 }}>
+            <Animated.View entering={FadeInUp}>
               <Text style={{
                 fontSize: 20,
                 fontWeight: '700',

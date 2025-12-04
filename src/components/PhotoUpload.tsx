@@ -73,10 +73,8 @@ export default function PhotoUpload({
       }
 
       const imageUri = await safePickImageFromLibrary({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
-        allowsEditing: true,
-        aspect: [4, 3],
-        quality: 0.8,
+        mediaTypes: ['images'],
+        // No forced editing or aspect ratio - use original photo like social media apps
       });
 
       if (imageUri && validateImageUri(imageUri)) {
@@ -111,9 +109,7 @@ export default function PhotoUpload({
 
     try {
       const imageUri = await safePickImageFromCamera({
-        allowsEditing: true,
-        aspect: [4, 3],
-        quality: 0.8,
+        // No forced editing or aspect ratio - use native camera directly
       });
 
       if (imageUri && validateImageUri(imageUri)) {

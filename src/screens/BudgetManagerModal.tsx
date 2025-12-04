@@ -1,693 +1,433 @@
-import React, { useState } from "react";
-import { View, Text, ScrollView, Pressable, Alert, Modal, TextInput, KeyboardAvoidingView, Platform } from "react-native";
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  Alert,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import { useNavigation } from "@react-navigation/native";
-import { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { RootStackParamList } from "../types";
-import { useUserStore } from "../state/useUserStore";
-import { useExpenseStore } from "../state/useExpenseStore";
-import { Budget, ExpenseCategory } from "../types";
-import Animated, { FadeInUp } from "react-native-reanimated";
-import { LinearGradient } from "expo-linear-gradient";
-import TopBar from "../components/TopBar";
-import { BoldCard, BoldActionButton } from "../components/UIComponents";
-import { useTheme } from "../context/ThemeContext";
 
-type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
+import TopBar from "../components/TopBar";
+import { BoldActionButton, BoldCard } from "../components/UIComponents";
+import { useTheme } from "../context/ThemeContext";
+import { useProfileStore } from "../state/stores/useProfileStore";
+import { usePersonalFinanceStore } from "../state/stores/usePersonalFinanceStore";
+import type { Budget, ExpenseCategory } from "../types";
+import FinanceWizardModal, {
+  type FinanceWizardConfig,
+} from "./FinanceWizardModal";
 
 interface BudgetManagerModalProps {
   visible: boolean;
   onClose: () => void;
   selectedMode?: "local" | "home";
+  initialTab?: "templates" | "active";
+  openCreateOnMount?: boolean;
 }
 
-const BUDGET_TEMPLATES = [
+const BUDGET_TEMPLATES: Array<{
+  id: string;
+  title: string;
+  description: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  gradient: [string, string];
+  suggestedAmount: number;
+  category: ExpenseCategory;
+}> = [
   {
     id: "food",
     title: "Food & Dining",
     description: "Restaurants, groceries, and dining out",
     icon: "restaurant",
-    color: "#FF6B6B",
     gradient: ["#FF6B6B", "#FF5252"],
     suggestedAmount: 500,
-    category: "food" as ExpenseCategory
+    category: "food",
   },
   {
     id: "transportation",
     title: "Transportation",
     description: "Gas, public transport, rideshare",
     icon: "car",
-    color: "#4ECDC4",
     gradient: ["#4ECDC4", "#26A69A"],
     suggestedAmount: 300,
-    category: "transportation" as ExpenseCategory
+    category: "transportation",
   },
   {
     id: "entertainment",
     title: "Entertainment",
     description: "Movies, games, subscriptions",
     icon: "game-controller",
-    color: "#45B7D1",
     gradient: ["#45B7D1", "#2196F3"],
     suggestedAmount: 200,
-    category: "entertainment" as ExpenseCategory
+    category: "entertainment",
   },
   {
     id: "shopping",
     title: "Shopping",
     description: "Clothes, electronics, personal items",
     icon: "bag",
-    color: "#96CEB4",
     gradient: ["#96CEB4", "#4CAF50"],
     suggestedAmount: 400,
-    category: "shopping" as ExpenseCategory
-  },
-  {
-    id: "healthcare",
-    title: "Health & Fitness",
-    description: "Medical, gym, wellness",
-    icon: "fitness",
-    color: "#FECA57",
-    gradient: ["#FECA57", "#FF9800"],
-    suggestedAmount: 150,
-    category: "healthcare" as ExpenseCategory
+    category: "shopping",
   },
   {
     id: "utilities",
     title: "Utilities",
     description: "Electricity, water, internet",
     icon: "flash",
-    color: "#FF9FF3",
     gradient: ["#FF9FF3", "#E91E63"],
     suggestedAmount: 250,
-    category: "utilities" as ExpenseCategory
-  }
+    category: "utilities",
+  },
+  {
+    id: "healthcare",
+    title: "Health & Fitness",
+    description: "Medical, gym, wellness",
+    icon: "fitness",
+    gradient: ["#FECA57", "#FF9800"],
+    suggestedAmount: 150,
+    category: "healthcare",
+  },
 ];
 
-const CATEGORY_ICONS: Record<ExpenseCategory, keyof typeof Ionicons.glyphMap> = {
-  food: "restaurant",
-  transportation: "car",
-  entertainment: "game-controller",
-  shopping: "bag",
-  healthcare: "fitness",
-  utilities: "flash",
-  education: "school",
-  rent: "home",
-  groceries: "basket",
-  subscriptions: "card",
-  coffee: "cafe",
-  gifts: "gift",
-  travel: "airplane",
-  personal_care: "person",
-  fitness: "fitness",
-  other: "ellipse"
-};
-
-const PERIODS = ["daily", "weekly", "monthly"] as const;
-
-export default function BudgetManagerModal({ visible, onClose, selectedMode = "local" }: BudgetManagerModalProps) {
+export default function BudgetManagerModal({
+  visible,
+  onClose,
+  selectedMode = "local",
+  initialTab = "templates",
+  openCreateOnMount = false,
+}: BudgetManagerModalProps) {
+  const { colors } = useTheme();
   const insets = useSafeAreaInsets();
-  const navigation = useNavigation<NavigationProp>();
-  const { colors, isDark } = useTheme();
-  
-  const { currentUser, settings } = useUserStore();
-  const { 
-    budgets, 
-    addBudget, 
-    updateBudget, 
-    deleteBudget 
-  } = useExpenseStore();
 
-  const [selectedTab, setSelectedTab] = useState<"templates" | "active">("templates");
-  const [showCreateModal, setShowCreateModal] = useState(false);
-  const [showEditModal, setShowEditModal] = useState(false);
-  const [editingBudget, setEditingBudget] = useState<Budget | null>(null);
-  const [isEdit, setIsEdit] = useState(false);
-  const [formData, setFormData] = useState({
-    category: "food" as ExpenseCategory,
-    limit: "",
-    period: "monthly" as "daily" | "weekly" | "monthly",
-    alertThreshold: "80"
-  });
+  const { currentUser } = useProfileStore();
+  const { budgets, deleteBudget } = usePersonalFinanceStore();
 
-  const userId = currentUser?.id || "";
+  const [selectedTab, setSelectedTab] =
+    useState<"templates" | "active">(initialTab);
+  const [wizardConfig, setWizardConfig] =
+    useState<FinanceWizardConfig | null>(null);
+  const [wizardVisible, setWizardVisible] = useState(false);
 
-  // Safety check for route parameters
+  const userId = currentUser?.id ?? "";
+  const isHomeMode = selectedMode === "home";
+
+  const userBudgets = useMemo(
+    () =>
+      budgets.filter(
+        (budget) =>
+          budget.userId === userId && budget.isHomeCountry === isHomeMode
+      ),
+    [budgets, userId, isHomeMode]
+  );
+
+  const openWizard = (config: FinanceWizardConfig) => {
+    setWizardConfig(config);
+    setWizardVisible(true);
+  };
+
+  const closeWizard = () => {
+    setWizardVisible(false);
+    setWizardConfig(null);
+  };
+
+  useEffect(() => {
+    if (!visible) {
+      setSelectedTab(initialTab);
+      closeWizard();
+      return;
+    }
+    setSelectedTab(initialTab);
+    if (openCreateOnMount) {
+      openWizard({ flow: "budget", mode: "create" });
+    }
+  }, [visible, initialTab, openCreateOnMount]);
+
   if (!visible) {
     return null;
   }
 
-  const isHomeCountry = selectedMode === "home";
-
-  // Currency setup
-  const currentCurrency = selectedMode === "local" 
-    ? { code: "USD", symbol: "$" } 
-    : { code: "INR", symbol: "₹" };
-
-  // Filter budgets by user and mode
-  const userBudgets = budgets.filter(budget => 
-    budget.userId === userId && budget.isHomeCountry === isHomeCountry
-  );
-
-  // Handle template selection
-  const handleTemplateSelect = (template: typeof BUDGET_TEMPLATES[0]) => {
-    setFormData({
-      category: template.category,
-      limit: template.suggestedAmount.toString(),
-      period: "monthly",
-      alertThreshold: "80"
+  const handleTemplateSelect = (template: (typeof BUDGET_TEMPLATES)[number]) =>
+    openWizard({
+      flow: "budget",
+      mode: "create",
+      template: {
+        limit: template.suggestedAmount,
+        category: template.category,
+        period: "monthly",
+        alertThreshold: 80,
+      },
     });
-    setShowCreateModal(true);
-  };
 
-  // Handle budget creation
-  const handleCreateBudget = async () => {
-    if (!formData.limit || parseFloat(formData.limit) <= 0) {
-      Alert.alert("Error", "Please enter a valid budget amount");
-      return;
-    }
+  const handleEditBudget = (budget: Budget) =>
+    openWizard({ flow: "budget", mode: "edit", entity: budget });
 
-    const newBudget: Budget = {
-      id: Date.now().toString(),
-      category: formData.category as ExpenseCategory,
-      limit: parseFloat(formData.limit),
-      spent: 0,
-      currency: currentCurrency.code,
-      period: formData.period,
-      isHomeCountry,
-      userId,
-      createdAt: new Date(),
-      alertThreshold: parseFloat(formData.alertThreshold),
-      isActive: true
-    };
-
-    await addBudget(newBudget);
-    setShowCreateModal(false);
-    resetForm();
-    Alert.alert("Success", "Budget created successfully!");
-  };
-
-  // Handle budget update
-  const handleUpdateBudget = async () => {
-    if (!editingBudget || !formData.limit || parseFloat(formData.limit) <= 0) {
-      Alert.alert("Error", "Please enter a valid budget amount");
-      return;
-    }
-
-    const updatedBudget = {
-      category: formData.category as ExpenseCategory,
-      limit: parseFloat(formData.limit),
-      period: formData.period,
-      alertThreshold: parseFloat(formData.alertThreshold)
-    };
-
-    await updateBudget(editingBudget.id, updatedBudget);
-    setShowEditModal(false);
-    setEditingBudget(null);
-    resetForm();
-    Alert.alert("Success", "Budget updated successfully!");
-  };
-
-  // Handle budget deletion
   const handleDeleteBudget = (budget: Budget) => {
     Alert.alert(
       "Delete Budget",
       "Are you sure you want to delete this budget?",
       [
         { text: "Cancel", style: "cancel" },
-        { 
-          text: "Delete", 
+        {
+          text: "Delete",
           style: "destructive",
-          onPress: () => {
-            deleteBudget(budget.id);
-            Alert.alert("Success", "Budget deleted successfully!");
-          }
-        }
+          onPress: () => deleteBudget(budget.id),
+        },
       ]
     );
   };
 
-  // Handle edit budget
-  const handleEditBudget = (budget: Budget) => {
-    setEditingBudget(budget);
-    setFormData({
-      category: budget.category as ExpenseCategory, // Cast to ExpenseCategory
-      limit: budget.limit.toString(),
-      period: budget.period,
-      alertThreshold: budget.alertThreshold.toString()
-    });
-    setShowEditModal(true);
-  };
+  const currencySymbol = selectedMode === "local" ? "$" : "₹";
+  const scrollPaddingBottom = Math.max(insets.bottom + 160, 220);
 
-  // Reset form
-  const resetForm = () => {
-    setFormData({
-      category: "food" as ExpenseCategory,
-      limit: "",
-      period: "monthly" as "daily" | "weekly" | "monthly",
-      alertThreshold: "80"
-    });
-    setEditingBudget(null);
-    setIsEdit(false);
-  };
-
-  // Render template card
-  const renderTemplateCard = (template: typeof BUDGET_TEMPLATES[0]) => (
-    <Animated.View entering={FadeInUp} key={template.id} style={{ marginBottom: 12 }}>
-      <Pressable onPress={() => handleTemplateSelect(template)}>
-        <LinearGradient
-          colors={template.gradient as [string, string]}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={{ borderRadius: 16, padding: 16 }}
-        >
-          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <View style={{
-              width: 40,
-              height: 40,
-              borderRadius: 20,
-              backgroundColor: 'rgba(255,255,255,0.2)',
-              alignItems: 'center',
-              justifyContent: 'center',
-              marginRight: 12
-            }}>
-              <Ionicons name={template.icon as any} size={20} color="white" />
-            </View>
-            
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 14, fontWeight: '600', color: 'white' }}>
-                {template.title}
-              </Text>
-              <Text style={{ fontSize: 11, color: 'rgba(255,255,255,0.8)', marginTop: 2 }}>
-                {template.description}
-              </Text>
-            </View>
-
-            <View style={{ alignItems: 'flex-end' }}>
-              <Text style={{ fontSize: 16, fontWeight: '700', color: 'white' }}>
-                {currentCurrency.symbol}{template.suggestedAmount}
-              </Text>
-              <Text style={{ fontSize: 9, color: 'rgba(255,255,255,0.8)' }}>
-                suggested
-              </Text>
-            </View>
-          </View>
-        </LinearGradient>
-      </Pressable>
-    </Animated.View>
-  );
-
-  // Render budget card
-  const renderBudgetCard = (budget: Budget) => {
-    const usagePercentage = (budget.spent / budget.limit) * 100;
-    const isOverBudget = usagePercentage > 100;
-    const isNearLimit = usagePercentage >= budget.alertThreshold;
-
-    const getStatusColor = () => {
-      if (isOverBudget) return colors.error;
-      if (isNearLimit) return colors.warning;
-      return colors.success;
-  };
-
-  return (
-      <Animated.View entering={FadeInUp} key={budget.id} style={{ marginBottom: 12 }}>
-        <BoldCard color={colors.surface}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
-            <View style={{
-              width: 48,
-              height: 48,
-              borderRadius: 24,
-              backgroundColor: getStatusColor() + '20',
-              alignItems: 'center',
-              justifyContent: 'center',
-              marginRight: 12
-            }}>
-              <Ionicons
-                name={CATEGORY_ICONS[budget.category as ExpenseCategory] || "ellipse"} // Cast to ExpenseCategory
-                size={24}
-                color={getStatusColor()}
-              />
-            </View>
-            
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 16, fontWeight: '600', color: colors.textPrimary }}>
-                {budget.category.charAt(0).toUpperCase() + budget.category.slice(1)}
-              </Text>
-              <Text style={{ fontSize: 12, color: colors.textSecondary, marginTop: 2 }}>
-                {budget.period} budget
-              </Text>
-            </View>
-
-            <View style={{ alignItems: 'flex-end' }}>
-              <Text style={{ fontSize: 16, fontWeight: '700', color: colors.textPrimary }}>
-                {currentCurrency.symbol}{budget.spent.toFixed(0)}
-              </Text>
-              <Text style={{ fontSize: 12, color: colors.textSecondary }}>
-                of {currentCurrency.symbol}{budget.limit.toFixed(0)}
-              </Text>
-            </View>
-          </View>
-
-          {/* Progress Bar */}
-          <View style={{
-            height: 8,
-            backgroundColor: colors.surfaceVariant,
-            borderRadius: 4,
-            marginBottom: 12,
-            overflow: 'hidden'
-          }}>
-            <View style={{
-              height: '100%',
-              width: `${Math.min(usagePercentage, 100)}%`,
-              backgroundColor: getStatusColor(),
-              borderRadius: 4
-            }} />
-          </View>
-
-          {/* Status and Actions */}
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-              <View style={{
-                width: 8,
-                height: 8,
-                borderRadius: 4,
-                backgroundColor: getStatusColor(),
-                marginRight: 6
-              }} />
-              <Text style={{ fontSize: 12, color: colors.textSecondary }}>
-                {usagePercentage.toFixed(1)}% used
-              </Text>
-            </View>
-
-            <View style={{ flexDirection: 'row', gap: 8 }}>
-              <View style={{ flex: 1 }}>
-                <BoldActionButton
-                  title="Edit"
-                  icon="create"
-                  variant="warning"
-                  size="small"
-                  fullWidth
-                  onPress={() => handleEditBudget(budget)}
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <BoldActionButton
-                  title="Delete"
-                  icon="trash"
-                  variant="error"
-                  size="small"
-                  fullWidth
-                  onPress={() => handleDeleteBudget(budget)}
-                />
-              </View>
-            </View>
-          </View>
-        </BoldCard>
-      </Animated.View>
-    );
-  };
-
-  // Render create/edit modal
-  const renderCreateEditModal = (isEditMode: boolean) => (
-    <Modal
-      visible={isEditMode ? showEditModal : showCreateModal}
-      animationType="slide"
-      presentationStyle="pageSheet"
-      onRequestClose={() => {
-        if (isEditMode) {
-          setShowEditModal(false);
-        } else {
-          setShowCreateModal(false);
-        }
-        resetForm();
+  const renderTemplateCard = (template: (typeof BUDGET_TEMPLATES)[number]) => (
+    <BoldCard
+      key={template.id}
+      color={colors.surface}
+      style={{
+        marginBottom: 12,
+        borderWidth: 1,
+        borderColor: colors.surfaceVariant,
       }}
     >
-      <KeyboardAvoidingView 
-        style={{ flex: 1 }} 
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
+      <View style={{ flexDirection: "row", alignItems: "center" }}>
+        <View
+          style={{
+            width: 44,
+            height: 44,
+            borderRadius: 22,
+            backgroundColor: template.gradient[0],
+            alignItems: "center",
+            justifyContent: "center",
+            marginRight: 12,
+          }}
+        >
+          <Ionicons name={template.icon} size={22} color="#FFF" />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text
+            style={{ fontSize: 15, fontWeight: "700", color: colors.textPrimary }}
+          >
+            {template.title}
+          </Text>
+          <Text style={{ fontSize: 12, color: colors.textSecondary }}>
+            {template.description}
+          </Text>
+        </View>
+        <BoldActionButton
+          title="Use"
+          size="small"
+          variant="primary"
+          onPress={() => handleTemplateSelect(template)}
+        />
+      </View>
+    </BoldCard>
+  );
+
+  const renderBudgetCard = (budget: Budget) => {
+    const usage =
+      budget.limit > 0 ? Math.min((budget.spent / budget.limit) * 100, 999) : 0;
+    const formattedLimit = `${currencySymbol}${budget.limit.toFixed(0)}`;
+    const formattedSpent = `${currencySymbol}${budget.spent.toFixed(0)}`;
+
+    return (
+      <BoldCard
+        key={budget.id}
+        color={colors.surface}
+        style={{ marginBottom: 12 }}
       >
-        <View style={{ flex: 1, backgroundColor: colors.background }}>
-          <TopBar
-            variant="modal"
-            title={isEditMode ? "Edit Budget" : "Create Budget"}
-            showBack={true}
-            leftIcon="close"
-            onLeftPress={() => {
-              if (isEditMode) {
-                setShowEditModal(false);
-              } else {
-                setShowCreateModal(false);
-              }
-              resetForm();
+        <View style={{ marginBottom: 16 }}>
+          <Text
+            style={{ fontSize: 16, fontWeight: "700", color: colors.textPrimary }}
+          >
+            {budget.category.charAt(0).toUpperCase() + budget.category.slice(1)}
+          </Text>
+          <Text style={{ fontSize: 12, color: colors.textSecondary }}>
+            {formattedSpent} spent of {formattedLimit}
+          </Text>
+        </View>
+
+        <View
+          style={{
+            height: 8,
+            borderRadius: 4,
+            backgroundColor: colors.surfaceVariant,
+            marginBottom: 16,
+          }}
+        >
+          <View
+            style={{
+              height: "100%",
+              width: `${Math.min(usage, 100)}%`,
+              borderRadius: 4,
+              backgroundColor:
+                usage >= 100
+                  ? colors.error
+                  : usage >= budget.alertThreshold
+                  ? colors.warning
+                  : colors.primary,
             }}
           />
-
-          <ScrollView style={{ flex: 1, padding: 16 }} showsVerticalScrollIndicator={false}>
-            {/* Category Selection */}
-            <BoldCard color={colors.surface} style={{ marginBottom: 16 }}>
-              <Text style={{ fontSize: 16, fontWeight: '600', color: colors.textPrimary, marginBottom: 12 }}>
-            Category
-          </Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  {BUDGET_TEMPLATES.map((template) => (
-              <Pressable
-                      key={template.id}
-                      onPress={() => setFormData({ ...formData, category: template.category })}
-                style={{
-                  paddingHorizontal: 16,
-                        paddingVertical: 8,
-                        borderRadius: 20,
-                        backgroundColor: formData.category === template.category ? colors.primary : colors.surfaceVariant,
-                        flexDirection: 'row',
-                        alignItems: 'center'
-                }}
-              >
-                <Ionicons
-                        name={template.icon as any} 
-                        size={16} 
-                        color={formData.category === template.category ? 'white' : colors.textPrimary}
-                        style={{ marginRight: 6 }}
-                      />
-                      <Text style={{ 
-                        fontSize: 12, 
-                        fontWeight: '600',
-                        color: formData.category === template.category ? 'white' : colors.textPrimary
-                      }}>
-                        {template.title}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-              </ScrollView>
-            </BoldCard>
-
-            {/* Budget Amount */}
-            <BoldCard color={colors.surface} style={{ marginBottom: 16 }}>
-              <Text style={{ fontSize: 16, fontWeight: '600', color: colors.textPrimary, marginBottom: 12 }}>
-                Budget Amount
-          </Text>
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Text style={{ fontSize: 18, color: colors.textPrimary, marginRight: 8 }}>
-                {currentCurrency.symbol}
-              </Text>
-              <TextInput
-                  value={formData.limit}
-                  onChangeText={(text) => setFormData({ ...formData, limit: text })}
-                  placeholder="Enter amount"
-                  keyboardType="numeric"
-                  style={{
-                    flex: 1,
-                    fontSize: 16,
-                    color: colors.textPrimary,
-                    padding: 12,
-                    borderWidth: 1,
-                    borderColor: colors.surfaceVariant,
-                    borderRadius: 8,
-                    backgroundColor: colors.background
-                  }}
-                />
-              </View>
-            </BoldCard>
-
-            {/* Period Selection */}
-            <BoldCard color={colors.surface} style={{ marginBottom: 16 }}>
-              <Text style={{ fontSize: 16, fontWeight: '600', color: colors.textPrimary, marginBottom: 12 }}>
-                Period
-              </Text>
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                {PERIODS.map((period) => (
-                  <Pressable
-                    key={period}
-                    onPress={() => setFormData({ ...formData, period })}
-                    style={{
-                      flex: 1,
-                      padding: 12,
-                      borderRadius: 8,
-                      backgroundColor: formData.period === period ? colors.primary : colors.surfaceVariant,
-                      alignItems: 'center'
-                    }}
-                  >
-                    <Text style={{ 
-                      fontSize: 14, 
-                      fontWeight: '600',
-                      color: formData.period === period ? 'white' : colors.textPrimary
-                    }}>
-                      {period.charAt(0).toUpperCase() + period.slice(1)}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-            </BoldCard>
-
-            {/* Alert Threshold */}
-            <BoldCard color={colors.surface} style={{ marginBottom: 24 }}>
-              <Text style={{ fontSize: 16, fontWeight: '600', color: colors.textPrimary, marginBottom: 12 }}>
-                Alert Threshold
-            </Text>
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <TextInput
-                  value={formData.alertThreshold}
-                  onChangeText={(text) => setFormData({ ...formData, alertThreshold: text })}
-              placeholder="80"
-              keyboardType="numeric"
-                  style={{
-                    flex: 1,
-                    fontSize: 16,
-                    color: colors.textPrimary,
-                    padding: 12,
-                    borderWidth: 1,
-                    borderColor: colors.surfaceVariant,
-                    borderRadius: 8,
-                    backgroundColor: colors.background,
-                    marginRight: 8
-                  }}
-                />
-                <Text style={{ fontSize: 16, color: colors.textPrimary }}>
-                  %
-                </Text>
-              </View>
-              <Text style={{ fontSize: 12, color: colors.textSecondary, marginTop: 4 }}>
-                Get notified when you reach this percentage of your budget
-              </Text>
-            </BoldCard>
-
-            {/* Action Buttons */}
-            <View style={{ flexDirection: 'row', gap: 12 }}>
-              <View style={{ flex: 1 }}>
-                <BoldActionButton
-                  title="Cancel"
-                  icon="close"
-                  variant="secondary"
-                  size="medium"
-                  fullWidth
-                  onPress={() => {
-                    if (isEditMode) {
-                      setShowEditModal(false);
-                    } else {
-                      setShowCreateModal(false);
-                    }
-                    resetForm();
-                  }}
-                />
-              </View>
-              <View style={{ flex: 2 }}>
-                <BoldActionButton
-                  title={isEditMode ? "Update Budget" : "Create Budget"}
-                  icon={isEditMode ? "checkmark" : "bar-chart"}
-                  variant="primary"
-                  size="large"
-                  fullWidth
-                  onPress={isEditMode ? handleUpdateBudget : handleCreateBudget}
-                />
-              </View>
-            </View>
-      </ScrollView>
         </View>
-      </KeyboardAvoidingView>
-    </Modal>
-  );
+
+        <View
+          style={{ flexDirection: "row", justifyContent: "space-between" }}
+        >
+          <Text style={{ fontSize: 12, color: colors.textSecondary }}>
+            {usage.toFixed(1)}% used
+          </Text>
+          <Text style={{ fontSize: 12, color: colors.textSecondary }}>
+            Alert at {budget.alertThreshold}%
+          </Text>
+        </View>
+
+        <View
+          style={{
+            flexDirection: "row",
+            marginTop: 16,
+            justifyContent: "space-between",
+            gap: 12,
+          }}
+        >
+          <BoldActionButton
+            title="Edit"
+            icon="create"
+            variant="warning"
+            size="small"
+            fullWidth
+            onPress={() => handleEditBudget(budget)}
+          />
+          <BoldActionButton
+            title="Delete"
+            icon="trash"
+            variant="error"
+            size="small"
+            fullWidth
+            onPress={() => handleDeleteBudget(budget)}
+          />
+        </View>
+      </BoldCard>
+    );
+  };
 
   return (
     <Modal
       visible={visible}
       animationType="slide"
-      presentationStyle="pageSheet"
+      presentationStyle={Platform.OS === "ios" ? "pageSheet" : "fullScreen"}
       onRequestClose={onClose}
     >
-      <KeyboardAvoidingView 
-        style={{ flex: 1 }} 
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
         behavior={Platform.OS === "ios" ? "padding" : "height"}
       >
-        <View style={{ flex: 1, backgroundColor: colors.background }}>
-          {/* TopBar */}
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: colors.background,
+          }}
+        >
           <TopBar
             variant="modal"
             title="Budget Manager"
-            showBack={true}
-            leftIcon="close"
-            onLeftPress={onClose}
+            onBackPress={onClose}
             rightIcon="add"
-            onRightPress={() => setShowCreateModal(true)}
+            onRightPress={() => openWizard({ flow: "budget", mode: "create" })}
           />
 
-          {/* Tabs */}
-          <View style={{ 
-            flexDirection: 'row', 
-            backgroundColor: colors.surfaceVariant, 
-            marginHorizontal: 16, 
-            marginTop: 16,
-            borderRadius: 12,
-            padding: 4 
-          }}>
-            {(["templates", "active"] as const).map((tab) => (
-          <Pressable
-                key={tab}
-                onPress={() => setSelectedTab(tab)}
-            style={{
-              flex: 1,
-                  paddingVertical: 8,
-                  borderRadius: 8,
-                  alignItems: 'center',
-                  backgroundColor: selectedTab === tab ? colors.primary : 'transparent'
-                }}
-              >
-                <Text style={{
-                  fontSize: 12,
-                  fontWeight: '600',
-                  color: selectedTab === tab ? 'white' : colors.textPrimary,
-                  textTransform: 'capitalize'
-                }}>
-                  {tab}
-            </Text>
-          </Pressable>
-            ))}
+          <View style={{ paddingHorizontal: 16, paddingTop: 16 }}>
+            <View
+              style={{
+                flexDirection: "row",
+                backgroundColor: colors.surfaceVariant,
+                borderRadius: 12,
+                padding: 4,
+              }}
+            >
+              {(["templates", "active"] as const).map((tab) => (
+                <Pressable
+                  key={tab}
+                  onPress={() => setSelectedTab(tab)}
+                  style={{
+                    flex: 1,
+                    paddingVertical: 8,
+                    borderRadius: 8,
+                    alignItems: "center",
+                    backgroundColor:
+                      selectedTab === tab ? colors.primary : "transparent",
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: "600",
+                      color: selectedTab === tab ? "#FFF" : colors.textPrimary,
+                      textTransform: "capitalize",
+                    }}
+                  >
+                    {tab}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
           </View>
 
-          {/* Content */}
-          <ScrollView style={{ flex: 1, padding: 16 }} showsVerticalScrollIndicator={false}>
-            {selectedTab === "templates" && (
+          <ScrollView
+            style={{ flex: 1 }}
+            contentContainerStyle={{
+              paddingHorizontal: 16,
+              paddingTop: 24,
+              paddingBottom: scrollPaddingBottom,
+            }}
+            showsVerticalScrollIndicator={false}
+          >
+            {selectedTab === "templates" ? (
               <View>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-                  <Text style={{ fontSize: 18, fontWeight: '600', color: colors.textPrimary }}>
+                <View
+                  style={{
+                    flexDirection: "row",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    marginBottom: 16,
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 18,
+                      fontWeight: "600",
+                      color: colors.textPrimary,
+                    }}
+                  >
                     Budget Templates
                   </Text>
                   <Text style={{ fontSize: 12, color: colors.textSecondary }}>
                     {BUDGET_TEMPLATES.length} templates
                   </Text>
                 </View>
-
-                {BUDGET_TEMPLATES.map((template) => (
-                  renderTemplateCard(template)
-                ))}
+                {BUDGET_TEMPLATES.map(renderTemplateCard)}
               </View>
-            )}
-
-            {selectedTab === "active" && (
+            ) : (
               <View>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-                  <Text style={{ fontSize: 18, fontWeight: '600', color: colors.textPrimary }}>
+                <View
+                  style={{
+                    flexDirection: "row",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    marginBottom: 16,
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 18,
+                      fontWeight: "600",
+                      color: colors.textPrimary,
+                    }}
+                  >
                     Active Budgets
                   </Text>
                   <Text style={{ fontSize: 12, color: colors.textSecondary }}>
@@ -696,41 +436,65 @@ export default function BudgetManagerModal({ visible, onClose, selectedMode = "l
                 </View>
 
                 {userBudgets.length > 0 ? (
-                  userBudgets.map((budget) => (
-                    renderBudgetCard(budget)
-                  ))
+                  userBudgets.map(renderBudgetCard)
                 ) : (
-                  <Animated.View entering={FadeInUp}>
-                    <BoldCard color={colors.surface}>
-                      <View style={{ alignItems: 'center', padding: 32 }}>
-                        <Ionicons name="pie-chart-outline" size={48} color={colors.textSecondary} />
-                        <Text style={{ fontSize: 16, fontWeight: '600', color: colors.textPrimary, marginTop: 16, textAlign: 'center' }}>
-                          No Active Budgets
-                        </Text>
-                        <Text style={{ fontSize: 14, color: colors.textSecondary, textAlign: 'center', marginTop: 8 }}>
-                          Create your first budget or check out our templates
-            </Text>
-                        <BoldActionButton
-                          title="Create Budget"
-                          icon="add-circle"
-                          variant="primary"
-                          size="medium"
-                          onPress={() => setShowCreateModal(true)}
-                          style={{ marginTop: 16 }}
-                        />
-                      </View>
-                    </BoldCard>
-                  </Animated.View>
+                  <BoldCard color={colors.surface}>
+                    <View style={{ alignItems: "center", padding: 32 }}>
+                      <Ionicons
+                        name="pie-chart-outline"
+                        size={48}
+                        color={colors.textSecondary}
+                      />
+                      <Text
+                        style={{
+                          fontSize: 16,
+                          fontWeight: "600",
+                          color: colors.textPrimary,
+                          marginTop: 16,
+                          textAlign: "center",
+                        }}
+                      >
+                        No Active Budgets
+                      </Text>
+                      <Text
+                        style={{
+                          fontSize: 14,
+                          color: colors.textSecondary,
+                          textAlign: "center",
+                          marginTop: 8,
+                        }}
+                      >
+                        Create your first budget or explore templates to get
+                        started.
+                      </Text>
+                      <BoldActionButton
+                        title="Create Budget"
+                        icon="add-circle"
+                        variant="primary"
+                        size="medium"
+                        style={{ marginTop: 16 }}
+                        onPress={() =>
+                          openWizard({ flow: "budget", mode: "create" })
+                        }
+                      />
+                    </View>
+                  </BoldCard>
                 )}
               </View>
             )}
           </ScrollView>
-
-          {/* Modals */}
-          {renderCreateEditModal(false)}
-          {renderCreateEditModal(true)}
         </View>
       </KeyboardAvoidingView>
+
+      {wizardConfig && (
+        <FinanceWizardModal
+          visible={wizardVisible}
+          onClose={closeWizard}
+          selectedMode={selectedMode}
+          config={wizardConfig}
+        />
+      )}
     </Modal>
   );
 }
+

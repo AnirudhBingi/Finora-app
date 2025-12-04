@@ -1,0 +1,28 @@
+# Expense Flow E2E Test
+# Tests: Create expense → Split → Verify balance → Settle
+
+appId: ${APP_ID}
+---
+- launchApp
+- assertVisible: "Dashboard"
+- tapOn: "BillChop"
+- assertVisible: "Expenses"
+- tapOn: "Add Expense"
+- assertVisible: "Create Expense"
+- inputText: "Dinner"
+- tapOn: "Amount"
+- inputText: "100"
+- tapOn: "Next"
+- tapOn: "Select Friends"
+- tapOn: "Friend 1"
+- tapOn: "Friend 2"
+- tapOn: "Done"
+- tapOn: "Split Equally"
+- tapOn: "Create"
+- assertVisible: "Expense created"
+- assertVisible: "$33.33" # Verify split amount
+- tapOn: "Settle Up"
+- assertVisible: "Settlement"
+- tapOn: "Mark as Paid"
+- assertVisible: "Settled"
+

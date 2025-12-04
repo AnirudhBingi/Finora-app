@@ -3,7 +3,8 @@ import { View, Text, Pressable, Switch, Alert, ScrollView, Modal } from 'react-n
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
 import { BoldCard } from './UIComponents';
-import enhancedGPSTrackingService, { TrackingConfig } from '../services/enhancedGPSTrackingService';
+import { rideshareService } from '../services/facade/rideshareService';
+import type { TrackingConfig } from '../services/facade/rideshareService';
 
 interface GPSConfigurationModalProps {
   visible: boolean;
@@ -12,19 +13,19 @@ interface GPSConfigurationModalProps {
 
 export default function GPSConfigurationModal({ visible, onClose }: GPSConfigurationModalProps) {
   const { colors, isDark } = useTheme();
-  const [config, setConfig] = useState<TrackingConfig>(enhancedGPSTrackingService.getConfig());
+  const [config, setConfig] = useState<TrackingConfig>(rideshareService.gps.getConfig());
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     if (visible) {
-      setConfig(enhancedGPSTrackingService.getConfig());
+      setConfig(rideshareService.gps.getConfig());
     }
   }, [visible]);
 
   const handleSave = () => {
     setLoading(true);
     try {
-      enhancedGPSTrackingService.updateConfig(config);
+      rideshareService.gps.updateConfig(config);
       Alert.alert('Success', 'GPS tracking settings saved!');
       onClose();
     } catch (error) {
@@ -35,7 +36,7 @@ export default function GPSConfigurationModal({ visible, onClose }: GPSConfigura
   };
 
   const updateConfig = (key: keyof TrackingConfig, value: any) => {
-    setConfig(prev => ({
+    setConfig((prev: TrackingConfig) => ({
       ...prev,
       [key]: value,
     }));
@@ -117,7 +118,10 @@ export default function GPSConfigurationModal({ visible, onClose }: GPSConfigura
                   Background Tracking
                 </Text>
                 <Text style={{ fontSize: 14, color: colors.textSecondary, marginTop: 4 }}>
-                  Continue tracking when app is in background
+                  Continue tracking when app is backgrounded (requires permission)
+                </Text>
+                <Text style={{ fontSize: 12, color: colors.textSecondary, marginTop: 2, fontStyle: 'italic' }}>
+                  Note: May pause when app is fully closed. Full background support requires additional setup.
                 </Text>
               </View>
               <Switch

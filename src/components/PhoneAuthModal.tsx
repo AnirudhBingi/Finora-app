@@ -14,7 +14,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../context/ThemeContext";
 import { PhoneAuthProvider, signInWithCredential, RecaptchaVerifier } from "firebase/auth";
-import { auth } from "../lib/firebase";
+import { getAuth } from "../lib/firebase";
 import { useAuthStore } from "../state/useAuthStore";
 
 const { width } = Dimensions.get("window");
@@ -44,7 +44,7 @@ export default function PhoneAuthModal({ visible, onClose, onSuccess }: PhoneAut
   const initializeRecaptcha = () => {
     try {
       // Create reCAPTCHA verifier for phone authentication
-      const verifier = new RecaptchaVerifier(auth, "recaptcha-container", {
+      const verifier = new RecaptchaVerifier(getAuth(), "recaptcha-container", {
         size: "invisible",
         callback: () => {
           console.log("reCAPTCHA solved");
@@ -93,7 +93,7 @@ export default function PhoneAuthModal({ visible, onClose, onSuccess }: PhoneAut
       const formattedPhone = `+1${cleaned}`;
 
       // Create phone auth provider
-      const phoneProvider = new PhoneAuthProvider(auth);
+      const phoneProvider = new PhoneAuthProvider(getAuth());
 
       // Request verification code
       const verificationId = await phoneProvider.verifyPhoneNumber(formattedPhone, recaptchaVerifier);
@@ -141,7 +141,7 @@ export default function PhoneAuthModal({ visible, onClose, onSuccess }: PhoneAut
       const credential = PhoneAuthProvider.credential(verificationId, verificationCode);
 
       // Sign in with credential
-      const result = await signInWithCredential(auth, credential);
+      const result = await signInWithCredential(getAuth(), credential);
 
       if (result.user) {
         // Create user profile for phone-only users

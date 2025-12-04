@@ -2,11 +2,12 @@ import React, { useState } from 'react';
 import { View, Text, ScrollView, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
-import { useUserStore } from '../state/useUserStore';
+import { useProfileStore } from '../state/stores/useProfileStore';
 import { useTheme } from '../context/ThemeContext';
 import { LinearGradient } from 'expo-linear-gradient';
 import TopBar from '../components/TopBar';
 import Animated, { FadeInUp } from 'react-native-reanimated';
+import type { CurrencySelectionScreenNavigationProp } from '../types/navigation';
 
 interface Currency {
   code: string;
@@ -40,9 +41,9 @@ const CURRENCIES: Currency[] = [
 ];
 
 export default function CurrencySelectionScreen() {
-  const navigation = useNavigation();
+  const navigation = useNavigation<CurrencySelectionScreenNavigationProp>();
   const { colors } = useTheme();
-  const { settings } = useUserStore();
+  const { settings } = useProfileStore();
   
   const [selectedMode, setSelectedMode] = useState<'local' | 'home'>('local');
   const [expandedSections, setExpandedSections] = useState({
@@ -140,19 +141,15 @@ export default function CurrencySelectionScreen() {
         variant="screen"
         title="💰 Personal Finance"
         subtitle="Choose your location and currency"
-        showBack={true}
-        showSettings={true}
-        showProfile={false}
-        showNotifications={false}
       />
 
       <ScrollView 
         style={{ flex: 1 }}
-        contentContainerStyle={{ paddingBottom: 100 }}
+        contentContainerStyle={{ paddingBottom: 100, paddingHorizontal: 16, paddingTop: 24 }}
         showsVerticalScrollIndicator={false}
       >
         {/* Mode Selection */}
-        <Animated.View entering={FadeInUp}>
+        <Animated.View entering={FadeInUp} style={{ marginTop: 0 }}>
           <CollapsibleSectionHeader
             title="Select Finance Mode"
             subtitle="Choose between local or home country expenses"

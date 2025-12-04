@@ -1,8 +1,12 @@
-import { auth, firestore } from '../lib/firebase';
-import { dataSyncService } from '../services/dataSyncService';
+import { getAuth, getFirestore } from '../lib/firebase';
+import { doc as fsDoc, setDoc as fsSetDoc, getDoc as fsGetDoc, deleteDoc as fsDeleteDoc, collection as fsCollection } from 'firebase/firestore';
 import { useAuthStore } from '../state/useAuthStore';
-import { useExpenseStore } from '../state/useExpenseStore';
-import { useUserStore } from '../state/useUserStore';
+import { useSharedExpenseStore } from '../state/stores/useSharedExpenseStore';
+import { usePersonalFinanceStore } from '../state/stores/usePersonalFinanceStore';
+import { useProfileStore } from '../state/stores/useProfileStore';
+import { getCurrentUserId } from './authUtils';
+import { personalFinanceService } from '../services/facade/personalFinanceService';
+import { profileService } from '../services/facade/profileService';
 
 export interface DataSyncDiagnostic {
   authentication: {
@@ -39,6 +43,8 @@ export interface DataSyncDiagnostic {
 
 export async function runDataSyncDiagnostic(): Promise<DataSyncDiagnostic> {
   console.log('🔍 Running comprehensive data sync diagnostic...');
+  const auth = getAuth();
+  const db = getFirestore();
   
   const diagnostic: DataSyncDiagnostic = {
     authentication: {
@@ -91,20 +97,20 @@ export async function runDataSyncDiagnostic(): Promise<DataSyncDiagnostic> {
 
     // 2. Check Firebase Connection
     console.log('🔥 Checking Firebase connection...');
-    diagnostic.firebase.authConnected = !!auth.currentUser;
-    diagnostic.firebase.firestoreConnected = !!firestore;
+    diagnostic.firebase.authConnected = !!getCurrentUserId();
+    diagnostic.firebase.firestoreConnected = !!db;
 
     // Test Firebase read/write capabilities
     try {
-      const testDocRef = firestore.collection('test').doc('connection-test');
-      await testDocRef.set({ test: true, timestamp: new Date() });
+      const testDocRef = fsDoc(db, 'test', 'connection-test');
+      await fsSetDoc(testDocRef, { test: true, timestamp: new Date() });
       diagnostic.firebase.canWrite = true;
       
-      const testDoc = await testDocRef.get();
+      const testDoc = await fsGetDoc(testDocRef);
       diagnostic.firebase.canRead = testDoc.exists();
       
       // Cleanup test document
-      await testDocRef.delete();
+      await fsDeleteDoc(testDocRef);
     } catch (error) {
       diagnostic.issues.push(`Firebase read/write test failed: ${error}`);
     }
@@ -113,20 +119,21 @@ export async function runDataSyncDiagnostic(): Promise<DataSyncDiagnostic> {
     console.log('📊 Checking data synchronization...');
     
     // Get local data
-    const expenseStore = useExpenseStore.getState();
-    const userStore = useUserStore.getState();
+    const sharedExpenseStore = useSharedExpenseStore.getState();
+    const personalFinanceStore = usePersonalFinanceStore.getState();
+    const profileStore = useProfileStore.getState();
     
-    diagnostic.data.personalExpenses.local = expenseStore.personalExpenses.length;
-    diagnostic.data.userProfile.local = userStore.currentUser;
-    diagnostic.data.preferences.local = userStore.currentUser?.preferences;
+    diagnostic.data.personalExpenses.local = personalFinanceStore.personalExpenses.length;
+    diagnostic.data.userProfile.local = profileStore.currentUser;
+    diagnostic.data.preferences.local = profileStore.currentUser?.preferences;
 
     // Get Firebase data
     try {
-      const firebasePersonalExpenses = await dataSyncService.getPersonalExpenses(currentUser.id);
+      const firebasePersonalExpenses = await personalFinanceService.getPersonalExpenses(currentUser.id);
       diagnostic.data.personalExpenses.firebase = firebasePersonalExpenses.length;
       
       // Check if local and Firebase data match
-      const localExpenseIds = new Set(expenseStore.personalExpenses.map(e => e.id));
+      const localExpenseIds = new Set(personalFinanceStore.personalExpenses.map(e => e.id));
       const firebaseExpenseIds = new Set(firebasePersonalExpenses.map(e => e.id));
       
       diagnostic.data.personalExpenses.synced = 
@@ -144,7 +151,7 @@ export async function runDataSyncDiagnostic(): Promise<DataSyncDiagnostic> {
 
     // 4. Check User Profile Sync
     try {
-      const firebaseUserProfile = await dataSyncService.getUserProfile(currentUser.id);
+      const firebaseUserProfile = await profileService.user.get(currentUser.id);
       diagnostic.data.userProfile.firebase = firebaseUserProfile;
       
       diagnostic.data.userProfile.synced = 
@@ -162,13 +169,15 @@ export async function runDataSyncDiagnostic(): Promise<DataSyncDiagnostic> {
 
     // 5. Check Preferences Sync
     try {
-      const firebasePreferences = await dataSyncService.getUserPreferences(currentUser.id);
+      const userDocRef = fsDoc(db, 'users', currentUser.id);
+      const userDocSnap = await fsGetDoc(userDocRef);
+      const firebasePreferences = userDocSnap.exists() ? (userDocSnap.data() as any)?.preferences ?? null : null;
       diagnostic.data.preferences.firebase = firebasePreferences;
       
       diagnostic.data.preferences.synced = 
         JSON.stringify(diagnostic.data.preferences.local) === 
         JSON.stringify(firebasePreferences);
-
+      
       if (!diagnostic.data.preferences.synced) {
         diagnostic.issues.push('User preferences not synchronized');
         diagnostic.recommendations.push('Update preferences or refresh the app');

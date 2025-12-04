@@ -1,0 +1,15 @@
+# Maestro E2E Testing Configuration
+# Maestro is a simple, declarative E2E testing framework for mobile apps
+# Docs: https://maestro.mobile.dev/
+
+appId: ${APP_ID}
+name: Finora E2E Tests
+
+# Test execution settings
+tags:
+  - e2e
+  - integration
+
+# Environment variables
+env:
+  TEST_MODE: "true"

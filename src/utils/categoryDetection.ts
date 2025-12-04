@@ -93,95 +93,187 @@ export const detectCategoryFromTitle = (title: string): string => {
 };
 
 // Smart category detection for marketplace items
-export const detectMarketplaceCategory = (title: string): string => {
+// Enhanced to use both title and description for better accuracy
+export const detectMarketplaceCategory = (title: string, description?: string): string => {
   try {
-    if (!title || typeof title !== 'string') {
-      return 'other';
-    }
+    const titleText = title || '';
+    const descText = description || '';
+    const combinedText = `${titleText} ${descText}`.toLowerCase().trim();
     
-    const lowerTitle = title.toLowerCase().trim();
-    
-    if (lowerTitle.length === 0) {
+    if (combinedText.length === 0) {
       return 'other';
     }
   
-  // Furniture patterns
+  // Furniture patterns (enhanced with more keywords)
   if (
-    lowerTitle.includes('chair') ||
-    lowerTitle.includes('table') ||
-    lowerTitle.includes('sofa') ||
-    lowerTitle.includes('couch') ||
-    lowerTitle.includes('bed') ||
-    lowerTitle.includes('desk') ||
-    lowerTitle.includes('dresser') ||
-    lowerTitle.includes('cabinet') ||
-    lowerTitle.includes('shelf') ||
-    lowerTitle.includes('furniture')
+    combinedText.includes('chair') ||
+    combinedText.includes('table') ||
+    combinedText.includes('sofa') ||
+    combinedText.includes('couch') ||
+    combinedText.includes('bed') ||
+    combinedText.includes('desk') ||
+    combinedText.includes('dresser') ||
+    combinedText.includes('cabinet') ||
+    combinedText.includes('shelf') ||
+    combinedText.includes('shelves') ||
+    combinedText.includes('furniture') ||
+    combinedText.includes('wardrobe') ||
+    combinedText.includes('bookshelf') ||
+    combinedText.includes('ottoman') ||
+    combinedText.includes('recliner') ||
+    combinedText.includes('dining') ||
+    combinedText.includes('coffee table') ||
+    combinedText.includes('end table') ||
+    combinedText.includes('nightstand') ||
+    combinedText.includes('bunk bed') ||
+    combinedText.includes('mattress') ||
+    combinedText.includes('ikea')
   ) {
     return 'furniture';
   }
   
-  // Electronics patterns
+  // Electronics patterns (enhanced)
   if (
-    lowerTitle.includes('phone') ||
-    lowerTitle.includes('laptop') ||
-    lowerTitle.includes('computer') ||
-    lowerTitle.includes('tablet') ||
-    lowerTitle.includes('headphone') ||
-    lowerTitle.includes('speaker') ||
-    lowerTitle.includes('camera') ||
-    lowerTitle.includes('tv') ||
-    lowerTitle.includes('monitor') ||
-    lowerTitle.includes('electronic') ||
-    lowerTitle.includes('gadget')
+    combinedText.includes('phone') ||
+    combinedText.includes('iphone') ||
+    combinedText.includes('android') ||
+    combinedText.includes('laptop') ||
+    combinedText.includes('computer') ||
+    combinedText.includes('pc') ||
+    combinedText.includes('macbook') ||
+    combinedText.includes('tablet') ||
+    combinedText.includes('ipad') ||
+    combinedText.includes('headphone') ||
+    combinedText.includes('earbud') ||
+    combinedText.includes('airpod') ||
+    combinedText.includes('speaker') ||
+    combinedText.includes('camera') ||
+    combinedText.includes('tv') ||
+    combinedText.includes('television') ||
+    combinedText.includes('monitor') ||
+    combinedText.includes('screen') ||
+    combinedText.includes('electronic') ||
+    combinedText.includes('gadget') ||
+    combinedText.includes('device') ||
+    combinedText.includes('console') ||
+    combinedText.includes('playstation') ||
+    combinedText.includes('xbox') ||
+    combinedText.includes('nintendo') ||
+    combinedText.includes('keyboard') ||
+    combinedText.includes('mouse') ||
+    combinedText.includes('charger') ||
+    combinedText.includes('cable')
   ) {
     return 'electronics';
   }
   
-  // Kitchen patterns
+  // Kitchen patterns (enhanced)
   if (
-    lowerTitle.includes('kitchen') ||
-    lowerTitle.includes('cookware') ||
-    lowerTitle.includes('pan') ||
-    lowerTitle.includes('pot') ||
-    lowerTitle.includes('utensil') ||
-    lowerTitle.includes('appliance') ||
-    lowerTitle.includes('microwave') ||
-    lowerTitle.includes('toaster') ||
-    lowerTitle.includes('blender') ||
-    lowerTitle.includes('coffee')
+    combinedText.includes('kitchen') ||
+    combinedText.includes('cookware') ||
+    combinedText.includes('pan') ||
+    combinedText.includes('pot') ||
+    combinedText.includes('utensil') ||
+    combinedText.includes('appliance') ||
+    combinedText.includes('microwave') ||
+    combinedText.includes('toaster') ||
+    combinedText.includes('blender') ||
+    combinedText.includes('coffee') ||
+    combinedText.includes('kettle') ||
+    combinedText.includes('mixer') ||
+    combinedText.includes('oven') ||
+    combinedText.includes('stove') ||
+    combinedText.includes('refrigerator') ||
+    combinedText.includes('fridge') ||
+    combinedText.includes('dishwasher') ||
+    combinedText.includes('cutting board') ||
+    combinedText.includes('knife') ||
+    combinedText.includes('plate') ||
+    combinedText.includes('bowl') ||
+    combinedText.includes('cup') ||
+    combinedText.includes('mug')
   ) {
     return 'kitchen';
   }
   
-  // Bedding patterns
+  // Bedding patterns (enhanced)
   if (
-    lowerTitle.includes('bedding') ||
-    lowerTitle.includes('sheet') ||
-    lowerTitle.includes('pillow') ||
-    lowerTitle.includes('blanket') ||
-    lowerTitle.includes('comforter') ||
-    lowerTitle.includes('mattress') ||
-    lowerTitle.includes('towel') ||
-    lowerTitle.includes('linen')
+    combinedText.includes('bedding') ||
+    combinedText.includes('sheet') ||
+    combinedText.includes('pillow') ||
+    combinedText.includes('blanket') ||
+    combinedText.includes('comforter') ||
+    combinedText.includes('duvet') ||
+    combinedText.includes('mattress') ||
+    combinedText.includes('towel') ||
+    combinedText.includes('linen') ||
+    combinedText.includes('quilt') ||
+    combinedText.includes('bedspread') ||
+    combinedText.includes('curtain') ||
+    combinedText.includes('drapes')
   ) {
     return 'bedding';
   }
   
-  // Decor patterns
+  // Decor patterns (enhanced)
   if (
-    lowerTitle.includes('decor') ||
-    lowerTitle.includes('art') ||
-    lowerTitle.includes('painting') ||
-    lowerTitle.includes('poster') ||
-    lowerTitle.includes('frame') ||
-    lowerTitle.includes('plant') ||
-    lowerTitle.includes('vase') ||
-    lowerTitle.includes('lamp') ||
-    lowerTitle.includes('candle') ||
-    lowerTitle.includes('ornament')
+    combinedText.includes('decor') ||
+    combinedText.includes('decoration') ||
+    combinedText.includes('art') ||
+    combinedText.includes('painting') ||
+    combinedText.includes('poster') ||
+    combinedText.includes('frame') ||
+    combinedText.includes('picture frame') ||
+    combinedText.includes('plant') ||
+    combinedText.includes('vase') ||
+    combinedText.includes('lamp') ||
+    combinedText.includes('candle') ||
+    combinedText.includes('ornament') ||
+    combinedText.includes('mirror') ||
+    combinedText.includes('rug') ||
+    combinedText.includes('carpet') ||
+    combinedText.includes('wall art') ||
+    combinedText.includes('sculpture') ||
+    combinedText.includes('figurine')
   ) {
     return 'decor';
+  }
+  
+  // Clothing patterns (new category)
+  if (
+    combinedText.includes('shirt') ||
+    combinedText.includes('pants') ||
+    combinedText.includes('jeans') ||
+    combinedText.includes('dress') ||
+    combinedText.includes('jacket') ||
+    combinedText.includes('coat') ||
+    combinedText.includes('shoes') ||
+    combinedText.includes('sneakers') ||
+    combinedText.includes('boots') ||
+    combinedText.includes('clothing') ||
+    combinedText.includes('clothes') ||
+    combinedText.includes('apparel') ||
+    combinedText.includes('hoodie') ||
+    combinedText.includes('sweater') ||
+    combinedText.includes('t-shirt') ||
+    combinedText.includes('tshirt')
+  ) {
+    return 'clothing';
+  }
+  
+  // Books patterns (new category)
+  if (
+    combinedText.includes('book') ||
+    combinedText.includes('textbook') ||
+    combinedText.includes('novel') ||
+    combinedText.includes('magazine') ||
+    combinedText.includes('comic') ||
+    combinedText.includes('manga') ||
+    combinedText.includes('dictionary') ||
+    combinedText.includes('manual') ||
+    combinedText.includes('guide')
+  ) {
+    return 'books';
   }
   
   // Default to other

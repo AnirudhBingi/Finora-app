@@ -46,7 +46,7 @@ export default function CommunityGuidelinesScreen() {
     color?: string;
     style?: object;
   }) => (
-    <Pressable onPress={onToggle} style={[{ marginHorizontal: 16, marginBottom: 16 }, style]}>
+    <Pressable onPress={onToggle} style={[{ marginBottom: 16 }, style]}>
       <View style={{
         flexDirection: 'row',
         alignItems: 'center',
@@ -171,19 +171,22 @@ export default function CommunityGuidelinesScreen() {
     }}>
       {/* Header */}
       <TopBar 
-        variant="community"
+        variant="screen"
         title="Community Guidelines"
         subtitle="Rules for a safe community"
-        showBack={true}
       />
 
       <ScrollView 
         style={{ flex: 1 }}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 40 }}
+        contentContainerStyle={{ 
+          paddingHorizontal: 16,
+          paddingTop: 24,
+          paddingBottom: Math.max((insets?.bottom || 0) + 160, 200),
+        }}
       >
         {/* Introduction Card */}
-        <Animated.View entering={FadeInUp} style={{ marginTop: 24, marginHorizontal: 16 }}>  {/* SettleUp spacing */}
+        <Animated.View entering={FadeInUp} style={{ marginTop: 24 }}>  {/* SettleUp spacing */}
           <View style={{
             backgroundColor: colors.card,
             borderRadius: 12,                      // SettleUp measurement
@@ -231,7 +234,7 @@ export default function CommunityGuidelinesScreen() {
             <View style={{
               backgroundColor: colors.surface,
               borderRadius: 16,
-              marginHorizontal: 16,
+              marginHorizontal: 0,
               padding: 16,
               marginBottom: 16,
             }}>
@@ -283,7 +286,7 @@ export default function CommunityGuidelinesScreen() {
             <View style={{
               backgroundColor: colors.surface,
               borderRadius: 16,
-              marginHorizontal: 16,
+              marginHorizontal: 0,
               padding: 16,
               marginBottom: 16,
             }}>
@@ -335,7 +338,7 @@ export default function CommunityGuidelinesScreen() {
             <View style={{
               backgroundColor: colors.surface,
               borderRadius: 16,
-              marginHorizontal: 16,
+              marginHorizontal: 0,
               padding: 16,
               marginBottom: 16,
             }}>
@@ -397,7 +400,7 @@ export default function CommunityGuidelinesScreen() {
             <View style={{
               backgroundColor: colors.surface,
               borderRadius: 16,
-              marginHorizontal: 16,
+              marginHorizontal: 0,
               padding: 16,
               marginBottom: 16,
             }}>
@@ -449,7 +452,7 @@ export default function CommunityGuidelinesScreen() {
             <View style={{
               backgroundColor: colors.surface,
               borderRadius: 16,
-              marginHorizontal: 16,
+              marginHorizontal: 0,
               padding: 16,
               marginBottom: 16,
             }}>
@@ -501,7 +504,7 @@ export default function CommunityGuidelinesScreen() {
             <View style={{
               backgroundColor: colors.surface,
               borderRadius: 16,
-              marginHorizontal: 16,
+              marginHorizontal: 0,
               padding: 16,
               marginBottom: 16,
             }}>

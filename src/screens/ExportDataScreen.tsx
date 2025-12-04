@@ -11,18 +11,17 @@ import {
   Platform
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useNavigation } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, { FadeInUp } from "react-native-reanimated";
-import { LinearGradient } from "expo-linear-gradient";
 
 // Components
 import TopBar from "../components/TopBar";
 import { BoldCard, BoldActionButton } from "../components/UIComponents";
 
 // State Management
-import { useUserStore } from "../state/useUserStore";
-import { useExpenseStore } from "../state/useExpenseStore";
+import { useProfileStore } from "../state/stores/useProfileStore";
+import { usePersonalFinanceStore } from "../state/stores/usePersonalFinanceStore";
+import { useSharedExpenseStore } from "../state/stores/useSharedExpenseStore";
 
 // Types and Utils
 import { useTheme } from "../context/ThemeContext";
@@ -91,17 +90,14 @@ interface ExportDataScreenProps {
 }
 
 export default function ExportDataScreen({ visible, onClose, selectedMode = "local" }: ExportDataScreenProps) {
-  const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const { colors, isDark } = useTheme();
   
-  const { currentUser } = useUserStore();
-  const { 
-    personalExpenses, 
-    budgets, 
-    financialGoals, 
-    expenses 
-  } = useExpenseStore();
+  const { currentUser } = useProfileStore();
+  const personalExpenses = usePersonalFinanceStore((state) => state.personalExpenses);
+  const budgets = usePersonalFinanceStore((state) => state.budgets);
+  const financialGoals = usePersonalFinanceStore((state) => state.financialGoals);
+  const expenses = useSharedExpenseStore((state) => state.expenses);
 
   const [selectedExportType, setSelectedExportType] = useState<string>("");
   const [selectedFormat, setSelectedFormat] = useState<string>("");
@@ -151,7 +147,7 @@ export default function ExportDataScreen({ visible, onClose, selectedMode = "loc
     
     try {
       // Import export service
-      const { dataExportService } = await import('../services/dataExportService');
+      const { dataExportService } = await import('../utils/dataExport');
       
       let result: { success: boolean; filePath?: string; error?: string };
 
@@ -305,12 +301,18 @@ export default function ExportDataScreen({ visible, onClose, selectedMode = "loc
           <TopBar
             variant="modal"
             title="Export Data"
-            showBack={true}
-            leftIcon="close"
-            onLeftPress={onClose}
+            onBackPress={onClose}
           />
           
-          <ScrollView style={{ flex: 1, padding: 16 }} showsVerticalScrollIndicator={false}>
+          <ScrollView 
+            style={{ flex: 1 }} 
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={{
+              paddingHorizontal: 16,
+              paddingTop: 24,
+              paddingBottom: Math.max((insets?.bottom || 0) + 160, 200),
+            }}
+          >
             {/* Export Type Selection */}
             <BoldCard color={colors.surface} style={{ marginBottom: 16 }}>
               <Text style={{ fontSize: 18, fontWeight: '600', color: colors.textPrimary, marginBottom: 8 }}>

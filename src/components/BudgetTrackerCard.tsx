@@ -4,13 +4,16 @@ import { Ionicons } from "@expo/vector-icons";
 import { useNavigation } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { RootStackParamList } from "../types";
-import { useExpenseStore } from "../state/useExpenseStore";
-import { useUserStore } from "../state/useUserStore";
-import { budgetGoalTracker, BudgetUsage } from "../services/BudgetGoalTracker";
+import { usePersonalFinanceStore } from "../state/stores/usePersonalFinanceStore";
+import { useSharedExpenseStore } from "../state/stores/useSharedExpenseStore";
+import { useTransactionStore } from "../state/stores/useTransactionStore";
+import { useProfileStore } from "../state/stores/useProfileStore";
 import GlassCard from "./GlassCard";
 import { cn } from "../utils/cn";
 import Animated, { FadeInUp } from "react-native-reanimated";
 import { getPresetColor } from "../utils/darkModeColors";
+import { useFinancialInsightsService } from "../hooks/useFinancialInsightsService";
+import type { BudgetUsage } from "../utils/lazyServices";
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -21,8 +24,13 @@ interface BudgetTrackerCardProps {
 
 export default function BudgetTrackerCard({ selectedMode, currentCurrency }: BudgetTrackerCardProps) {
   const navigation = useNavigation<NavigationProp>();
-  const { currentUser, settings } = useUserStore();
-  const { budgets, personalExpenses, expenses: allExpenses, transactions, deleteBudget } = useExpenseStore();
+  const { currentUser, settings } = useProfileStore();
+  const budgets = usePersonalFinanceStore((state) => state.budgets);
+  const personalExpenses = usePersonalFinanceStore((state) => state.personalExpenses);
+  const deleteBudget = usePersonalFinanceStore((state) => state.deleteBudget);
+  const allExpenses = useSharedExpenseStore((state) => state.expenses);
+  const transactions = useTransactionStore((state) => state.transactions);
+  const financialInsightsService = useFinancialInsightsService();
 
   const [budgetUsages, setBudgetUsages] = useState<BudgetUsage[]>([]);
   const [showCreateBudgetModal, setShowCreateBudgetModal] = useState(false);
@@ -32,14 +40,46 @@ export default function BudgetTrackerCard({ selectedMode, currentCurrency }: Bud
   const userId = currentUser?.id || "";
 
   // Filter budgets for current mode - memoized to prevent infinite loops
+  // ✅ FIX: Make isActive optional (default to true if undefined) to show existing budgets
   const userBudgets = useMemo(() => 
-    budgets.filter((b) => b.userId === userId && b.isHomeCountry === isHomeCountry && b.isActive),
+    budgets.filter((b) => 
+      b.userId === userId && 
+      b.isHomeCountry === isHomeCountry && 
+      (b.isActive !== false) // Show budget if isActive is true or undefined
+    ),
     [budgets, userId, isHomeCountry]
   );
 
   const calculateBudgetUsages = useCallback(() => {
+    // ✅ FIX: Show budgets even if service isn't loaded yet (with basic info)
+    if (!financialInsightsService) {
+      // Return basic budget info even without service so budgets are visible
+      // Include full budget object to match BudgetUsage type structure
+      const basicUsages = userBudgets.map((budget) => ({
+        budgetId: budget.id,
+        budget: budget, // ✅ FIX: Include full budget object to prevent undefined errors
+        totalSpent: budget.spent || 0,
+        personalSpent: budget.spent || 0,
+        splitExpenseSpent: 0,
+        settlementSpent: 0,
+        remainingAmount: (budget.limit || 0) - (budget.spent || 0),
+        usagePercentage: budget.limit > 0 ? ((budget.spent || 0) / budget.limit) * 100 : 0,
+        isExceeded: (budget.spent || 0) > (budget.limit || 0),
+        exceedAmount: Math.max(0, (budget.spent || 0) - (budget.limit || 0)),
+        daysRemaining: 0, // Will be calculated when service loads
+        dailyBudgetRemaining: 0,
+        sources: {
+          personalExpenses: [],
+          splitExpenses: [],
+          settlements: [],
+        },
+      }));
+      setBudgetUsages(basicUsages);
+      return;
+    }
+
     const usages = userBudgets.map((budget) =>
-      budgetGoalTracker.calculateBudgetUsage(budget, personalExpenses, allExpenses, transactions, userId),
+      financialInsightsService.calculateBudgetUsage(budget, personalExpenses, allExpenses, transactions, userId),
     );
     
     // Ensure uniqueness by budgetId to prevent duplicate keys
@@ -50,13 +90,13 @@ export default function BudgetTrackerCard({ selectedMode, currentCurrency }: Bud
     setBudgetUsages(uniqueUsages);
 
     // Check for budget alerts
-    const alerts = budgetGoalTracker.generateBudgetAlerts(uniqueUsages);
+    const alerts = financialInsightsService.generateBudgetAlerts(uniqueUsages);
     alerts.forEach((alert) => {
       if (alert.type === "critical") {
         Alert.alert("Budget Exceeded!", alert.message);
       }
     });
-  }, [userBudgets, personalExpenses, allExpenses, transactions, userId]);
+  }, [userBudgets, personalExpenses, allExpenses, transactions, userId, financialInsightsService]);
 
   useEffect(() => {
     calculateBudgetUsages();
@@ -89,10 +129,15 @@ export default function BudgetTrackerCard({ selectedMode, currentCurrency }: Bud
           <View className="flex-row items-center justify-between mb-3">
             <View className="flex-1">
               <Text className={cn("text-lg font-semibold", isDark ? "text-white" : "text-gray-900")}>
-                {usage.budget.category.charAt(0).toUpperCase() + usage.budget.category.slice(1)}
+                {/* ✅ FIX: Safe access to budget.category */}
+                {usage.budget?.category ? 
+                  usage.budget.category.charAt(0).toUpperCase() + usage.budget.category.slice(1) : 
+                  'Budget'
+                }
               </Text>
               <Text className={cn("text-sm opacity-70", isDark ? "text-white" : "text-gray-900")}>
-                {usage.budget.period} budget • {usage.daysRemaining} days left
+                {/* ✅ FIX: Safe access to budget.period and daysRemaining */}
+                {usage.budget?.period || 'monthly'} budget{usage.daysRemaining > 0 ? ` • ${usage.daysRemaining} days left` : ''}
               </Text>
             </View>
 
@@ -103,7 +148,8 @@ export default function BudgetTrackerCard({ selectedMode, currentCurrency }: Bud
               </Text>
               <Text className={cn("text-sm opacity-70", isDark ? "text-white" : "text-gray-900")}>
                 of {currentCurrency.symbol}
-                {usage.budget.limit.toFixed(2)}
+                {/* ✅ FIX: Safe access to budget.limit */}
+                {(usage.budget?.limit || 0).toFixed(2)}
               </Text>
             </View>
 
@@ -128,15 +174,15 @@ export default function BudgetTrackerCard({ selectedMode, currentCurrency }: Bud
             <Text className={cn("text-sm", isDark ? "text-white" : "text-gray-900")}>
               Usage: {usage.usagePercentage.toFixed(1)}%
             </Text>
-            {usage.remainingAmount > 0 ? (
+            {(usage.remainingAmount || 0) > 0 ? (
               <Text className="text-sm text-green-500">
                 {currentCurrency.symbol}
-                {usage.remainingAmount.toFixed(2)} left
+                {(usage.remainingAmount || 0).toFixed(2)} left
               </Text>
             ) : (
               <Text className="text-sm text-red-500">
                 Over by {currentCurrency.symbol}
-                {usage.exceedAmount.toFixed(2)}
+                {(usage.exceedAmount || 0).toFixed(2)}
               </Text>
             )}
           </View>
@@ -188,9 +234,28 @@ export default function BudgetTrackerCard({ selectedMode, currentCurrency }: Bud
       </View>
 
       {/* Budget List */}
-      {budgetUsages.length > 0 ? (
+      {/* ✅ FIX: Check both userBudgets and budgetUsages to show budgets even before service loads */}
+      {userBudgets.length > 0 || budgetUsages.length > 0 ? (
         <FlatList
-          data={budgetUsages}
+          data={budgetUsages.length > 0 ? budgetUsages : userBudgets.map(b => ({
+            budgetId: b.id,
+            budget: b, // ✅ FIX: Include full budget object to match BudgetUsage type
+            totalSpent: b.spent || 0,
+            personalSpent: b.spent || 0,
+            splitExpenseSpent: 0,
+            settlementSpent: 0,
+            remainingAmount: (b.limit || 0) - (b.spent || 0),
+            usagePercentage: b.limit > 0 ? ((b.spent || 0) / b.limit) * 100 : 0,
+            isExceeded: (b.spent || 0) > (b.limit || 0),
+            exceedAmount: Math.max(0, (b.spent || 0) - (b.limit || 0)),
+            daysRemaining: 0,
+            dailyBudgetRemaining: 0,
+            sources: {
+              personalExpenses: [],
+              splitExpenses: [],
+              settlements: [],
+            },
+          }))}
           renderItem={renderBudgetItem}
           keyExtractor={(item) => item.budgetId}
           scrollEnabled={false}

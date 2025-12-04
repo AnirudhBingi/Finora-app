@@ -13,11 +13,11 @@
  * @returns {object} { code, symbol, name }
  */
 
-import { useUserStore } from '../state/useUserStore';
+import { useProfileStore } from '../state/stores/useProfileStore';
 import { getCurrencySymbol } from '../utils/currencyUtils';
 
 export function useUserCurrency() {
-  const { currentUser, settings } = useUserStore();
+  const { currentUser, settings } = useProfileStore();
   
   // Single source of truth with clear priority chain
   const currencyCode = currentUser?.preferences?.currency 
@@ -36,9 +36,17 @@ export function useUserCurrency() {
  * Get home currency (for multi-currency users)
  */
 export function useHomeCurrency() {
-  const { currentUser, settings } = useUserStore();
+  const { currentUser, settings } = useProfileStore();
   
-  const currencyCode = settings?.homeCurrency || currentUser?.preferences?.currency || 'USD';
+  const currencyCode =
+    settings?.homeCurrency ||
+    currentUser?.preferences?.homeCurrency ||
+    currentUser?.homeCurrency ||
+    currentUser?.preferences?.currency ||
+    currentUser?.preferredCurrency ||
+    settings?.primaryCurrency ||
+    settings?.currency ||
+    'USD';
   
   return {
     code: currencyCode,
@@ -48,10 +56,10 @@ export function useHomeCurrency() {
 
 /**
  * Update user currency with proper propagation
- * Returns the update function from useUserStore
+ * Returns the update function from useProfileStore
  */
 export function useUpdateCurrency() {
-  const { updateUserCurrency } = useUserStore();
+  const { updateUserCurrency } = useProfileStore();
   return updateUserCurrency;
 }
 

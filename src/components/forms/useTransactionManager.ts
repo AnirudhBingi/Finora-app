@@ -1,6 +1,6 @@
 import { useState, useMemo, useCallback } from 'react';
 import { PersonalExpense } from '../../types';
-import { useExpenseStore } from '../../state/useExpenseStore';
+import { usePersonalFinanceStore } from '../../state/stores/usePersonalFinanceStore';
 import { useUIStore } from '../../state/useUIStore';
 import { ExpenseFilters } from '../ExpenseSearchFilter';
 
@@ -11,7 +11,7 @@ interface UseTransactionManagerProps {
 }
 
 export const useTransactionManager = ({ userId, isHomeCountry, personalExpenses }: UseTransactionManagerProps) => {
-  const { deletePersonalExpense } = useExpenseStore();
+  const { deletePersonalExpense } = usePersonalFinanceStore();
   const { showConfirm } = useUIStore();
   
   // Search and filter state
@@ -97,12 +97,17 @@ export const useTransactionManager = ({ userId, isHomeCountry, personalExpenses 
       filtered = filtered.filter(expense => {
         const amount = expense.amount;
         switch (searchFilters.amountRange) {
-          case "small":
+          case "low":
             return amount < 50;
           case "medium":
             return amount >= 50 && amount < 200;
-          case "large":
+          case "high":
             return amount >= 200;
+          case "custom": {
+            const min = searchFilters.customMinAmount ?? 0;
+            const max = searchFilters.customMaxAmount ?? Number.MAX_SAFE_INTEGER;
+            return amount >= min && amount <= max;
+          }
           default:
             return true;
         }

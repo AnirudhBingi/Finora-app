@@ -1,5 +1,5 @@
 import { useState, useMemo, useCallback } from 'react';
-import { useExpenseStore } from '../../state/useExpenseStore';
+import { useInsightsStore } from '../../state/stores/useInsightsStore';
 
 interface UseInsightsManagerProps {
   userId: string;
@@ -8,7 +8,7 @@ interface UseInsightsManagerProps {
 }
 
 export const useInsightsManager = ({ userId, isHomeCountry, spendingInsights }: UseInsightsManagerProps) => {
-  const { markInsightAsRead } = useExpenseStore();
+  const { markInsightAsRead } = useInsightsStore();
 
   // Filtered insights with uniqueness
   const userInsights = useMemo(() => {

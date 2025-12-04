@@ -1,7 +1,12 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
-import { enhancedCurrencyService, BalanceBreakdown } from '../services/EnhancedCurrencyService';
-import { useExpenseStore } from '../state/useExpenseStore';
-import { useUserStore } from '../state/useUserStore';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { personalFinanceService, BalanceBreakdown } from '../services/facade/personalFinanceService';
+import { advancedFeaturesService } from '../services/facade/advancedFeaturesService';
+import { useEnhancedCurrencyService } from './useEnhancedCurrencyService';
+// Note: deriveCurrencyPreferences moved to FinancialOperationsService
+import { usePersonalFinanceStore } from '../state/stores/usePersonalFinanceStore';
+import { useSharedExpenseStore } from '../state/stores/useSharedExpenseStore';
+import { useProfileStore } from '../state/stores/useProfileStore';
+import { useFriendsStore } from '../state/stores/useFriendsStore';
 import { useAuthStore } from '../state/useAuthStore';
 
 export interface UseComprehensiveBalanceResult {
@@ -44,18 +49,58 @@ export function useComprehensiveBalance(): UseComprehensiveBalanceResult {
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
 
   const { currentUser } = useAuthStore();
-  const { personalExpenses } = useExpenseStore();
-  const { friends, currentUser: userStore } = useUserStore();
-  const { getTotalOwed, getTotalOwing } = useExpenseStore();
+  const personalExpenses = usePersonalFinanceStore((state) => state.personalExpenses);
+  const { currentUser: userStore, settings } = useProfileStore();
+  const { friends } = useFriendsStore();
+  const getTotalOwed = useSharedExpenseStore((state) => state.getTotalOwed);
+  const getTotalOwing = useSharedExpenseStore((state) => state.getTotalOwing);
 
   // Memoize currency preferences to avoid recalculation on every render
-  const currencyPreferences = useMemo(() => ({
-    primary: userStore?.preferences?.currency || 
-             userStore?.preferredCurrency || 
-             'USD',
-    home: userStore?.preferences?.homeCurrency || 
-          (userStore?.preferences?.currency === 'USD' ? 'INR' : 'USD')
-  }), [userStore?.preferences?.currency, userStore?.preferences?.homeCurrency, userStore?.preferredCurrency]);
+  // Use dedicated service for currency preference derivation
+  const currencyPreferences = useMemo(() => {
+    return personalFinanceService.deriveCurrencyPreferences(settings, userStore?.preferences);
+  }, [
+    settings?.primaryCurrency,
+    settings?.currency,
+    settings?.homeCurrency,
+    userStore?.preferences,
+    userStore?.preferredCurrency
+  ]);
+
+  // Memoize split balance calculations to prevent unnecessary recalculations
+  const splitBalances = useMemo(() => {
+    if (!currentUser?.id) {
+      return { owed: 0, owing: 0 };
+    }
+    return {
+      owed: getTotalOwed(currentUser.id, friends),
+      owing: getTotalOwing(currentUser.id, friends),
+    };
+  }, [currentUser?.id, friends, getTotalOwed, getTotalOwing]);
+
+  // Memoize personal expenses signature to detect actual changes
+  const personalExpensesSignature = useMemo(() => {
+    return personalExpenses.length > 0
+      ? `${personalExpenses.length}-${personalExpenses[0]?.id}-${personalExpenses[personalExpenses.length - 1]?.id}`
+      : 'empty';
+  }, [personalExpenses]);
+
+  // Use ref to track last calculation to prevent duplicate calculations
+  const lastCalculationRef = useRef<{
+    signature: string;
+    currencyPrefs: string;
+    splitBalances: string;
+    userId: string;
+  } | null>(null);
+
+  // Reset calculation ref and balance when user changes
+  useEffect(() => {
+    if (currentUser?.id !== lastCalculationRef.current?.userId) {
+      lastCalculationRef.current = null;
+      setBalance(null);
+      setError(null);
+    }
+  }, [currentUser?.id]);
 
   const calculateBalance = useCallback(async (): Promise<void> => {
     if (!currentUser?.id) {
@@ -63,105 +108,35 @@ export function useComprehensiveBalance(): UseComprehensiveBalanceResult {
       return;
     }
 
+    // Check if calculation is needed (prevent duplicate calculations)
+    // Also verify that the userId matches (prevents showing wrong user's data)
+    const currentSignature = `${currentUser.id}-${personalExpensesSignature}-${currencyPreferences.primary}-${currencyPreferences.home}-${splitBalances.owed}-${splitBalances.owing}`;
+    if (lastCalculationRef.current?.signature === currentSignature && lastCalculationRef.current?.userId === currentUser.id) {
+      // No changes detected, skip calculation
+      return;
+    }
+
     setIsLoading(true);
     setError(null);
 
     try {
-      // Use memoized currency preferences for better performance
       const { primary: primaryCurrency, home: homeCurrency } = currencyPreferences;
 
-      console.log('💰 [ComprehensiveBalance] Calculating balance for:', {
-        userId: currentUser.id,
+      // Use dedicated balance calculation service
+      const comprehensiveBalance = await personalFinanceService.calculateComprehensiveBalance({
+        personalExpenses,
+        splitBalances,
         primaryCurrency,
         homeCurrency,
-        personalExpensesCount: personalExpenses.length,
-        friendsCount: friends.length,
-        samplePersonalExpenses: personalExpenses.slice(0, 3).map(exp => ({
-          id: exp.id,
-          title: exp.title,
-          amount: exp.amount,
-          type: exp.type,
-          currency: exp.currency,
-          isHomeCountry: exp.isHomeCountry,
-          userId: exp.userId
-        }))
       });
 
-      // Calculate split balances
-      const splitOwed = getTotalOwed(currentUser.id, friends);
-      const splitOwing = getTotalOwing(currentUser.id, friends);
-
-      console.log('💰 [ComprehensiveBalance] Split balances:', {
-        owed: splitOwed,
-        owing: splitOwing,
-        net: splitOwed - splitOwing
-      });
-
-      // Calculate comprehensive balance
-      let comprehensiveBalance;
-      try {
-        comprehensiveBalance = await enhancedCurrencyService.calculateComprehensiveBalance(
-          personalExpenses,
-          { owed: splitOwed, owing: splitOwing },
-          currentUser.id,
-          primaryCurrency,
-          homeCurrency
-        );
-      } catch (currencyError) {
-        console.warn('⚠️ Currency service failed, using fallback calculation:', currencyError);
-        
-        // Fallback calculation without currency conversion
-        const localExpenses = personalExpenses.filter(exp => !exp.isHomeCountry);
-        const homeExpenses = personalExpenses.filter(exp => exp.isHomeCountry);
-        
-        let localIncome = 0;
-        let localExpensesAmount = 0;
-        let homeIncome = 0;
-        let homeExpensesAmount = 0;
-        
-        for (const expense of localExpenses) {
-          if (expense.userId === currentUser.id) {
-            if (expense.type === 'income') localIncome += expense.amount;
-            else if (expense.type === 'expense') localExpensesAmount += expense.amount;
-          }
-        }
-        
-        for (const expense of homeExpenses) {
-          if (expense.userId === currentUser.id) {
-            if (expense.type === 'income') homeIncome += expense.amount;
-            else if (expense.type === 'expense') homeExpensesAmount += expense.amount;
-          }
-        }
-        
-        const totalIncome = localIncome + homeIncome;
-        const totalExpenses = localExpensesAmount + homeExpensesAmount;
-        const splitNet = splitOwed - splitOwing;
-        const convertedTotal = totalIncome - totalExpenses + splitNet;
-        
-        comprehensiveBalance = {
-          localIncome,
-          localExpenses: localExpensesAmount,
-          homeIncome,
-          homeExpenses: homeExpensesAmount,
-          splitOwed,
-          splitOwing,
-          convertedTotal,
-          primaryCurrency,
-          breakdown: {
-            local: { income: localIncome, expenses: localExpensesAmount, net: localIncome - localExpensesAmount, currency: primaryCurrency },
-            home: { income: homeIncome, expenses: homeExpensesAmount, net: homeIncome - homeExpensesAmount, currency: homeCurrency, convertedToPrimary: homeIncome - homeExpensesAmount },
-            split: { owed: splitOwed, owing: splitOwing, net: splitNet, currency: primaryCurrency }
-          }
-        };
-      }
-
-      console.log('💰 [ComprehensiveBalance] Comprehensive balance calculated:', {
-        convertedTotal: comprehensiveBalance.convertedTotal,
-        localNet: comprehensiveBalance.breakdown.local.net,
-        homeNetConverted: comprehensiveBalance.breakdown.home.convertedToPrimary,
-        splitNet: comprehensiveBalance.breakdown.split.net,
-        primaryCurrency: comprehensiveBalance.primaryCurrency
-      });
+      // Update last calculation signature
+      lastCalculationRef.current = {
+        signature: currentSignature,
+        currencyPrefs: `${primaryCurrency}-${homeCurrency}`,
+        splitBalances: `${splitBalances.owed}-${splitBalances.owing}`,
+        userId: currentUser.id,
+      };
 
       setBalance(comprehensiveBalance);
       setLastUpdated(new Date());
@@ -170,10 +145,18 @@ export function useComprehensiveBalance(): UseComprehensiveBalanceResult {
       const errorMessage = err instanceof Error ? err.message : 'Failed to calculate balance';
       console.error('❌ [ComprehensiveBalance] Error:', errorMessage);
       setError(errorMessage);
+      
+      // Track error for monitoring (optional, non-blocking)
+      advancedFeaturesService.analytics.telemetry
+        .trackEvent('balance_calculation_error', {
+          userId: currentUser.id,
+          error: errorMessage,
+        })
+        .catch(() => undefined);
     } finally {
       setIsLoading(false);
     }
-  }, [currentUser?.id, personalExpenses, friends, getTotalOwed, getTotalOwing, currencyPreferences]);
+  }, [currentUser?.id, personalExpenses, personalExpensesSignature, splitBalances, currencyPreferences]);
 
   const refresh = useCallback(async () => {
     await calculateBalance();
@@ -210,40 +193,51 @@ export function useComprehensiveBalance(): UseComprehensiveBalanceResult {
  */
 export function useFormattedBalance() {
   const { balance, isLoading, error } = useComprehensiveBalance();
+  const enhancedCurrencyService = useEnhancedCurrencyService();
 
-  const getFormattedTotal = useCallback(() => {
+  // Memoize formatted values to prevent unnecessary recalculations
+  const formattedTotal = useMemo(() => {
     if (!balance) return 'Loading...';
-    
-    const symbol = enhancedCurrencyService.getCurrencySymbol(balance.primaryCurrency);
+    const symbol = enhancedCurrencyService?.getCurrencySymbol(balance.primaryCurrency) ?? '$';
     return `${symbol}${balance.convertedTotal.toFixed(2)}`;
-  }, [balance]);
+  }, [balance?.primaryCurrency, balance?.convertedTotal, enhancedCurrencyService]);
 
-  const getFormattedBreakdown = useCallback(() => {
+  const formattedBreakdown = useMemo(() => {
     if (!balance) return null;
 
     return {
       local: {
-        income: enhancedCurrencyService.formatAmount(balance.breakdown.local.income, balance.breakdown.local.currency),
-        expenses: enhancedCurrencyService.formatAmount(balance.breakdown.local.expenses, balance.breakdown.local.currency),
-        net: enhancedCurrencyService.formatAmount(balance.breakdown.local.net, balance.breakdown.local.currency)
+        income: enhancedCurrencyService?.formatAmount(balance.breakdown.local.income, balance.breakdown.local.currency) ??
+          `${balance.breakdown.local.currency} ${balance.breakdown.local.income.toFixed(2)}`,
+        expenses: enhancedCurrencyService?.formatAmount(balance.breakdown.local.expenses, balance.breakdown.local.currency) ??
+          `${balance.breakdown.local.currency} ${balance.breakdown.local.expenses.toFixed(2)}`,
+        net: enhancedCurrencyService?.formatAmount(balance.breakdown.local.net, balance.breakdown.local.currency) ??
+          `${balance.breakdown.local.currency} ${balance.breakdown.local.net.toFixed(2)}`
       },
       home: {
-        income: enhancedCurrencyService.formatAmount(balance.breakdown.home.income, balance.breakdown.home.currency),
-        expenses: enhancedCurrencyService.formatAmount(balance.breakdown.home.expenses, balance.breakdown.home.currency),
-        net: enhancedCurrencyService.formatAmount(balance.breakdown.home.net, balance.breakdown.home.currency),
-        convertedNet: enhancedCurrencyService.formatAmount(balance.breakdown.home.convertedToPrimary, balance.primaryCurrency)
+        income: enhancedCurrencyService?.formatAmount(balance.breakdown.home.income, balance.breakdown.home.currency) ??
+          `${balance.breakdown.home.currency} ${balance.breakdown.home.income.toFixed(2)}`,
+        expenses: enhancedCurrencyService?.formatAmount(balance.breakdown.home.expenses, balance.breakdown.home.currency) ??
+          `${balance.breakdown.home.currency} ${balance.breakdown.home.expenses.toFixed(2)}`,
+        net: enhancedCurrencyService?.formatAmount(balance.breakdown.home.net, balance.breakdown.home.currency) ??
+          `${balance.breakdown.home.currency} ${balance.breakdown.home.net.toFixed(2)}`,
+        convertedNet: enhancedCurrencyService?.formatAmount(balance.breakdown.home.convertedToPrimary, balance.primaryCurrency) ??
+          `${balance.primaryCurrency} ${balance.breakdown.home.convertedToPrimary.toFixed(2)}`
       },
       split: {
-        owed: enhancedCurrencyService.formatAmount(balance.breakdown.split.owed, balance.breakdown.split.currency),
-        owing: enhancedCurrencyService.formatAmount(balance.breakdown.split.owing, balance.breakdown.split.currency),
-        net: enhancedCurrencyService.formatAmount(balance.breakdown.split.net, balance.breakdown.split.currency)
+        owed: enhancedCurrencyService?.formatAmount(balance.breakdown.split.owed, balance.breakdown.split.currency) ??
+          `${balance.breakdown.split.currency} ${balance.breakdown.split.owed.toFixed(2)}`,
+        owing: enhancedCurrencyService?.formatAmount(balance.breakdown.split.owing, balance.breakdown.split.currency) ??
+          `${balance.breakdown.split.currency} ${balance.breakdown.split.owing.toFixed(2)}`,
+        net: enhancedCurrencyService?.formatAmount(balance.breakdown.split.net, balance.breakdown.split.currency) ??
+          `${balance.breakdown.split.currency} ${balance.breakdown.split.net.toFixed(2)}`
       }
     };
-  }, [balance]);
+  }, [balance, enhancedCurrencyService]);
 
   return {
-    formattedTotal: getFormattedTotal(),
-    formattedBreakdown: getFormattedBreakdown(),
+    formattedTotal,
+    formattedBreakdown,
     balance,
     isLoading,
     error

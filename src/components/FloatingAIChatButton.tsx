@@ -12,9 +12,13 @@ import {
   Vibration,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useNavigationState } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Colors, Typography, Spacing, Shadows } from './DesignSystem';
+import { useProfileStore } from '../state/stores/useProfileStore';
+import { useNavigationChromeStore } from '../state/useNavigationChromeStore';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { RootStackParamList } from '../types';
 
 const { width: screenWidth, height: screenHeight } = Dimensions.get('window');
 const BUTTON_SIZE = 60;
@@ -31,9 +35,24 @@ export default function FloatingAIChatButton({
   visible = true, 
   onPress 
 }: FloatingAIChatButtonProps) {
-  const navigation = useNavigation();
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const [isExpanded, setIsExpanded] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [ignoreTouches, setIgnoreTouches] = useState(false);
+  const reduceMotion = useProfileStore((state) => state.settings.accessibility?.reduceMotion ?? false);
+  const visibilityAnim = useRef(new Animated.Value(1)).current;
+  const currentRouteName = useNavigationState((state) => {
+    try {
+      const routes = state?.routes ?? [];
+      const index = state?.index ?? 0;
+      return routes[index]?.name as string | undefined;
+    } catch {
+      return undefined;
+    }
+  });
+  const chromeState = useNavigationChromeStore((state) =>
+    currentRouteName ? state.routes[currentRouteName] : undefined
+  );
   
   // Use Animated.ValueXY for smooth, native-driven position animations
   const pan = useRef(new Animated.ValueXY({
@@ -52,11 +71,12 @@ export default function FloatingAIChatButton({
   const pulseAnim = useRef(new Animated.Value(1)).current;
   const glowAnim = useRef(new Animated.Value(0)).current;
   const expandAnim = useRef(new Animated.Value(0)).current;
+  const pulseLoopRef = useRef<Animated.CompositeAnimation | null>(null);
 
   // Pan responder for smooth dragging
   const panResponder = useRef(
     PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
+      onStartShouldSetPanResponder: () => false, // Don't capture on start, wait for movement
       onMoveShouldSetPanResponder: (_, gestureState) => {
         // Only set pan responder if moved more than 5 pixels (prevents accidental drags on tap)
         return Math.abs(gestureState.dx) > 5 || Math.abs(gestureState.dy) > 5;
@@ -91,30 +111,21 @@ export default function FloatingAIChatButton({
           }),
         ]).start();
       },
-      onPanResponderMove: Animated.event(
-        [
-          null,
-          { dx: pan.x, dy: pan.y }
-        ],
-        { 
-          useNativeDriver: false,
-          listener: (event, gestureState) => {
-            // Calculate position with boundaries
-            const newX = lastOffset.current.x + gestureState.dx;
-            const newY = lastOffset.current.y + gestureState.dy;
-            
-            // Apply boundaries
-            const boundedX = Math.max(0, Math.min(screenWidth - BUTTON_SIZE, newX));
-            const boundedY = Math.max(STATUS_BAR_HEIGHT, Math.min(screenHeight - BUTTON_SIZE - 80, newY));
-            
-            // Update pan value to bounded position
-            pan.setValue({
-              x: boundedX - lastOffset.current.x,
-              y: boundedY - lastOffset.current.y,
-            });
-          }
-        }
-      ),
+      onPanResponderMove: (_event, gestureState) => {
+        const newX = lastOffset.current.x + gestureState.dx;
+        const newY = lastOffset.current.y + gestureState.dy;
+
+        const boundedX = Math.max(0, Math.min(screenWidth - BUTTON_SIZE, newX));
+        const boundedY = Math.max(
+          STATUS_BAR_HEIGHT + EDGE_PADDING,
+          Math.min(screenHeight - BUTTON_SIZE - EDGE_PADDING, newY)
+        );
+
+        pan.setValue({
+          x: boundedX - lastOffset.current.x,
+          y: boundedY - lastOffset.current.y,
+        });
+      },
       onPanResponderRelease: (_, gestureState) => {
         // Flatten the offset and value together
         pan.flattenOffset();
@@ -125,7 +136,19 @@ export default function FloatingAIChatButton({
         
         // Calculate final bounded position
         let finalX = Math.max(0, Math.min(screenWidth - BUTTON_SIZE, currentX));
-        let finalY = Math.max(STATUS_BAR_HEIGHT, Math.min(screenHeight - BUTTON_SIZE - 80, currentY));
+        let finalY = Math.max(
+          STATUS_BAR_HEIGHT + EDGE_PADDING,
+          Math.min(screenHeight - BUTTON_SIZE - EDGE_PADDING, currentY)
+        );
+
+        const verticalSnapPoints = [
+          STATUS_BAR_HEIGHT + EDGE_PADDING,
+          screenHeight / 2 - BUTTON_SIZE / 2,
+          screenHeight - BUTTON_SIZE - EDGE_PADDING,
+        ];
+        finalY = verticalSnapPoints.reduce((closest, candidate) =>
+          Math.abs(candidate - finalY) < Math.abs(closest - finalY) ? candidate : closest
+        );
         
         // Smart edge snapping - snap to left or right edge
         const screenCenter = screenWidth / 2;
@@ -173,6 +196,13 @@ export default function FloatingAIChatButton({
 
   // Pulse animation
   useEffect(() => {
+    pulseLoopRef.current?.stop();
+
+    if (!visible || reduceMotion) {
+      pulseAnim.setValue(1);
+      return;
+    }
+
     const pulse = Animated.loop(
       Animated.sequence([
         Animated.timing(pulseAnim, {
@@ -187,10 +217,40 @@ export default function FloatingAIChatButton({
         }),
       ])
     );
-    
+
+    pulseLoopRef.current = pulse;
     pulse.start();
+
     return () => pulse.stop();
-  }, []);
+  }, [visible, reduceMotion, pulseAnim]);
+
+  useEffect(() => {
+    if (!visible) {
+      return;
+    }
+
+    if (!chromeState || reduceMotion) {
+      Animated.timing(visibilityAnim, {
+        toValue: 1,
+        duration: 180,
+        useNativeDriver: true,
+      }).start();
+      setIgnoreTouches(false);
+      return;
+    }
+
+    const shouldHide =
+      (chromeState.direction === 'down' && chromeState.scrollY > 120) ||
+      chromeState.progress > 0.9;
+
+    Animated.timing(visibilityAnim, {
+      toValue: shouldHide ? 0 : 1,
+      duration: 220,
+      useNativeDriver: true,
+    }).start();
+
+    setIgnoreTouches(shouldHide);
+  }, [chromeState?.direction, chromeState?.scrollY, chromeState?.progress, visible, reduceMotion, visibilityAnim]);
 
   // Handle button press
   const handlePress = () => {
@@ -200,23 +260,33 @@ export default function FloatingAIChatButton({
       navigation.navigate('AIChat');
     }
     
-    // Expand animation
-    setIsExpanded(true);
-    Animated.sequence([
-      Animated.timing(expandAnim, {
-        toValue: 1,
-        duration: 300,
-        useNativeDriver: true,
-      }),
-      Animated.timing(expandAnim, {
-        toValue: 0,
-        duration: 200,
-        useNativeDriver: true,
-      }),
-    ]).start(() => setIsExpanded(false));
+    if (!reduceMotion) {
+      setIsExpanded(true);
+      Animated.sequence([
+        Animated.timing(expandAnim, {
+          toValue: 1,
+          duration: 300,
+          useNativeDriver: true,
+        }),
+        Animated.timing(expandAnim, {
+          toValue: 0,
+          duration: 200,
+          useNativeDriver: true,
+        }),
+      ]).start(() => setIsExpanded(false));
+    }
   };
 
   if (!visible) return null;
+
+  const hideTranslate = visibilityAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [24, 0],
+  });
+  const hideScale = visibilityAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.9, 1],
+  });
 
   return (
     <Animated.View
@@ -227,14 +297,24 @@ export default function FloatingAIChatButton({
           top: pan.y,
         },
       ]}
+      pointerEvents={ignoreTouches ? 'none' : 'auto'}
       {...panResponder.panHandlers}
     >
       <Animated.View
         style={{
-          transform: [{ scale: scaleAnim }],
+          opacity: visibilityAnim,
+          transform: [
+            { translateY: hideTranslate },
+            { scale: hideScale },
+          ],
         }}
       >
-      {/* Glow Effect */}
+        <Animated.View
+          style={{
+            transform: [{ scale: scaleAnim }],
+          }}
+        >
+        {/* Glow Effect */}
       <Animated.View
         style={[
           styles.glow,
@@ -253,6 +333,11 @@ export default function FloatingAIChatButton({
         style={styles.button}
         onPress={handlePress}
         activeOpacity={0.8}
+        accessible
+        accessibilityRole="button"
+        accessibilityLabel="Open AI financial coach chat"
+        accessibilityHint="Launches the Finora AI assistant conversation"
+        focusable
       >
         <LinearGradient
           colors={['#8B5CF6', '#EC4899']}
@@ -300,6 +385,7 @@ export default function FloatingAIChatButton({
           <Text style={styles.dragText}>Drag to move</Text>
         </View>
       )}
+      </Animated.View>
       </Animated.View>
     </Animated.View>
   );

@@ -1,0 +1,14 @@
+# Login Flow E2E Test
+# Tests: Login → Dashboard
+
+appId: com.expensetracker.app
+---
+- launchApp
+- assertVisible: "Login" # Adjust based on actual UI text
+- tapOn: "Email" # Adjust based on actual field label
+- inputText: "test@example.com"
+- tapOn: "Password" # Adjust based on actual field label
+- inputText: "TestPassword123!"
+- tapOn: "Sign In" # Adjust based on actual button text
+- assertVisible: "Dashboard" # Adjust based on main screen
+

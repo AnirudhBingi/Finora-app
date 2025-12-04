@@ -8,10 +8,13 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, Modal, Pressable, TextInput, ScrollView, Alert, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
-import { useUserStore } from '../state/useUserStore';
-import { useExpenseStore } from '../state/useExpenseStore';
+import { useProfileStore } from '../state/stores/useProfileStore';
+import { useFriendsStore } from '../state/stores/useFriendsStore';
+import { useSharedExpenseStore } from '../state/stores/useSharedExpenseStore';
+import { useGroupStore } from '../state/stores/useGroupStore';
 import { LinearGradient } from 'expo-linear-gradient';
-import { enhancedAIService } from '../services/EnhancedAIService';
+import { useAIService } from '../hooks/useAIService';
+import { billchopService } from '../services/facade/billchopService';
 
 interface AIBillchopModalProps {
   visible: boolean;
@@ -21,8 +24,11 @@ interface AIBillchopModalProps {
 
 export default function AIBillchopModal({ visible, onClose, onSuccess }: AIBillchopModalProps) {
   const { colors } = useTheme();
-  const { currentUser, friends } = useUserStore();
-  const { groups, addExpense } = useExpenseStore();
+  const { currentUser } = useProfileStore();
+  const { friends } = useFriendsStore();
+  const { addExpense } = useSharedExpenseStore();
+  const { groups } = useGroupStore();
+  const aiService = useAIService();
 
   const [step, setStep] = useState<'method' | 'amount' | 'participants' | 'preview'>('method');
   const [splitMethod, setSplitMethod] = useState<'friend' | 'group'>('friend');
@@ -62,53 +68,70 @@ export default function AIBillchopModal({ visible, onClose, onSuccess }: AIBillc
     );
   };
 
+  // ✅ FIXED: Business logic extracted to service
   const handleCalculateSplit = async () => {
+    if (!aiService) {
+      Alert.alert('AI Service Loading', 'Please wait a moment and try again.');
+      return;
+    }
+
     const totalAmount = parseFloat(amount);
     
+    // Validate participant selection using service
+    const validation = billchopService.calculations.validateParticipantSelection(
+      selectedFriends,
+      splitMethod,
+      selectedGroup
+    );
+
+    if (!validation.isValid) {
+      const errorMessage = validation.errors?.[0] === 'no_participants'
+        ? 'Please select at least one participant.'
+        : 'Please select participants';
+      Alert.alert('Validation Error', errorMessage);
+      return;
+    }
+
+    let participantNames: string[];
+
     if (splitMethod === 'friend') {
-      if (selectedFriends.length === 0) {
-        Alert.alert('No Friends Selected', 'Please select at least one friend');
-        return;
-      }
-
-      // Get friend names
-      const participantNames = [
-        currentUser?.name || 'You',
-        ...selectedFriends.map(id => friends.find(f => f.id === id)?.name || 'Friend')
-      ];
-
-      // Calculate split using AI
-      const aiResponse = await enhancedAIService.calculateBillSplit(
-        totalAmount,
-        participantNames,
-        'equal'
+      // Extract participant names using service
+      participantNames = billchopService.calculations.extractParticipantNames(
+        selectedFriends,
+        friends,
+        currentUser?.id || '',
+        currentUser?.name
       );
-
-      setSplitData(aiResponse.visualData);
-      setStep('preview');
     } else {
       // Group split
-      if (!selectedGroup) {
-        Alert.alert('No Group Selected', 'Please select a group');
-        return;
-      }
-
       const group = groups.find(g => g.id === selectedGroup);
       if (!group) return;
 
-      const participantNames = group.members.map(
-        id => friends.find(f => f.id === id)?.name || id
+      // Extract group participant names using service
+      participantNames = billchopService.calculations.extractGroupParticipantNames(
+        group.members,
+        friends
       );
-
-      const aiResponse = await enhancedAIService.calculateBillSplit(
-        totalAmount,
-        participantNames,
-        'equal'
-      );
-
-      setSplitData(aiResponse.visualData);
-      setStep('preview');
     }
+
+    // Calculate split using AI
+    const aiResponse = await aiService.calculateBillSplit?.(
+      totalAmount,
+      participantNames,
+      'equal'
+    );
+
+    if (aiResponse?.visualData) {
+      setSplitData(aiResponse.visualData);
+    } else {
+      setSplitData({
+        participants: participantNames.map((name) => ({
+          name,
+          amount: participantNames.length ? Number((totalAmount / participantNames.length).toFixed(2)) : totalAmount,
+        })),
+      });
+    }
+    setStep('preview');
   };
 
   const handleCreateBillchop = async () => {

@@ -265,10 +265,10 @@ export const SuccessToast: React.FC<{
   }));
 
   return (
-    <Animated.View style={[styles.toastContainer, animatedStyle]}>
-      <View style={[styles.toast, { backgroundColor: colors.success }]}>
+    <Animated.View style={[toastStyles.toastContainer, animatedStyle]}>
+      <View style={[toastStyles.toast, { backgroundColor: colors.success }]}>
         <Ionicons name={icon} size={ICON_SIZES.md} color="white" />
-        <Text style={styles.toastText}>{message}</Text>
+        <Text style={toastStyles.toastText}>{message}</Text>
       </View>
     </Animated.View>
   );
@@ -303,8 +303,6 @@ const toastStyles = StyleSheet.create({
   },
 });
 
-Object.assign(styles, toastStyles);
-
 /**
  * Pre-configured success animations for common actions
  */
@@ -315,6 +313,28 @@ export const SplitCreatedSuccess: React.FC<{ onComplete?: () => void }> = ({ onC
     subtitle="Notifications sent to all participants"
     icon="checkmark-circle"
     showConfetti={true}
+    onComplete={onComplete}
+  />
+);
+
+/**
+ * Task/Chore Success Animations
+ */
+export const TaskCreatedSuccess: React.FC<{ onComplete?: () => void }> = ({ onComplete }) => (
+  <SuccessAnimation
+    message="Task created successfully!"
+    subtitle="Your task has been added and assigned"
+    icon="checkmark-circle"
+    iconColor="#10B981"
+    showConfetti={true}
+    onComplete={onComplete}
+  />
+);
+
+export const TaskUpdatedSuccess: React.FC<{ onComplete?: () => void }> = ({ onComplete }) => (
+  <SuccessToast
+    message="Task updated successfully!"
+    icon="checkmark-circle"
     onComplete={onComplete}
   />
 );

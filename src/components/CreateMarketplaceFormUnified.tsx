@@ -1,8 +1,10 @@
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, View } from 'react-native';
+import { useRoute } from '@react-navigation/native';
 import { useTheme } from '../context/ThemeContext';
-import { useUserStore } from '../state/useUserStore';
-import { UnifiedCommunityService } from '../services/UnifiedCommunityService';
+import { useProfileStore } from '../state/stores/useProfileStore';
+import { communityService } from '../services/facade/communityService';
+import { advancedFeaturesService } from '../services/facade/advancedFeaturesService';
 import { MarketplaceItem } from '../types';
 import { detectMarketplaceCategory } from '../utils/categoryDetection';
 import {
@@ -17,22 +19,26 @@ import UnifiedFormInput from './forms/UnifiedFormInput';
 import UnifiedSelectionGrid from './forms/UnifiedSelectionGrid';
 import UnifiedImageGrid from './forms/UnifiedImageGrid';
 import UnifiedToggle from './forms/UnifiedToggle';
+import { DraftIndicator } from './DraftIndicator';
+import { devConsole } from '../utils/consoleCleanup';
 
 interface CreateMarketplaceFormUnifiedProps {
   onClose: () => void;
   onSuccess: (itemId: string) => void;
 }
 
-export default function CreateMarketplaceFormUnified({ onClose, onSuccess }: CreateMarketplaceFormUnifiedProps) {
+const CreateMarketplaceFormUnified = React.memo(function CreateMarketplaceFormUnified({ onClose, onSuccess }: CreateMarketplaceFormUnifiedProps) {
   const { colors } = useTheme();
-  const { currentUser } = useUserStore();
+  const { currentUser } = useProfileStore();
+  const route = useRoute();
+  const draftId = (route.params as any)?.draftId as string | undefined;
   
   // Safety check for colors
   if (!colors) {
     return null;
   }
   
-  const communityService = UnifiedCommunityService.getInstance();
+  const marketplaceApi = communityService.marketplace;
 
   // Form data with draft management
   const initialData = {
@@ -42,6 +48,13 @@ export default function CreateMarketplaceFormUnified({ onClose, onSuccess }: Cre
     category: 'furniture' as const,
     condition: 'good' as const,
     isNegotiable: false,
+    pickupLocation: '',
+    city: '',
+    currency: 'USD',
+    availableFrom: '',
+    availableUntil: '',
+    pickupScheduling: false,
+    availablePickupTimes: '' as string,
     images: [] as string[],
   };
 
@@ -50,7 +63,8 @@ export default function CreateMarketplaceFormUnified({ onClose, onSuccess }: Cre
     hasUnsavedChanges,
     updateData,
     clearDraft,
-  } = useDraftManager('marketplace_item_draft', initialData, []);
+    draftCount,
+  } = useDraftManager('marketplace', initialData, [], draftId);
 
   // Image management
   const { images, pickImages, removeImage } = useImageManager(5);
@@ -98,13 +112,40 @@ export default function CreateMarketplaceFormUnified({ onClose, onSuccess }: Cre
     { id: 'poor', label: 'Poor', icon: 'alert-circle', color: '#EF4444', description: 'Heavy wear' },
   ];
 
+  // ✅ FIXED: Business logic extracted to service
   const validateForm = (): boolean => {
-    if (!validateRequired(data.title, 'a title for your item')) return false;
-    if (!validateLength(data.title, 'Title', 5, 100)) return false;
-    if (!validateRequired(data.description, 'a description for your item')) return false;
-    if (!validateLength(data.description, 'Description', 10, 500)) return false;
-    if (!validateRequired(data.price, 'a price for your item')) return false;
-    if (!validateNumber(data.price, 'Price')) return false;
+    const validationRules = {
+      title: { required: true, minLength: 5, maxLength: 100 },
+      description: { required: true, minLength: 10, maxLength: 500 },
+      price: { required: true, min: 0 },
+      pickupLocation: { required: true },
+      city: { required: true },
+      availableFrom: { required: true },
+      availableUntil: { required: true },
+      availablePickupTimes: {
+        required: false,
+        custom: (val: any) => data.pickupScheduling && !val?.trim() ? 'Please provide available pickup times.' : null,
+      },
+    };
+
+    const result = advancedFeaturesService.utilities.formValidation.validateFields(data, validationRules);
+    
+    if (!result.isValid && result.firstError) {
+      Alert.alert('Validation Error', result.firstError);
+      return false;
+    }
+
+    // Validate date range
+    const dateRangeResult = advancedFeaturesService.utilities.formValidation.validateDateRange(
+      data.availableFrom,
+      data.availableUntil,
+      'availability date'
+    );
+    if (!dateRangeResult.isValid && dateRangeResult.error) {
+      Alert.alert('Validation Error', dateRangeResult.error);
+      return false;
+    }
+
     return true;
   };
 
@@ -112,48 +153,59 @@ export default function CreateMarketplaceFormUnified({ onClose, onSuccess }: Cre
     if (!validateForm() || !currentUser) return;
 
     try {
-      const itemData: Omit<MarketplaceItem, 'id' | 'createdAt' | 'updatedAt'> = {
+      const reliabilityScore =
+        currentUser.communityStats?.reliabilityScore ??
+        currentUser.communityStats?.dependencyScore ??
+        0;
+
+      const itemData: Omit<MarketplaceItem, 'id'> = {
         userId: currentUser.id,
         userName: currentUser.name,
-        userReliabilityScore: currentUser.reliabilityScore || 0,
+        userReliabilityScore: reliabilityScore,
         title: data.title.trim(),
         description: data.description.trim(),
         price: Number(data.price),
-        currency: 'USD',
+        currency: data.currency || 'USD',
         category: data.category,
         condition: data.condition,
         isNegotiable: data.isNegotiable,
-        images: data.images,
-        status: 'active' as const,
-        isActive: true,
-        isVerified: false,
-        views: 0,
-        likes: 0,
-        shares: 0,
-        userLiked: false,
-        userShared: false,
+        pickupLocation: data.pickupLocation.trim(),
+        city: data.city.trim(),
+        availableFrom: data.availableFrom ? new Date(data.availableFrom) : new Date(),
+        availableUntil: data.availableUntil ? new Date(data.availableUntil) : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), // Default 30 days
+        photos: data.images,
+        pickupScheduling: (data as any).pickupScheduling,
+        availablePickupTimes: (data as any).availablePickupTimes,
+        status: 'available',
+        isBundle: false,
+        bundleItems: undefined,
+        bundleDiscount: undefined,
+        createdAt: new Date(),
+        updatedAt: new Date(),
       };
 
-      const itemId = await communityService.createMarketplaceItem(itemData);
+      const itemId = await marketplaceApi.createMarketplaceItem(itemData);
       await clearDraft();
       onSuccess(itemId);
     } catch (error) {
-      console.error('Error creating marketplace item:', error);
+      devConsole.error('Error creating marketplace item:', error);
       Alert.alert('Error', 'Failed to create marketplace item. Please try again.');
     }
   };
 
   return (
-    <UnifiedFormLayout
-      title="Sell Item"
-      subtitle="List your item in the marketplace"
-      icon="bag"
-      hasUnsavedChanges={hasUnsavedChanges}
-      onSave={handleSubmit}
-      onCancel={onClose}
-      saveButtonText="List Item"
-      cancelButtonText="Cancel"
-    >
+    <View style={{ flex: 1 }}>
+      <DraftIndicator draftType="marketplace" position="top-right" />
+      <UnifiedFormLayout
+        title="Sell Item"
+        subtitle="List your item in the marketplace"
+        icon="bag"
+        hasUnsavedChanges={hasUnsavedChanges}
+        onSave={handleSubmit}
+        onCancel={onClose}
+        saveButtonText="List Item"
+        cancelButtonText="Cancel"
+      >
       {/* Item Details */}
       <UnifiedFormSection
         title="Item Details"
@@ -203,6 +255,76 @@ export default function CreateMarketplaceFormUnified({ onClose, onSuccess }: Cre
           onToggle={(isNegotiable) => updateData({ isNegotiable })}
           icon="hand-left"
         />
+
+        <UnifiedFormInput
+          label="Currency"
+          value={data.currency}
+          onChangeText={(currency) => updateData({ currency })}
+          placeholder="USD"
+          icon="cash"
+        />
+      </UnifiedFormSection>
+
+      {/* Location & Availability */}
+      <UnifiedFormSection
+        title="Location & Availability"
+        subtitle="Where can buyers pick up the item?"
+        icon="location"
+        isRequired
+      >
+        <UnifiedFormInput
+          label="Pickup Location"
+          value={data.pickupLocation}
+          onChangeText={(pickupLocation) => updateData({ pickupLocation })}
+          placeholder="e.g., 123 Main St, City"
+          required
+          icon="location"
+        />
+
+        <UnifiedFormInput
+          label="City"
+          value={data.city}
+          onChangeText={(city) => updateData({ city })}
+          placeholder="e.g., New York"
+          required
+          icon="business"
+        />
+
+        <UnifiedFormInput
+          label="Available From"
+          value={data.availableFrom}
+          onChangeText={(availableFrom) => updateData({ availableFrom })}
+          placeholder="e.g., September 1st, 2024"
+          required
+          icon="calendar-outline"
+        />
+
+        <UnifiedFormInput
+          label="Available Until"
+          value={data.availableUntil}
+          onChangeText={(availableUntil) => updateData({ availableUntil })}
+          placeholder="e.g., October 1st, 2024"
+          required
+          icon="calendar"
+        />
+
+        <UnifiedToggle
+          label="Enable pickup scheduling"
+          description="Let buyers choose a time from your availability"
+          value={(data as any).pickupScheduling}
+          onToggle={(pickupScheduling) => updateData({ pickupScheduling } as any)}
+          icon="time"
+        />
+
+        {(data as any).pickupScheduling && (
+          <UnifiedFormInput
+            label="Available Pickup Times"
+            value={(data as any).availablePickupTimes || ''}
+            onChangeText={(availablePickupTimes) => updateData({ availablePickupTimes } as any)}
+            placeholder="e.g., Weekdays 6-8PM; Weekends 10AM-2PM"
+            icon="calendar"
+          />
+        )}
       </UnifiedFormSection>
 
       {/* Category & Condition */}
@@ -246,6 +368,9 @@ export default function CreateMarketplaceFormUnified({ onClose, onSuccess }: Cre
           maxImages={5}
         />
       </UnifiedFormSection>
-    </UnifiedFormLayout>
+      </UnifiedFormLayout>
+    </View>
   );
-}
+});
+
+export default CreateMarketplaceFormUnified;

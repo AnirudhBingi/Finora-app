@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, ViewStyle } from 'react-native';
 import { BlurView } from 'expo-blur';
-import { useUserStore } from '../state/useUserStore';
+import { useProfileStore } from '../state/stores/useProfileStore';
 import { cn } from '../utils/cn';
 
 interface GlassCardProps {
@@ -19,7 +19,7 @@ export default function GlassCard({
   intensity = 20,
   onPress 
 }: GlassCardProps) {
-  const { settings } = useUserStore();
+  const { settings } = useProfileStore();
   const isDark = settings.theme === 'dark';
   
   return (

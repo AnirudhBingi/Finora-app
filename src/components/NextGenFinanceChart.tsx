@@ -78,10 +78,6 @@ export const NextGenFinanceChart: React.FC<NextGenFinanceChartProps> = ({
     width: `${interpolate(progressValue.value, [0, 1], [0, expensePercentage])}%`,
   }));
   
-  const savingsRingStyle = useAnimatedStyle(() => ({
-    strokeDashoffset: interpolate(progressValue.value, [0, 1], [283, 283 - (savingsPercentage * 2.83)]),
-  }));
-
   return (
     <Animated.View style={[chartStyle]}>
       <LinearGradient

@@ -1,8 +1,9 @@
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, View, Text, TouchableOpacity } from 'react-native';
 import { useTheme } from '../context/ThemeContext';
-import { useUserStore } from '../state/useUserStore';
-import { UnifiedCommunityService } from '../services/UnifiedCommunityService';
+import { useProfileStore } from '../state/stores/useProfileStore';
+import { communityService } from '../services/facade/communityService';
+import { advancedFeaturesService } from '../services/facade/advancedFeaturesService';
 import { CommunityEvent } from '../types';
 import {
   useDraftManager,
@@ -22,16 +23,16 @@ interface CreateEventFormUnifiedProps {
   onSuccess: (eventId: string) => void;
 }
 
-export default function CreateEventFormUnified({ onClose, onSuccess }: CreateEventFormUnifiedProps) {
+const CreateEventFormUnified = React.memo(function CreateEventFormUnified({ onClose, onSuccess }: CreateEventFormUnifiedProps) {
   const { colors } = useTheme();
-  const { currentUser } = useUserStore();
+  const { currentUser } = useProfileStore();
   
   // Safety check for colors
   if (!colors) {
     return null;
   }
   
-  const communityService = UnifiedCommunityService.getInstance();
+  const eventsApi = communityService.events;
 
   // Form data with draft management
   const initialData = {
@@ -45,6 +46,9 @@ export default function CreateEventFormUnified({ onClose, onSuccess }: CreateEve
     eventType: 'social' as const,
     isPublic: true,
     images: [] as string[],
+    coverImage: '',
+    latitude: '',
+    longitude: '',
   };
 
   const {
@@ -52,7 +56,7 @@ export default function CreateEventFormUnified({ onClose, onSuccess }: CreateEve
     hasUnsavedChanges,
     updateData,
     clearDraft,
-  } = useDraftManager('community_event_draft', initialData, []);
+  } = useDraftManager('event', initialData, []);
 
   // Image management
   const { images, pickImages, removeImage } = useImageManager(5);
@@ -80,16 +84,50 @@ export default function CreateEventFormUnified({ onClose, onSuccess }: CreateEve
     { id: 'other', label: 'Other', icon: 'ellipsis-horizontal', color: '#6B7280', description: 'Something else' },
   ];
 
+  // ✅ FIXED: Business logic extracted to service
   const validateForm = (): boolean => {
-    if (!validateRequired(data.title, 'a title for your event')) return false;
-    if (!validateLength(data.title, 'Title', 5, 100)) return false;
-    if (!validateRequired(data.description, 'a description for your event')) return false;
-    if (!validateLength(data.description, 'Description', 10, 500)) return false;
-    if (!validateRequired(data.location, 'a location for your event')) return false;
-    if (!validateRequired(data.city, 'a city for your event')) return false;
-    if (!validateRequired(data.startDate, 'a start date for your event')) return false;
-    if (!validateRequired(data.endDate, 'an end date for your event')) return false;
-    if (data.maxAttendees && !validateNumber(data.maxAttendees, 'Max Attendees')) return false;
+    const validationRules = {
+      title: { required: true, minLength: 5, maxLength: 100 },
+      description: { required: true, minLength: 10, maxLength: 500 },
+      location: { required: true },
+      city: { required: true },
+      startDate: { required: true },
+      endDate: { required: true },
+      maxAttendees: { required: false, min: 1 },
+      latitude: { required: false, custom: (val: any) => val && isNaN(Number(val)) ? 'Invalid latitude' : null },
+      longitude: { required: false, custom: (val: any) => val && isNaN(Number(val)) ? 'Invalid longitude' : null },
+    };
+
+    const result = advancedFeaturesService.utilities.formValidation.validateFields(data, validationRules);
+    
+    if (!result.isValid && result.firstError) {
+      Alert.alert('Validation Error', result.firstError);
+      return false;
+    }
+
+    // Validate date range
+    const dateRangeResult = advancedFeaturesService.utilities.formValidation.validateDateRange(
+      data.startDate,
+      data.endDate,
+      'date'
+    );
+    if (!dateRangeResult.isValid && dateRangeResult.error) {
+      Alert.alert('Validation Error', dateRangeResult.error);
+      return false;
+    }
+
+    // Validate coordinates if provided
+    if (data.latitude && data.longitude) {
+      const coordResult = advancedFeaturesService.utilities.formValidation.validateCoordinates({
+        lat: Number(data.latitude),
+        lng: Number(data.longitude),
+      });
+      if (!coordResult.isValid && coordResult.error) {
+        Alert.alert('Validation Error', coordResult.error);
+        return false;
+      }
+    }
+
     return true;
   };
 
@@ -97,7 +135,7 @@ export default function CreateEventFormUnified({ onClose, onSuccess }: CreateEve
     if (!validateForm() || !currentUser) return;
 
     try {
-      const eventData: Omit<CommunityEvent, 'id' | 'createdAt' | 'currentAttendees' | 'attendees'> = {
+      const eventData: Omit<CommunityEvent, 'id'> = {
         organizerId: currentUser.id,
         organizerName: currentUser.name,
         title: data.title.trim(),
@@ -108,14 +146,20 @@ export default function CreateEventFormUnified({ onClose, onSuccess }: CreateEve
         location: {
           address: data.location.trim(),
           city: data.city.trim(),
+          coordinates: (data.latitude && data.longitude) ? { latitude: Number(data.latitude), longitude: Number(data.longitude) } : undefined,
         },
         maxAttendees: data.maxAttendees ? Number(data.maxAttendees) : undefined,
         isPublic: data.isPublic,
         images: data.images,
-        status: 'upcoming' as const,
+        coverImage: data.coverImage || undefined,
+        status: 'upcoming',
+        currentAttendees: 0,
+        attendees: [],
+        createdAt: new Date(),
+        updatedAt: new Date(),
       };
 
-      const eventId = await communityService.createEvent(eventData);
+      const eventId = await eventsApi.createEvent(eventData);
       await clearDraft();
       onSuccess(eventId);
     } catch (error) {
@@ -224,6 +268,40 @@ export default function CreateEventFormUnified({ onClose, onSuccess }: CreateEve
           required
           icon="time"
         />
+
+        {/* Quick Picks */}
+        <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+          <TouchableOpacity onPress={() => {
+            const d = new Date(); d.setHours(18,0,0,0);
+            updateData({ startDate: d.toISOString().slice(0,16).replace('T',' ') });
+          }}>
+            <Text style={{ color: colors.primary }}>Tonight 6PM</Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={() => {
+            const d = new Date(); d.setDate(d.getDate()+1); d.setHours(18,0,0,0);
+            updateData({ startDate: d.toISOString().slice(0,16).replace('T',' ') });
+          }}>
+            <Text style={{ color: colors.primary }}>Tomorrow 6PM</Text>
+          </TouchableOpacity>
+        </View>
+
+        <UnifiedFormInput
+          label="Latitude (Optional)"
+          value={data.latitude}
+          onChangeText={(latitude) => updateData({ latitude })}
+          placeholder="e.g., 37.7749"
+          keyboardType="numeric"
+          icon="navigate"
+        />
+
+        <UnifiedFormInput
+          label="Longitude (Optional)"
+          value={data.longitude}
+          onChangeText={(longitude) => updateData({ longitude })}
+          placeholder="e.g., -122.4194"
+          keyboardType="numeric"
+          icon="navigate"
+        />
       </UnifiedFormSection>
 
       {/* Event Settings */}
@@ -255,7 +333,6 @@ export default function CreateEventFormUnified({ onClose, onSuccess }: CreateEve
         title="Photos"
         subtitle="Add photos to promote your event"
         icon="camera"
-        isLast
       >
         <UnifiedImageGrid
           images={data.images}
@@ -264,6 +341,24 @@ export default function CreateEventFormUnified({ onClose, onSuccess }: CreateEve
           maxImages={5}
         />
       </UnifiedFormSection>
+
+      {/* Cover Image */}
+      <UnifiedFormSection
+        title="Cover Image"
+        subtitle="Optional featured image for your event"
+        icon="image"
+        isLast
+      >
+        <UnifiedFormInput
+          label="Cover Image URL (Optional)"
+          value={data.coverImage}
+          onChangeText={(coverImage) => updateData({ coverImage })}
+          placeholder="https://..."
+          icon="link"
+        />
+      </UnifiedFormSection>
     </UnifiedFormLayout>
   );
-}
+});
+
+export default CreateEventFormUnified;

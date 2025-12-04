@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, Button, StyleSheet } from 'react-native';
-import CurrencyConverter from '../utils/currencyConverter';
+import { useEnhancedCurrencyService } from '../hooks/useEnhancedCurrencyService';
 
 type Props = {
   from: string;
@@ -8,17 +8,39 @@ type Props = {
   compact?: boolean;
 };
 
-const converter = new CurrencyConverter('your_api_key'); // Replace with actual key
+// Use the consolidated currency service for rates
 
 const ExchangeRateDisplay = ({ from, to, compact = false }: Props) => {
   const [rate, setRate] = useState<number | null>(null);
+  const enhancedCurrencyService = useEnhancedCurrencyService();
 
   useEffect(() => {
-    converter.getExchangeRate(from, to).then(setRate);
-  }, [from, to]);
+    if (!enhancedCurrencyService) {
+      setRate(null);
+      return;
+    }
+    let isMounted = true;
+    enhancedCurrencyService.getExchangeRate(from, to)
+      .then((value) => {
+        if (isMounted) {
+          setRate(value);
+        }
+      })
+      .catch(() => {
+        if (isMounted) {
+          setRate(null);
+        }
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, [from, to, enhancedCurrencyService]);
 
   const refresh = () => {
-    converter.getExchangeRate(from, to).then(setRate);
+    if (!enhancedCurrencyService) {
+      return;
+    }
+    enhancedCurrencyService.getExchangeRate(from, to).then(setRate).catch(() => setRate(null));
   };
 
   if (compact) {

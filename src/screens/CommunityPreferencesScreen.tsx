@@ -3,7 +3,7 @@ import { View, Text, Pressable, ScrollView, TextInput, Alert } from 'react-nativ
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
-import { useUserStore } from '../state/useUserStore';
+import { useProfileStore } from '../state/stores/useProfileStore';
 import { useNavigation } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
 import TopBar from '../components/TopBar';
@@ -11,7 +11,7 @@ import Animated, { FadeInUp } from 'react-native-reanimated';
 
 export default function CommunityPreferencesScreen() {
   const { colors, isDark } = useTheme();
-  const { settings, setSettings, deleteCommunitySearch, saveCommunitySearch } = useUserStore();
+  const { settings, setSettings, deleteCommunitySearch, saveCommunitySearch } = useProfileStore();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   
@@ -219,16 +219,12 @@ export default function CommunityPreferencesScreen() {
       <TopBar
         variant="screen"
         title="Community Preferences"
-        showBack={true}
-        showSettings={true}
-        showProfile={false}
-        showNotifications={false}
       />
 
       <ScrollView 
         style={{ flex: 1 }}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 100 }}
+        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 100, paddingTop: 24 }}
       >
         {/* Default Settings */}
         <CommunitySection
@@ -274,25 +270,42 @@ export default function CommunityPreferencesScreen() {
         >
           {(prefs.savedSearches || []).length > 0 ? (
             (prefs.savedSearches || []).map((search) => (
-              <View key={search.id} className="flex-row items-center justify-between py-3 border-b border-gray-200 dark:border-gray-700" style={{ borderColor: colors.border }}>
-                <View className="flex-row items-center flex-1">
+              <View
+                key={search.id}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  paddingVertical: 12,
+                  borderBottomWidth: 1,
+                  borderColor: colors.border,
+                }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
                   <View 
-                    className="w-8 h-8 rounded-full items-center justify-center mr-3"
-                    style={{ backgroundColor: colors.secondary + '20' }}
+                    style={{
+                      width: 32,
+                      height: 32,
+                      borderRadius: 16,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      marginRight: 12,
+                      backgroundColor: colors.secondary + '20',
+                    }}
                   >
                     <Ionicons name="search" size={16} color={colors.secondary} />
                   </View>
-                  <View className="flex-1">
-                    <Text className="font-medium" style={{ color: colors.textPrimary }}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontWeight: '500', color: colors.textPrimary }}>
                       {search.name}
                     </Text>
-                    <Text className="text-sm mt-1" style={{ color: colors.textSecondary }}>
+                    <Text style={{ fontSize: 14, marginTop: 4, color: colors.textSecondary }}>
                       Tab: {search.tab.charAt(0).toUpperCase() + search.tab.slice(1)}
                     </Text>
                   </View>
                 </View>
                 
-                <Pressable
+                  <Pressable
                   onPress={() => Alert.alert(
                     'Delete Search',
                     `Are you sure you want to delete "${search.name}"?`,
@@ -305,22 +318,26 @@ export default function CommunityPreferencesScreen() {
                       }
                     ]
                   )}
-                  className="px-3 py-1 rounded-full"
-                  style={{ backgroundColor: colors.error + '20' }}
+                  style={{
+                    paddingHorizontal: 12,
+                    paddingVertical: 4,
+                    borderRadius: 999,
+                    backgroundColor: colors.error + '20',
+                  }}
                 >
-                  <Text className="text-xs font-medium" style={{ color: colors.error }}>
+                  <Text style={{ fontSize: 12, fontWeight: '500', color: colors.error }}>
                     Delete
                   </Text>
                 </Pressable>
               </View>
             ))
           ) : (
-            <View className="py-8 items-center">
+            <View style={{ paddingVertical: 32, alignItems: 'center' }}>
               <Ionicons name="bookmark-outline" size={48} color={colors.textTertiary} />
-              <Text className="text-lg font-medium mt-4" style={{ color: colors.textSecondary }}>
+              <Text style={{ fontSize: 18, fontWeight: '500', marginTop: 16, color: colors.textSecondary }}>
                 No saved searches
               </Text>
-              <Text className="text-sm text-center mt-2" style={{ color: colors.textTertiary }}>
+              <Text style={{ fontSize: 14, textAlign: 'center', marginTop: 8, color: colors.textTertiary }}>
                 Save your favorite community searches to access them quickly
               </Text>
             </View>
@@ -333,8 +350,8 @@ export default function CommunityPreferencesScreen() {
           icon="add-circle"
           color={colors.success}
         >
-          <View className="mb-4">
-            <Text className="text-sm font-medium mb-3" style={{ color: colors.textSecondary }}>
+          <View style={{ marginBottom: 16 }}>
+            <Text style={{ fontSize: 14, fontWeight: '500', marginBottom: 12, color: colors.textSecondary }}>
               Search Name
             </Text>
             <TextInput
@@ -342,33 +359,39 @@ export default function CommunityPreferencesScreen() {
               onChangeText={setNewSearchName}
               placeholder="Enter search name"
               placeholderTextColor={colors.textTertiary}
-              className="py-3 px-4 rounded-xl mb-4"
               style={{ 
                 backgroundColor: colors.input,
                 borderWidth: 1,
                 borderColor: colors.border,
-                color: colors.textPrimary
+                color: colors.textPrimary,
+                paddingVertical: 12,
+                paddingHorizontal: 16,
+                borderRadius: 12,
+                marginBottom: 16,
               }}
             />
             
-            <Text className="text-sm font-medium mb-3" style={{ color: colors.textSecondary }}>
+            <Text style={{ fontSize: 14, fontWeight: '500', marginBottom: 12, color: colors.textSecondary }}>
               Tab
             </Text>
-            <View className="flex-row gap-2 flex-wrap mb-4">
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 16 }}>
               {(['feed', 'members', 'leaderboard', 'marketplace', 'rooms'] as const).map(tab => (
                 <Pressable 
                   key={tab} 
                   onPress={() => setSelectedTab(tab)}
-                  className="py-2 px-4 rounded-xl"
                   style={{ 
+                    paddingVertical: 8,
+                    paddingHorizontal: 16,
+                    borderRadius: 12,
                     backgroundColor: selectedTab === tab ? colors.success : colors.surface,
                     borderWidth: 1,
                     borderColor: selectedTab === tab ? colors.success : colors.border
                   }}
                 >
                   <Text 
-                    className="font-medium text-sm"
                     style={{ 
+                      fontSize: 14,
+                      fontWeight: '500',
                       color: selectedTab === tab ? colors.textInverse : colors.textPrimary
                     }}
                   >
@@ -380,10 +403,15 @@ export default function CommunityPreferencesScreen() {
             
             <Pressable
               onPress={handleSaveSearch}
-              className="py-3 px-6 rounded-xl items-center"
-              style={{ backgroundColor: colors.success }}
+              style={{
+                paddingVertical: 12,
+                paddingHorizontal: 24,
+                borderRadius: 12,
+                alignItems: 'center',
+                backgroundColor: colors.success,
+              }}
             >
-              <Text className="text-white font-semibold">
+              <Text style={{ color: 'white', fontWeight: '600' }}>
                 Save Search
               </Text>
             </Pressable>

@@ -32,7 +32,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { format } from 'date-fns';
 import { useTheme } from '../context/ThemeContext';
 import { BoldCard, BoldActionButton } from '../components/UIComponents';
-import { UniversalReceiptData, UniversalReceiptItem } from '../services/UniversalReceiptParser';
+import type { UniversalReceiptData, UniversalReceiptItem, UniversalReceiptField, ReceiptData } from '../services/facade/advancedFeaturesService';
+import { advancedFeaturesService } from '../services/facade/advancedFeaturesService';
 
 interface InteractiveReceiptEditorProps {
   receiptData: UniversalReceiptData;
@@ -68,7 +69,16 @@ export default function InteractiveReceiptEditor({
     }));
   };
 
-  const handleItemEdit = (itemId: string, field: string, value: any) => {
+  type ItemField = 'name' | 'quantity' | 'unitPrice' | 'totalPrice' | 'category';
+  type ItemFieldValueMap = {
+    name: string;
+    quantity: number;
+    unitPrice: number;
+    totalPrice: number;
+    category: string;
+  };
+
+  const handleItemEdit = <K extends ItemField>(itemId: string, field: K, value: ItemFieldValueMap[K]) => {
     setEditedData(prev => ({
       ...prev,
       items: prev.items.map(item =>
@@ -76,10 +86,10 @@ export default function InteractiveReceiptEditor({
           ? {
               ...item,
               [field]: {
-                ...item[field as keyof UniversalReceiptItem],
+                ...(item[field] as UniversalReceiptField<ItemFieldValueMap[K]>),
                 value,
                 isUserEdited: true,
-              },
+              } as UniversalReceiptField<ItemFieldValueMap[K]>,
             }
           : item
       ),
@@ -94,7 +104,12 @@ export default function InteractiveReceiptEditor({
         confidence: 100,
         suggestions: [],
       },
-      price: {
+      unitPrice: {
+        value: 0,
+        confidence: 100,
+        suggestions: [],
+      },
+      totalPrice: {
         value: 0,
         confidence: 100,
         suggestions: [],
@@ -108,8 +123,7 @@ export default function InteractiveReceiptEditor({
         confidence: 100,
         suggestions: [],
       },
-      lineNumber: editedData.items.length,
-      isUserAdded: true,
+      lineConfidence: 100,
     };
 
     setEditedData(prev => ({
@@ -154,11 +168,12 @@ export default function InteractiveReceiptEditor({
     label: string,
     field: string,
     value: any,
-    confidence: number,
+    confidence: number | undefined,
     suggestions: any[] = [],
     type: 'text' | 'number' | 'date' = 'text'
   ) => {
     const isActive = activeField === field;
+    const confidenceValue = confidence ?? 100;
     const hasSuggestions = suggestions.length > 0;
 
     return (
@@ -169,13 +184,13 @@ export default function InteractiveReceiptEditor({
           </Text>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
             <Ionicons
-              name={getConfidenceIcon(confidence)}
+              name={getConfidenceIcon(confidenceValue)}
               size={16}
-              color={getConfidenceColor(confidence)}
+              color={getConfidenceColor(confidenceValue)}
               style={{ marginRight: 4 }}
             />
-            <Text style={{ color: getConfidenceColor(confidence), fontSize: 12 }}>
-              {confidence}%
+            <Text style={{ color: getConfidenceColor(confidenceValue), fontSize: 12 }}>
+              {confidenceValue}%
             </Text>
           </View>
         </View>
@@ -191,7 +206,9 @@ export default function InteractiveReceiptEditor({
           }}
         >
           <Text style={{ color: colors.text, fontSize: 16 }}>
-            {type === 'date' ? format(value, 'MMM dd, yyyy') : String(value)}
+            {type === 'date'
+              ? format(value instanceof Date ? value : new Date(value), 'MMM dd, yyyy')
+              : String(value)}
           </Text>
         </TouchableOpacity>
 
@@ -262,7 +279,6 @@ export default function InteractiveReceiptEditor({
   };
 
   const renderItemEditor = (item: UniversalReceiptItem) => {
-    const isUserAdded = item.isUserAdded;
     const isUserEdited = item.isUserEdited;
 
     return (
@@ -272,9 +288,6 @@ export default function InteractiveReceiptEditor({
             Item {editedData.items.indexOf(item) + 1}
           </Text>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            {isUserAdded && (
-              <Ionicons name="add-circle" size={16} color={colors.success} style={{ marginRight: 4 }} />
-            )}
             {isUserEdited && (
               <Ionicons name="create" size={16} color={colors.warning} style={{ marginRight: 4 }} />
             )}
@@ -327,8 +340,8 @@ export default function InteractiveReceiptEditor({
               Price
             </Text>
             <TextInput
-              value={String(item.price.value)}
-              onChangeText={(text) => handleItemEdit(item.id, 'price', parseFloat(text) || 0)}
+              value={String(item.totalPrice.value)}
+              onChangeText={(text) => handleItemEdit(item.id, 'totalPrice', parseFloat(text) || 0)}
               keyboardType="numeric"
               style={{
                 borderWidth: 1,
@@ -355,33 +368,43 @@ export default function InteractiveReceiptEditor({
   };
 
   const calculateTotal = () => {
-    return editedData.items.reduce((sum, item) => sum + (item.price.value * item.quantity.value), 0);
+    return editedData.items.reduce((sum, item) => sum + (item.totalPrice?.value ?? 0), 0);
   };
+
+  const toReceiptData = (data: UniversalReceiptData): ReceiptData => ({
+    merchant: data.merchant.value,
+    date:
+      data.date.value instanceof Date
+        ? data.date.value.toISOString()
+        : new Date(data.date.value).toISOString(),
+    total: data.total.value,
+    subtotal: data.subtotal.value,
+    tax: data.tax.value,
+    tip: data.tip.value,
+    items: data.items.map((item) => ({
+      id: item.id,
+      name: item.name.value,
+      price: item.totalPrice.value,
+      quantity: item.quantity.value,
+      category: item.category.value,
+    })),
+  });
 
   const validateData = () => {
     const errors: string[] = [];
-
-    if (!editedData.merchant.value || editedData.merchant.value === 'Unknown Store') {
-      errors.push('Please enter a merchant name');
+    if (!editedData.merchant.value?.trim()) {
+      errors.push('Merchant name is required.');
     }
-
-    if (editedData.total.value <= 0) {
-      errors.push('Please enter a valid total amount');
+    if (!editedData.total.value || editedData.total.value <= 0) {
+      errors.push('Total amount must be greater than zero.');
     }
-
-    if (editedData.items.length === 0) {
-      errors.push('Please add at least one item');
+    if (!editedData.items.length) {
+      errors.push('Please add at least one item.');
     }
-
-    const calculatedTotal = calculateTotal();
-    if (Math.abs(calculatedTotal - editedData.total.value) > 0.01) {
-      errors.push(`Total mismatch: calculated ${calculatedTotal.toFixed(2)} vs entered ${editedData.total.value.toFixed(2)}`);
-    }
-
     return errors;
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     const errors = validateData();
     if (errors.length > 0) {
       Alert.alert('Validation Errors', errors.join('\n'));
@@ -399,6 +422,11 @@ export default function InteractiveReceiptEditor({
     };
 
     onSave(finalData);
+
+    // Kick off background validation (non-blocking)
+    advancedFeaturesService.receipt.validation
+      .validateReceiptData(toReceiptData(finalData))
+      .catch(() => undefined);
   };
 
   return (
@@ -408,17 +436,12 @@ export default function InteractiveReceiptEditor({
           Review Receipt Data
         </Text>
 
-        <Text style={{ color: colors.textSecondary, fontSize: 14, marginBottom: 16 }}>
-          Confidence: {editedData.overallConfidence}% • Strategy: {editedData.parsingStrategy}
-        </Text>
-
         {/* Basic Information */}
-        {renderFieldEditor('Merchant', 'merchant', editedData.merchant.value, editedData.merchant.confidence, editedData.merchant.suggestions)}
-        {renderFieldEditor('Date', 'date', editedData.date.value, editedData.date.confidence, editedData.date.suggestions, 'date')}
-        {renderFieldEditor('Total', 'total', editedData.total.value, editedData.total.confidence, editedData.total.suggestions, 'number')}
-        {renderFieldEditor('Subtotal', 'subtotal', editedData.subtotal.value, editedData.subtotal.confidence, [], 'number')}
-        {renderFieldEditor('Tax', 'tax', editedData.tax.value, editedData.tax.confidence, [], 'number')}
-        {renderFieldEditor('Payment Method', 'paymentMethod', editedData.paymentMethod.value, editedData.paymentMethod.confidence, editedData.paymentMethod.suggestions)}
+        {renderFieldEditor('Merchant', 'merchant', editedData.merchant.value, editedData.merchant.confidence ?? 100, editedData.merchant.suggestions)}
+        {renderFieldEditor('Date', 'date', editedData.date.value, editedData.date.confidence ?? 100, editedData.date.suggestions, 'date')}
+        {renderFieldEditor('Total', 'total', editedData.total.value, editedData.total.confidence ?? 100, editedData.total.suggestions, 'number')}
+        {renderFieldEditor('Subtotal', 'subtotal', editedData.subtotal.value, editedData.subtotal.confidence ?? 100, [], 'number')}
+        {renderFieldEditor('Tax', 'tax', editedData.tax.value, editedData.tax.confidence ?? 100, [], 'number')}
 
         {/* Items */}
         <View style={{ marginTop: 16 }}>
@@ -457,15 +480,6 @@ export default function InteractiveReceiptEditor({
           </Text>
         </BoldCard>
 
-        {/* Raw Text (for debugging) */}
-        <BoldCard style={{ marginTop: 16 }}>
-          <Text style={{ color: colors.text, fontSize: 16, fontWeight: '600', marginBottom: 8 }}>
-            Raw OCR Text
-          </Text>
-          <Text style={{ color: colors.textSecondary, fontSize: 12, fontFamily: 'monospace' }}>
-            {editedData.rawText}
-          </Text>
-        </BoldCard>
       </ScrollView>
 
       {/* Bottom Actions */}

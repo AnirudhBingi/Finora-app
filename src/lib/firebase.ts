@@ -1,11 +1,11 @@
 import { initializeApp, getApps, getApp, FirebaseApp } from "firebase/app";
-import { getAuth, Auth, connectAuthEmulator, initializeAuth } from "firebase/auth";
+import { getAuth as getFirebaseAuth, Auth, connectAuthEmulator, initializeAuth } from "firebase/auth";
 // Note: getReactNativePersistence may not be available in all Firebase versions
 // @ts-ignore - TypeScript definitions may not include this export
 import { getReactNativePersistence } from "firebase/auth";
-import { getFirestore, Firestore, connectFirestoreEmulator } from "firebase/firestore";
-import { getStorage, FirebaseStorage, connectStorageEmulator } from "firebase/storage";
-import { getFunctions, Functions, connectFunctionsEmulator } from "firebase/functions";
+import { getFirestore as getFirebaseFirestore, Firestore, connectFirestoreEmulator } from "firebase/firestore";
+import { getStorage as getFirebaseStorage, FirebaseStorage, connectStorageEmulator } from "firebase/storage";
+import { getFunctions as getFirebaseFunctions, Functions, connectFunctionsEmulator } from "firebase/functions";
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getFirebaseConfig, isDevelopment } from '../config/env';
 
@@ -85,31 +85,106 @@ class FirebaseManager {
   }
 
   /**
+   * Initialize all Firebase services in parallel for faster startup
+   * This is called automatically on first access to any service
+   */
+  private async initializeServicesInParallel(): Promise<void> {
+    if (this._auth && this._firestore && this._storage && this._functions) {
+      return; // Already initialized
+    }
+
+    const app = this.app; // Ensure app is initialized first
+    const initPromises: Promise<void>[] = [];
+
+    // Initialize Auth
+    if (!this._auth) {
+      initPromises.push(
+        (async () => {
+          try {
+            this._auth = initializeAuth(app, {
+              persistence: getReactNativePersistence(AsyncStorage)
+            });
+            if (isDevelopment()) {
+              console.log('✅ Firebase Auth initialized with React Native persistence');
+            }
+          } catch (initError) {
+            try {
+              this._auth = getFirebaseAuth(app);
+              if (isDevelopment()) {
+                console.log('✅ Firebase Auth initialized');
+              }
+            } catch (error) {
+              if (isDevelopment()) {
+                console.error('❌ Firebase Auth initialization failed:', initError || error);
+              }
+              throw (initError || error);
+            }
+          }
+        })()
+      );
+    }
+
+    // Initialize Firestore
+    if (!this._firestore) {
+      initPromises.push(
+        (async () => {
+          this._firestore = getFirebaseFirestore(app);
+          if (isDevelopment()) {
+            console.log('✅ Firestore initialized');
+          }
+        })()
+      );
+    }
+
+    // Initialize Storage
+    if (!this._storage) {
+      initPromises.push(
+        (async () => {
+          this._storage = getFirebaseStorage(app);
+          if (isDevelopment()) {
+            console.log('✅ Firebase Storage initialized');
+          }
+        })()
+      );
+    }
+
+    // Initialize Functions
+    if (!this._functions) {
+      initPromises.push(
+        (async () => {
+          this._functions = getFirebaseFunctions(app, 'us-central1');
+          if (isDevelopment()) {
+            console.log('✅ Firebase Functions initialized (region: us-central1)');
+          }
+        })()
+      );
+    }
+
+    // Wait for all services to initialize in parallel
+    await Promise.all(initPromises);
+    if (isDevelopment()) {
+      console.log('✅ All Firebase services initialized in parallel');
+    }
+  }
+
+  /**
    * Get Firebase Auth instance with lazy initialization
    */
   get auth(): Auth {
     if (!this._auth) {
-      try {
-        // Try to get existing auth instance first
-        this._auth = getAuth(this.app);
+      // Initialize all services in parallel for better performance
+      this.initializeServicesInParallel().catch((error) => {
         if (isDevelopment()) {
-          console.log('✅ Firebase Auth initialized');
+          console.error('❌ Failed to initialize Firebase services:', error);
         }
-      } catch (error) {
-        // If getAuth fails, try initializeAuth with React Native persistence
-        try {
-          this._auth = initializeAuth(this.app, {
-            persistence: getReactNativePersistence(AsyncStorage)
-          });
-          if (isDevelopment()) {
-            console.log('✅ Firebase Auth initialized with React Native persistence');
-          }
-        } catch (initError) {
-          if (isDevelopment()) {
-            console.error('❌ Firebase Auth initialization failed:', initError);
-          }
-          throw initError;
-        }
+      });
+      // Fallback to synchronous initialization if parallel fails
+      try {
+        this._auth = initializeAuth(this.app, {
+          persistence: getReactNativePersistence(AsyncStorage)
+        });
+      } catch (initError) {
+        this._auth = getFirebaseAuth(this.app);
       }
     }
     return this._auth;
@@ -120,10 +195,10 @@ class FirebaseManager {
    */
   get firestore(): Firestore {
     if (!this._firestore) {
-      this._firestore = getFirestore(this.app);
-      if (isDevelopment()) {
-        console.log('✅ Firestore initialized');
-      }
+      this.initializeServicesInParallel().catch(() => {
+        // Fallback handled in getter
+      });
+      this._firestore = getFirebaseFirestore(this.app);
     }
     return this._firestore;
   }
@@ -133,23 +208,24 @@ class FirebaseManager {
    */
   get storage(): FirebaseStorage {
     if (!this._storage) {
-      this._storage = getStorage(this.app);
-      if (isDevelopment()) {
-        console.log('✅ Firebase Storage initialized');
-      }
+      this.initializeServicesInParallel().catch(() => {
+        // Fallback handled in getter
+      });
+      this._storage = getFirebaseStorage(this.app);
     }
     return this._storage;
   }
 
   /**
    * Get Firebase Functions instance with lazy initialization
+   * IMPORTANT: Functions are deployed to us-central1 region
    */
   get functions(): Functions {
     if (!this._functions) {
-      this._functions = getFunctions(this.app);
-      if (isDevelopment()) {
-        console.log('✅ Firebase Functions initialized');
-      }
+      this.initializeServicesInParallel().catch(() => {
+        // Fallback handled in getter
+      });
+      this._functions = getFirebaseFunctions(this.app, 'us-central1');
     }
     return this._functions;
   }
@@ -215,12 +291,22 @@ class FirebaseManager {
 // Create singleton instance
 const firebaseManager = FirebaseManager.getInstance();
 
-// Export initialized instances for direct use
-export const app = firebaseManager.app;
-export const auth = firebaseManager.auth;
-export const firestore = firebaseManager.firestore;
-export const storage = firebaseManager.storage;
-export const functions = firebaseManager.functions;
+// Export instances via getters to avoid eager initialization on import
+export function getFirebaseApp(): FirebaseApp {
+  return firebaseManager.app;
+}
+export function getAuth(): Auth {
+  return firebaseManager.auth;
+}
+export function getFirestore(): Firestore {
+  return firebaseManager.firestore;
+}
+export function getStorage(): FirebaseStorage {
+  return firebaseManager.storage;
+}
+export function getFunctions(): Functions {
+  return firebaseManager.functions;
+}
 
 // Export manager for advanced usage
 export { firebaseManager };

@@ -14,6 +14,10 @@ interface EmptyDashboardStateProps {
   onCreateExpense: () => void;
   onViewGuide: () => void;
   onViewChecklist: () => void;
+  onCreateGroup?: () => void;
+  onExploreChores?: () => void;
+  onExploreCommunity?: () => void;
+  onSetupBudget?: () => void;
 }
 
 export default function EmptyDashboardState({
@@ -22,8 +26,12 @@ export default function EmptyDashboardState({
   onCreateExpense,
   onViewGuide,
   onViewChecklist,
+  onCreateGroup,
+  onExploreChores,
+  onExploreCommunity,
+  onSetupBudget,
 }: EmptyDashboardStateProps) {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
 
   return (
     <Animated.View 
@@ -39,8 +47,18 @@ export default function EmptyDashboardState({
         />
       </View>
 
-      {/* Welcome Message */}
+      {/* Welcome Message with Enhanced Visual Design */}
       <View style={styles.messageContainer}>
+        <LinearGradient
+          colors={isDark ? ['#6366F1', '#8B5CF6'] : ['#4F46E5', '#7C3AED']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.welcomeBadge}
+        >
+          <Ionicons name="sparkles" size={20} color="white" />
+          <Text style={styles.welcomeBadgeText}>New User</Text>
+        </LinearGradient>
+        
         <Text style={[styles.title, { color: colors.textPrimary }]}>
           Welcome{userName ? `, ${userName}` : ''}! 🎉
         </Text>
@@ -50,6 +68,16 @@ export default function EmptyDashboardState({
         <Text style={[styles.description, { color: colors.textTertiary }]}>
           You're all set up! Now it's time to take your first steps toward smarter expense management.
         </Text>
+        
+        {/* Progress Indicator */}
+        <View style={[styles.progressContainer, { backgroundColor: colors.surfaceVariant }]}>
+          <View style={styles.progressBar}>
+            <View style={[styles.progressFill, { backgroundColor: colors.primary, width: '25%' }]} />
+          </View>
+          <Text style={[styles.progressText, { color: colors.textTertiary }]}>
+            Complete your setup to unlock all features
+          </Text>
+        </View>
       </View>
 
       {/* Quick Actions */}
@@ -58,12 +86,48 @@ export default function EmptyDashboardState({
           Quick Start Actions
         </Text>
 
-        {/* Primary Actions */}
+        {/* Row 1: Main Card - Finora Community */}
+        {onExploreCommunity && (
+          <TouchableOpacity
+            style={[styles.mainCard, { backgroundColor: colors.surface }]}
+            onPress={onExploreCommunity}
+            activeOpacity={0.8}
+            accessible={true}
+            accessibilityLabel="Explore Finora Community"
+            accessibilityRole="button"
+            accessibilityHint="Connect with others nearby and discover shared interests"
+          >
+            <LinearGradient
+              colors={['#EC4899', '#8B5CF6']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.actionIconContainer}
+            >
+              <Ionicons name="people-circle" size={32} color="white" />
+            </LinearGradient>
+            <Text style={[styles.mainCardTitle, { color: colors.textPrimary }]}>
+              Finora Community
+            </Text>
+            <Text style={[styles.mainCardDescription, { color: colors.textTertiary }]}>
+              Connect with others nearby and discover shared interests
+            </Text>
+            <View style={[styles.actionButton, { backgroundColor: '#EC4899' }]}>
+              <Text style={styles.actionButtonText}>Explore Community</Text>
+              <Ionicons name="arrow-forward" size={16} color="white" />
+            </View>
+          </TouchableOpacity>
+        )}
+
+        {/* Row 2: Add Friends | Create Groups */}
         <View style={styles.primaryActions}>
           <TouchableOpacity
             style={[styles.primaryActionCard, { backgroundColor: colors.surface }]}
             onPress={onAddFriend}
             activeOpacity={0.8}
+            accessible={true}
+            accessibilityLabel="Add Your First Friend"
+            accessibilityRole="button"
+            accessibilityHint="Start splitting expenses with friends"
           >
             <LinearGradient
               colors={['#60A5FA', '#A78BFA']}
@@ -85,31 +149,120 @@ export default function EmptyDashboardState({
             </View>
           </TouchableOpacity>
 
+          {onCreateGroup && (
+            <TouchableOpacity
+              style={[styles.primaryActionCard, { backgroundColor: colors.surface }]}
+              onPress={onCreateGroup}
+              activeOpacity={0.8}
+              accessible={true}
+              accessibilityLabel="Create Groups"
+              accessibilityRole="button"
+              accessibilityHint="Organize expenses for chores, billchop and more"
+            >
+              <LinearGradient
+                colors={['#F59E0B', '#EF4444']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.actionIconContainer}
+              >
+                <Ionicons name="people" size={28} color="white" />
+              </LinearGradient>
+              <Text style={[styles.actionTitle, { color: colors.textPrimary }]}>
+                Create Groups
+              </Text>
+              <Text style={[styles.actionDescription, { color: colors.textTertiary }]}>
+                Organize expenses for chores, billchop & more
+              </Text>
+              <View style={[styles.actionButton, { backgroundColor: '#F59E0B' }]}>
+                <Text style={styles.actionButtonText}>Create Group</Text>
+                <Ionicons name="arrow-forward" size={16} color="white" />
+              </View>
+            </TouchableOpacity>
+          )}
+        </View>
+
+        {/* Row 3: Personal Finance | Chop Bills */}
+        <View style={styles.primaryActions}>
+          {onSetupBudget && (
+            <TouchableOpacity
+              style={[styles.primaryActionCard, { backgroundColor: colors.surface }]}
+              onPress={onSetupBudget}
+              activeOpacity={0.8}
+            >
+              <LinearGradient
+                colors={['#10B981', '#06B6D4']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.actionIconContainer}
+              >
+                <Ionicons name="wallet" size={28} color="white" />
+              </LinearGradient>
+              <Text style={[styles.actionTitle, { color: colors.textPrimary }]}>
+                Personal Finance
+              </Text>
+              <Text style={[styles.actionDescription, { color: colors.textTertiary }]}>
+                Manage finances across local and home
+              </Text>
+              <View style={[styles.actionButton, { backgroundColor: '#10B981' }]}>
+                <Text style={styles.actionButtonText}>View Finance</Text>
+                <Ionicons name="arrow-forward" size={16} color="white" />
+              </View>
+            </TouchableOpacity>
+          )}
+
           <TouchableOpacity
             style={[styles.primaryActionCard, { backgroundColor: colors.surface }]}
             onPress={onCreateExpense}
             activeOpacity={0.8}
           >
             <LinearGradient
-              colors={['#10B981', '#06B6D4']}
+              colors={['#6366F1', '#8B5CF6']}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
               style={styles.actionIconContainer}
             >
-              <Ionicons name="add-circle" size={28} color="white" />
+              <Ionicons name="receipt" size={28} color="white" />
             </LinearGradient>
             <Text style={[styles.actionTitle, { color: colors.textPrimary }]}>
-              Create First Expense
+              Chop Bills Like a Pro
             </Text>
             <Text style={[styles.actionDescription, { color: colors.textTertiary }]}>
-              Track and split your expenses
+              Split expenses smartly & fairly
             </Text>
-            <View style={[styles.actionButton, { backgroundColor: '#10B981' }]}>
-              <Text style={styles.actionButtonText}>Add Expense</Text>
+            <View style={[styles.actionButton, { backgroundColor: '#6366F1' }]}>
+              <Text style={styles.actionButtonText}>Chop Bills</Text>
               <Ionicons name="arrow-forward" size={16} color="white" />
             </View>
           </TouchableOpacity>
         </View>
+
+        {/* Row 4: Manage Chores */}
+        {onExploreChores && (
+          <TouchableOpacity
+            style={[styles.primaryActionCard, { backgroundColor: colors.surface, alignSelf: 'center', maxWidth: '48%' }]}
+            onPress={onExploreChores}
+            activeOpacity={0.8}
+          >
+            <LinearGradient
+              colors={['#8B5CF6', '#6366F1']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.actionIconContainer}
+            >
+              <Ionicons name="checkbox" size={28} color="white" />
+            </LinearGradient>
+            <Text style={[styles.actionTitle, { color: colors.textPrimary }]}>
+              Manage Chores
+            </Text>
+            <Text style={[styles.actionDescription, { color: colors.textTertiary }]}>
+              Track tasks with roommates
+            </Text>
+            <View style={[styles.actionButton, { backgroundColor: '#8B5CF6' }]}>
+              <Text style={styles.actionButtonText}>View Chores</Text>
+              <Ionicons name="arrow-forward" size={16} color="white" />
+            </View>
+          </TouchableOpacity>
+        )}
 
         {/* Secondary Actions */}
         <View style={styles.secondaryActions}>
@@ -157,18 +310,42 @@ export default function EmptyDashboardState({
         </View>
       </View>
 
-      {/* Tips */}
+      {/* Enhanced Tips Section with Multiple Tips */}
       <View style={[styles.tipsContainer, { backgroundColor: colors.surfaceVariant }]}>
-        <View style={styles.tipIconContainer}>
-          <Ionicons name="bulb" size={20} color="#F59E0B" />
+        <View style={styles.tipHeader}>
+          <Ionicons name="bulb" size={24} color="#F59E0B" />
+          <Text style={[styles.tipHeaderTitle, { color: colors.textPrimary }]}>
+            Quick Tips
+          </Text>
         </View>
-        <View style={styles.tipTextContainer}>
-          <Text style={[styles.tipTitle, { color: colors.textPrimary }]}>
-            Pro Tip
-          </Text>
-          <Text style={[styles.tipDescription, { color: colors.textTertiary }]}>
-            Add friends first, then you can easily create and split expenses together!
-          </Text>
+        
+        <View style={styles.tipsList}>
+          <View style={styles.tipItem}>
+            <View style={[styles.tipNumberBadge, { backgroundColor: colors.primary + '20' }]}>
+              <Text style={[styles.tipNumber, { color: colors.primary }]}>1</Text>
+            </View>
+            <Text style={[styles.tipItemText, { color: colors.textSecondary }]}>
+              Add friends first, then you can easily create and split expenses together!
+            </Text>
+          </View>
+          
+          <View style={styles.tipItem}>
+            <View style={[styles.tipNumberBadge, { backgroundColor: '#10B98120' }]}>
+              <Text style={[styles.tipNumber, { color: '#10B981' }]}>2</Text>
+            </View>
+            <Text style={[styles.tipItemText, { color: colors.textSecondary }]}>
+              Set up budgets to track your spending and stay on top of your finances
+            </Text>
+          </View>
+          
+          <View style={styles.tipItem}>
+            <View style={[styles.tipNumberBadge, { backgroundColor: '#8B5CF620' }]}>
+              <Text style={[styles.tipNumber, { color: '#8B5CF6' }]}>3</Text>
+            </View>
+            <Text style={[styles.tipItemText, { color: colors.textSecondary }]}>
+              Join the community to connect with others and discover shared interests
+            </Text>
+          </View>
         </View>
       </View>
     </Animated.View>
@@ -189,6 +366,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 32,
     paddingHorizontal: 20,
+    width: '100%',
+  },
+  welcomeBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 20,
+    marginBottom: 16,
+    gap: 6,
+  },
+  welcomeBadgeText: {
+    color: 'white',
+    fontSize: 12,
+    fontWeight: '600',
+    letterSpacing: 0.5,
   },
   title: {
     fontSize: 28,
@@ -207,6 +400,31 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     textAlign: 'center',
     maxWidth: 320,
+    marginBottom: 20,
+  },
+  progressContainer: {
+    width: '100%',
+    maxWidth: 320,
+    padding: 16,
+    borderRadius: 12,
+    marginTop: 8,
+  },
+  progressBar: {
+    width: '100%',
+    height: 6,
+    backgroundColor: 'rgba(0, 0, 0, 0.1)',
+    borderRadius: 3,
+    overflow: 'hidden',
+    marginBottom: 8,
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: 3,
+  },
+  progressText: {
+    fontSize: 12,
+    textAlign: 'center',
+    lineHeight: 16,
   },
   actionsContainer: {
     width: '100%',
@@ -224,6 +442,18 @@ const styles = StyleSheet.create({
     marginBottom: 16,
     flexWrap: 'wrap',
     justifyContent: 'center',
+  },
+  mainCard: {
+    width: '100%',
+    padding: 20,
+    borderRadius: 16,
+    alignItems: 'center',
+    marginBottom: 16,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.1,
+    shadowRadius: 12,
+    elevation: 4,
   },
   primaryActionCard: {
     flex: 1,
@@ -256,11 +486,23 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     textAlign: 'center',
   },
+  mainCardTitle: {
+    fontSize: 22,
+    fontWeight: '700',
+    marginBottom: 8,
+    textAlign: 'center',
+  },
   actionDescription: {
     fontSize: 13,
     textAlign: 'center',
     marginBottom: 16,
     lineHeight: 18,
+  },
+  mainCardDescription: {
+    fontSize: 15,
+    textAlign: 'center',
+    marginBottom: 20,
+    lineHeight: 20,
   },
   actionButton: {
     flexDirection: 'row',
@@ -307,32 +549,46 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   tipsContainer: {
-    flexDirection: 'row',
-    padding: 16,
-    borderRadius: 12,
-    gap: 12,
+    padding: 20,
+    borderRadius: 16,
     width: '100%',
     maxWidth: 500,
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.2)',
   },
-  tipIconContainer: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#FEF3C7',
+  tipHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 16,
+    gap: 8,
+  },
+  tipHeaderTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  tipsList: {
+    gap: 12,
+  },
+  tipItem: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+  },
+  tipNumberBadge: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',
+    flexShrink: 0,
   },
-  tipTextContainer: {
-    flex: 1,
+  tipNumber: {
+    fontSize: 12,
+    fontWeight: '700',
   },
-  tipTitle: {
-    fontSize: 14,
-    fontWeight: '600',
-    marginBottom: 4,
-  },
-  tipDescription: {
+  tipItemText: {
     fontSize: 13,
     lineHeight: 18,
+    flex: 1,
   },
 });
-

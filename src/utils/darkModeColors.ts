@@ -8,7 +8,7 @@
 
 export interface ColorAdjustmentOptions {
   isDark: boolean;
-  opacity?: number; // Optional opacity to append (e.g., '20' for 20%)
+  opacity?: number | string; // Optional opacity to append (e.g., '20' for 20%)
 }
 
 /**
@@ -45,10 +45,6 @@ const DARK_MODE_COLOR_MAP: Record<string, string> = {
   '#047857': '#059669', // Green 700 -> Green 600
   '#065F46': '#047857', // Green 800 -> Green 700
   
-  // Emeralds
-  '#10B981': '#34D399', // Emerald 500 -> Emerald 400
-  '#059669': '#10B981', // Emerald 600 -> Emerald 500
-  
   // Teals
   '#14B8A6': '#2DD4BF', // Teal 500 -> Teal 400
   '#0D9488': '#14B8A6', // Teal 600 -> Teal 500
@@ -74,10 +70,6 @@ const DARK_MODE_COLOR_MAP: Record<string, string> = {
   '#7C3AED': '#9333EA', // Purple 600 -> Purple 500
   '#6D28D9': '#7C3AED', // Purple 700 -> Purple 600
   '#5B21B6': '#6D28D9', // Purple 800 -> Purple 700
-  
-  // Violets
-  '#8B5CF6': '#A78BFA', // Violet 500 -> Violet 400
-  '#7C3AED': '#8B5CF6', // Violet 600 -> Violet 500
   
   // Fuchsias
   '#D946EF': '#E879F9', // Fuchsia 500 -> Fuchsia 400
@@ -111,9 +103,10 @@ export function adjustColorForDarkMode(
   options: ColorAdjustmentOptions
 ): string {
   const { isDark, opacity } = options;
+  const opacitySuffix = opacity === undefined ? '' : String(opacity);
   
   if (!isDark) {
-    return opacity ? `${color}${opacity}` : color;
+    return opacitySuffix ? `${color}${opacitySuffix}` : color;
   }
   
   // Normalize color to uppercase
@@ -123,7 +116,7 @@ export function adjustColorForDarkMode(
   const adjustedColor = DARK_MODE_COLOR_MAP[normalizedColor] || color;
   
   // Append opacity if provided
-  return opacity ? `${adjustedColor}${opacity}` : adjustedColor;
+  return opacitySuffix ? `${adjustedColor}${opacitySuffix}` : adjustedColor;
 }
 
 /**

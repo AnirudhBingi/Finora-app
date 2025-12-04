@@ -39,11 +39,11 @@ export interface BillchopWizardState {
   receiptMode: boolean;
   imageUri: string | null;
   
-  // Voice & AI
-  voiceText: string;
-  isVoiceInputActive: boolean;
   smartSuggestions: any[];
   showSuggestions: boolean;
+  
+  // Templates
+  availableTemplates: any[];
 }
 
 export interface BillchopWizardActions {
@@ -68,6 +68,9 @@ export interface BillchopWizardActions {
   
   // Smart features
   applySmartDefaults: (userId: string) => void;
+  
+  // Templates
+  setAvailableTemplates: (templates: any[]) => void;
 }
 
 export type UseBillchopWizardReturn = [BillchopWizardState, BillchopWizardActions];
@@ -110,11 +113,12 @@ export function useBillchopWizard(initialStep: WizardStep = 1): UseBillchopWizar
     receiptMode: false,
     imageUri: null,
     
-    // Voice & AI
-    voiceText: '',
-    isVoiceInputActive: false,
+    // Smart features
     smartSuggestions: [],
     showSuggestions: false,
+    
+    // Templates
+    availableTemplates: [],
   });
 
   // Navigation actions
@@ -231,10 +235,9 @@ export function useBillchopWizard(initialStep: WizardStep = 1): UseBillchopWizar
       templateName: '',
       receiptMode: false,
       imageUri: null,
-      voiceText: '',
-      isVoiceInputActive: false,
       smartSuggestions: [],
       showSuggestions: false,
+      availableTemplates: [],
     });
   }, []);
 
@@ -267,6 +270,13 @@ export function useBillchopWizard(initialStep: WizardStep = 1): UseBillchopWizar
     }));
   }, []);
 
+  const setAvailableTemplates = useCallback((templates: any[]) => {
+    setState(prev => ({
+      ...prev,
+      availableTemplates: templates,
+    }));
+  }, []);
+
   const actions: BillchopWizardActions = {
     goToStep,
     nextStep,
@@ -277,6 +287,7 @@ export function useBillchopWizard(initialStep: WizardStep = 1): UseBillchopWizar
     reset,
     loadFromExpense,
     applySmartDefaults,
+    setAvailableTemplates,
   };
 
   return [state, actions];

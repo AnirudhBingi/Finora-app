@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { View, Text, Pressable, Alert, ScrollView, Switch } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import AppIcon from '../components/AppIcon';
 import { useTheme } from '../context/ThemeContext';
 import Animated, { FadeInUp } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -37,14 +37,14 @@ export default function SecuritySettingsScreen() {
       id: 'this', 
       device: 'This device', 
       lastActive: 'Just now',
-      icon: 'phone-portrait' as keyof typeof Ionicons.glyphMap,
+      icon: 'phone-portrait' as any,
       isCurrent: true
     }, 
     { 
       id: 'other', 
       device: 'Pixel 7', 
       lastActive: '2 days ago',
-      icon: 'phone-portrait' as keyof typeof Ionicons.glyphMap,
+      icon: 'phone-portrait' as any,
       isCurrent: false
     }
   ];
@@ -60,13 +60,13 @@ export default function SecuritySettingsScreen() {
   }: {
     title: string;
     subtitle: string;
-    icon: keyof typeof Ionicons.glyphMap;
+    icon: string;
     isExpanded: boolean;
     onToggle: () => void;
     color?: string;
     style?: object;
   }) => (
-    <Pressable onPress={onToggle} style={[{ marginHorizontal: 16, marginBottom: 16 }, style]}>
+    <Pressable onPress={onToggle} style={[{ marginBottom: 16 }, style]}>
     <View style={{ 
       flexDirection: 'row', 
       alignItems: 'center', 
@@ -87,7 +87,7 @@ export default function SecuritySettingsScreen() {
               justifyContent: 'center',
               marginRight: 12,
           }}>
-            <Ionicons name={icon} size={18} color="white" />
+            <AppIcon name={icon as any} size={18} color="white" />
           </View>
         <View style={{ flex: 1 }}>
           <Text style={{ 
@@ -106,8 +106,8 @@ export default function SecuritySettingsScreen() {
             </Text>
           </View>
         </View>
-        <Ionicons
-          name={isExpanded ? "chevron-up" : "chevron-down"}
+        <AppIcon
+          name={(isExpanded ? 'chevron-up' : 'chevron-down') as any}
           size={20}
           color="white"
         />
@@ -125,19 +125,15 @@ export default function SecuritySettingsScreen() {
         variant="screen"
         title="Security"
         subtitle="Protect your account and data"
-        showBack={true}
-        showSettings={true}
-        showProfile={false}
-        showNotifications={false}
       />
 
       <ScrollView 
         style={{ flex: 1 }}
-        contentContainerStyle={{ paddingBottom: 100 }}
+        contentContainerStyle={{ paddingBottom: 100, paddingHorizontal: 16 }}
         showsVerticalScrollIndicator={false}
       >
         {/* Authentication Section */}
-        <Animated.View entering={FadeInUp} style={{ marginTop: 32 }}>
+        <Animated.View entering={FadeInUp} style={{ marginTop: 24 }}>
           <CollapsibleSectionHeader
           title="Authentication"
             subtitle="Secure your account with additional verification"
@@ -161,7 +157,7 @@ export default function SecuritySettingsScreen() {
                   value: twoFA,
                   onToggle: setTwoFA,
                   type: "switch" as const,
-                  icon: "key" as keyof typeof Ionicons.glyphMap,
+                  icon: 'key' as any,
                   color: "#10B981"
                 },
                 {
@@ -170,7 +166,7 @@ export default function SecuritySettingsScreen() {
                   value: biometricAuth,
                   onToggle: setBiometricAuth,
                   type: "switch" as const,
-                  icon: "finger-print" as keyof typeof Ionicons.glyphMap,
+                  icon: 'finger-print' as any,
                   color: "#10B981"
                 },
                 {
@@ -179,7 +175,7 @@ export default function SecuritySettingsScreen() {
                   value: loginNotifications,
                   onToggle: setLoginNotifications,
                   type: "switch" as const,
-                  icon: "notifications" as keyof typeof Ionicons.glyphMap,
+                  icon: 'notifications' as any,
                   color: "#10B981"
                 }
               ].map((item, index, array) => (
@@ -210,7 +206,7 @@ export default function SecuritySettingsScreen() {
                     justifyContent: 'center',
                     marginRight: 12,
                   }}>
-                    <Ionicons name={item.icon} size={18} color={item.color} />
+                    <AppIcon name={item.icon as any} size={18} color={item.color} />
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={{
@@ -244,7 +240,7 @@ export default function SecuritySettingsScreen() {
         </Animated.View>
 
         {/* Active Sessions Section */}
-        <Animated.View entering={FadeInUp} style={{ marginTop: 32 }}>
+        <Animated.View entering={FadeInUp} style={{ marginTop: 24 }}>
           <CollapsibleSectionHeader
             title="Active Sessions"
             subtitle="Manage your active device sessions"
@@ -285,7 +281,7 @@ export default function SecuritySettingsScreen() {
                     justifyContent: 'center',
                     marginRight: 12,
                   }}>
-                    <Ionicons name={session.icon} size={18} color="#3B82F6" />
+                    <AppIcon name={session.icon as any} size={18} color="#3B82F6" />
                 </View>
                 <View style={{ flex: 1 }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -359,7 +355,7 @@ export default function SecuritySettingsScreen() {
         </Animated.View>
 
         {/* Security Options Section */}
-        <Animated.View entering={FadeInUp} style={{ marginTop: 32 }}>
+        <Animated.View entering={FadeInUp} style={{ marginTop: 24 }}>
           <CollapsibleSectionHeader
           title="Security Options"
             subtitle="Additional security settings and preferences"
@@ -381,21 +377,21 @@ export default function SecuritySettingsScreen() {
                   title: "Change Password",
                   subtitle: "Update your account password",
                   type: "button" as const,
-                  icon: "key-outline" as keyof typeof Ionicons.glyphMap,
+                  icon: 'key-outline' as any,
                   color: "#F59E0B"
                 },
                 {
                   title: "Security Questions",
                   subtitle: "Set up security questions for account recovery",
                   type: "button" as const,
-                  icon: "help-circle-outline" as keyof typeof Ionicons.glyphMap,
+                  icon: 'help-circle-outline' as any,
                   color: "#F59E0B"
                 },
                 {
                   title: "Trusted Devices",
                   subtitle: "Manage devices that can access your account",
                   type: "button" as const,
-                  icon: "phone-portrait-outline" as keyof typeof Ionicons.glyphMap,
+                  icon: 'phone-portrait-outline' as any,
                   color: "#F59E0B"
                 }
               ].map((item, index, array) => (
@@ -426,7 +422,7 @@ export default function SecuritySettingsScreen() {
                     justifyContent: 'center',
                     marginRight: 12,
                   }}>
-                    <Ionicons name={item.icon} size={18} color={item.color} />
+                    <AppIcon name={item.icon as any} size={18} color={item.color} />
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={{
@@ -444,7 +440,7 @@ export default function SecuritySettingsScreen() {
                       {item.subtitle}
                     </Text>
                   </View>
-                  <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
+                  <AppIcon name={'chevron-forward' as any} size={16} color={colors.textTertiary} />
                   </View>
                 </Pressable>
               ))}
@@ -453,7 +449,7 @@ export default function SecuritySettingsScreen() {
         </Animated.View>
 
         {/* Data & Privacy Section */}
-        <Animated.View entering={FadeInUp} style={{ marginTop: 32 }}>
+        <Animated.View entering={FadeInUp} style={{ marginTop: 24 }}>
           <CollapsibleSectionHeader
             title="Data & Privacy"
             subtitle="Control your data and privacy settings"
@@ -475,14 +471,14 @@ export default function SecuritySettingsScreen() {
                   title: "Download My Data",
                   subtitle: "Export all your data in a portable format",
                   type: "button" as const,
-                  icon: "download-outline" as keyof typeof Ionicons.glyphMap,
+                  icon: 'download-outline' as any,
                   color: "#EF4444"
                 },
                 {
                   title: "Delete Account",
                   subtitle: "Permanently delete your account and all data",
                   type: "button" as const,
-                  icon: "trash-outline" as keyof typeof Ionicons.glyphMap,
+                  icon: 'trash-outline' as any,
                   color: colors.error,
                   isDestructive: true
                 }
@@ -514,7 +510,7 @@ export default function SecuritySettingsScreen() {
                     justifyContent: 'center',
                     marginRight: 12,
                   }}>
-                    <Ionicons name={item.icon} size={18} color={item.color} />
+                    <AppIcon name={item.icon as any} size={18} color={item.color} />
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={{
@@ -532,7 +528,7 @@ export default function SecuritySettingsScreen() {
                       {item.subtitle}
                     </Text>
                   </View>
-                  <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
+                  <AppIcon name={'chevron-forward' as any} size={16} color={colors.textTertiary} />
                   </View>
                 </Pressable>
               ))}

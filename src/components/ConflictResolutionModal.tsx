@@ -16,15 +16,29 @@ import {
   StyleSheet,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Conflict, conflictResolutionService } from '../services/conflictResolutionService';
+import { groupsService } from '../services/facade/groupsService';
 import { useTheme } from '../context/ThemeContext';
 
 interface ConflictResolutionModalProps {
   visible: boolean;
-  conflict: Conflict | null;
+  conflict: ConflictRecord | null;
   onResolve: (resolvedData: any) => void;
   onCancel: () => void;
 }
+
+type ConflictRecord = {
+  id: string;
+  collection: string;
+  localVersion: number;
+  remoteVersion: number;
+  localData: Record<string, any>;
+  remoteData: Record<string, any>;
+  changedFields: {
+    overlapping: string[];
+    localOnly: string[];
+    remoteOnly: string[];
+  };
+};
 
 /**
  * Conflict Resolution Modal Component
@@ -62,7 +76,7 @@ export function ConflictResolutionModal({
     if (!selectedResolution) return;
 
     const resolutionType = selectedResolution === 'local' ? 'accept_local' : 'accept_remote';
-    const resolvedData = conflictResolutionService.resolveManually(
+    const resolvedData = groupsService.conflicts.resolveManually(
       conflict.id,
       resolutionType
     );

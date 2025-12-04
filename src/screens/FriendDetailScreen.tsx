@@ -10,8 +10,9 @@
  * - Smooth animations
  */
 
-import React, { useState, useMemo } from 'react';
-import { View, Text, FlatList, Pressable, Alert, ScrollView } from 'react-native';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import { View, Text, Pressable, Alert, ScrollView } from 'react-native';
+import OptimizedFlatList from '../components/OptimizedFlatList';
 import { RouteProp, useRoute, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
@@ -21,14 +22,16 @@ import { format } from 'date-fns';
 
 // Types and State
 import { RootStackParamList, Expense } from '../types';
-import { useExpenseStore } from '../state/useExpenseStore';
-import { useUserStore } from '../state/useUserStore';
+import { useSharedExpenseStore } from '../state/stores/useSharedExpenseStore';
+import { useProfileStore } from '../state/stores/useProfileStore';
+import { useFriendsStore } from '../state/stores/useFriendsStore';
 import { useTheme } from '../context/ThemeContext';
+import { useNavigationChromeStore } from '../state/useNavigationChromeStore';
 
 // Components
 import TopBar from '../components/TopBar';
 import { BoldCard, BoldActionButton, BoldMetricCard } from '../components/UIComponents';
-import { getUserName } from '../utils/balanceCalculator';
+import { getUserName, calculateIndividualAmounts } from '../utils/balanceCalculator';
 
 // Utility function for safe date conversion
 const toDateSafe = (value: any): Date | null => {
@@ -57,10 +60,12 @@ export default function FriendDetailScreen() {
   const route = useRoute<FriendDetailRouteProp>();
   const navigation = useNavigation<NavigationProp>();
   const { friendId } = route.params;
-  const { expenses, getDetailedUserBalance, deleteExpense } = useExpenseStore();
-  const { friends, currentUser } = useUserStore();
+  const { expenses, getDetailedUserBalance, deleteExpense } = useSharedExpenseStore();
+  const { currentUser } = useProfileStore();
+  const { friends } = useFriendsStore();
   const { colors, isDark } = useTheme();
   const insets = useSafeAreaInsets();
+  const registerContextActions = useNavigationChromeStore((state) => state.registerContextActions);
   
   // State
   const [selectedTab, setSelectedTab] = useState<'overview' | 'expenses'>('overview');
@@ -103,6 +108,35 @@ export default function FriendDetailScreen() {
     
     return sorted;
   }, [expenses, friendId, currentUser?.id, sortBy]);
+
+  const handleSettleUp = useCallback(() => {
+    navigation.navigate('SettleUp', { friendId });
+  }, [friendId, navigation]);
+
+  const handleAddSharedExpense = useCallback(() => {
+    navigation.navigate('BillchopCreate', { editExpense: undefined });
+  }, [navigation]);
+
+  useEffect(() => {
+    registerContextActions(route.name, [
+      {
+        key: 'add-shared-expense',
+        icon: 'add-circle-outline',
+        label: 'Add',
+        onPress: handleAddSharedExpense,
+      },
+      {
+        key: 'settle-up',
+        icon: 'swap-vertical',
+        label: 'Settle',
+        onPress: handleSettleUp,
+      },
+    ]);
+
+    return () => {
+      registerContextActions(route.name, []);
+    };
+  }, [handleAddSharedExpense, handleSettleUp, registerContextActions, route.name]);
 
   // Calculate quick stats
   const quickStats = useMemo(() => {
@@ -163,7 +197,20 @@ export default function FriendDetailScreen() {
   // Render expense card
   const renderExpenseCard = ({ item, index }: { item: Expense; index: number }) => {
     const isCurrentUserPayer = currentUser?.id === item.paidBy;
-    const splitAmount = item.amount / item.splitBetween.length;
+    // ✅ FIXED: Use calculateIndividualAmounts for correct rideshare calculations
+    const individualAmounts = calculateIndividualAmounts(item);
+    const friendIdInSplit = item.splitBetween.includes(friendId);
+    const currentUserIdInSplit = item.splitBetween.includes(currentUser?.id || '');
+    
+    // Calculate split amount based on who's viewing and who paid
+    let splitAmount = 0;
+    if (isCurrentUserPayer && friendIdInSplit) {
+      // You paid, friend owes you
+      splitAmount = individualAmounts[friendId] || 0;
+    } else if (!isCurrentUserPayer && currentUserIdInSplit) {
+      // Friend paid, you owe
+      splitAmount = individualAmounts[currentUser?.id || ''] || 0;
+    }
     
     return (
       <Animated.View entering={FadeInUp.delay(index * 50)}>
@@ -191,11 +238,12 @@ export default function FriendDetailScreen() {
               <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 6, marginBottom: 6 }}>
                 <Ionicons name={getCategoryIcon(item.category)} size={14} color={colors.textTertiary} />
                 <Text style={{ fontSize: 12, color: colors.textTertiary, marginLeft: 6 }}>
-                  {item.category} • Split {item.splitBetween.length} ways • ${splitAmount.toFixed(2)} each
+                  {item.category} • Split {item.splitBetween.length} ways
+                  {splitAmount > 0 && ` • $${splitAmount.toFixed(2)} ${isCurrentUserPayer ? 'owed' : 'each'}`}
                 </Text>
               </View>
               
-              {!isCurrentUserPayer && (
+              {!isCurrentUserPayer && splitAmount > 0 && (
                 <View style={{ paddingHorizontal: 8, paddingVertical: 4, backgroundColor: hexToRgba(colors.warning, 0.15), borderRadius: 12, alignSelf: 'flex-start', marginBottom: 6 }}>
                   <Text style={{ fontSize: 11, fontWeight: '600', color: colors.warning }}>
                     YOU OWE ${splitAmount.toFixed(2)}
@@ -216,9 +264,9 @@ export default function FriendDetailScreen() {
               <Text style={{ fontSize: 11, color: colors.textTertiary, marginTop: 2 }}>
                 {item.currency}
               </Text>
-              {isCurrentUserPayer && (
+              {isCurrentUserPayer && splitAmount > 0 && (
                 <Text style={{ fontSize: 11, color: colors.success, fontWeight: '600', marginTop: 4 }}>
-                  Net: +${(item.amount - splitAmount).toFixed(2)}
+                  Net: +${splitAmount.toFixed(2)}
                 </Text>
               )}
             </View>
@@ -252,16 +300,13 @@ export default function FriendDetailScreen() {
       <TopBar
         variant="screen"
         title={safeFriendName}
-        showBack={true}
-        leftIcon="arrow-back"
-        onLeftPress={() => navigation.goBack()}
-        showSettings={false}
-        showProfile={false}
-        showNotifications={false}
+        subtitle="View shared expenses and activity"
+        rightIcon="ellipsis-horizontal"
+        onRightPress={() => Alert.alert('Friend Options', 'More options coming soon!')}
       />
 
       {/* Tab Selector */}
-      <View style={{ padding: 16, paddingBottom: 0, paddingTop: 16 }}>
+      <View style={{ paddingHorizontal: 16, paddingTop: 24, paddingBottom: 0 }}>
         <View style={{ flexDirection: 'row', backgroundColor: colors.surfaceVariant, borderRadius: 12, padding: 4 }}>
           {(['overview', 'expenses'] as const).map((tab) => (
             <Pressable
@@ -374,7 +419,20 @@ export default function FriendDetailScreen() {
               </Text>
               {sharedExpenses.slice(0, 3).map((expense, index) => {
                 const isCurrentUserPayer = currentUser?.id === expense.paidBy;
-                const splitAmount = expense.amount / expense.splitBetween.length;
+                // ✅ FIXED: Use calculateIndividualAmounts for correct rideshare calculations
+                const individualAmounts = calculateIndividualAmounts(expense);
+                const friendIdInSplit = expense.splitBetween.includes(friendId);
+                const currentUserIdInSplit = expense.splitBetween.includes(currentUser?.id || '');
+                
+                // Calculate amount for display
+                let displayAmount = 0;
+                if (isCurrentUserPayer && friendIdInSplit) {
+                  // You paid, friend owes you
+                  displayAmount = individualAmounts[friendId] || 0;
+                } else if (!isCurrentUserPayer && currentUserIdInSplit) {
+                  // Friend paid, you owe
+                  displayAmount = individualAmounts[currentUser?.id || ''] || 0;
+                }
                 
                 return (
                   <Pressable
@@ -391,9 +449,11 @@ export default function FriendDetailScreen() {
                             {(() => { const d = toDateSafe(expense.date); return d ? format(d, 'MMM dd, yyyy') : '—'; })()}
                           </Text>
                         </View>
-                        <Text style={{ fontSize: 16, fontWeight: '700', color: isCurrentUserPayer ? colors.success : colors.error }}>
-                          {isCurrentUserPayer ? '+' : '-'}${splitAmount.toFixed(2)}
-                        </Text>
+                        {displayAmount > 0 && (
+                          <Text style={{ fontSize: 16, fontWeight: '700', color: isCurrentUserPayer ? colors.success : colors.error }}>
+                            {isCurrentUserPayer ? '+' : '-'}${displayAmount.toFixed(2)}
+                          </Text>
+                        )}
                       </View>
                     </BoldCard>
                   </Pressable>
@@ -432,7 +492,7 @@ export default function FriendDetailScreen() {
           </View>
 
           {/* Expense List */}
-          <FlatList
+          <OptimizedFlatList
             data={sharedExpenses}
             renderItem={renderExpenseCard}
             keyExtractor={item => item.id}

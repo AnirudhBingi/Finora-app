@@ -1,13 +1,15 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, TextInput, ScrollView, Pressable, Alert, Modal, KeyboardAvoidingView, Platform, FlatList } from 'react-native';
+import { View, Text, TextInput, ScrollView, Pressable, Alert, Modal, KeyboardAvoidingView, Platform, FlatList, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation, useRoute } from '@react-navigation/native';
+import { useNavigation, useRoute, useIsFocused } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RouteProp } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RootStackParamList } from '../types';
-import { useUserStore } from '../state/useUserStore';
-import { useExpenseStore } from '../state/useExpenseStore';
+import { useProfileStore } from '../state/stores/useProfileStore';
+import { useFriendsStore } from '../state/stores/useFriendsStore';
+import { useSharedExpenseStore } from '../state/stores/useSharedExpenseStore';
+import { useGroupStore } from '../state/stores/useGroupStore';
 import { useTheme } from '../context/ThemeContext';
 import { BoldCard, BoldActionButton } from '../components/UIComponents';
 import TopBar from '../components/TopBar';
@@ -33,9 +35,24 @@ interface GroupSettings {
 export default function CreateGroupScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const route = useRoute<RouteProp<RootStackParamList, 'CreateGroup'>>();
+  const isFocused = useIsFocused();
+  const [isReady, setIsReady] = useState(false);
+  
+  // Wait for screen to be focused and ready before showing modal content
+  useEffect(() => {
+    if (isFocused) {
+      // Small delay to ensure screen is fully mounted and layout is ready
+      const timer = setTimeout(() => setIsReady(true), 100);
+      return () => clearTimeout(timer);
+    } else {
+      setIsReady(false);
+    }
+  }, [isFocused]);
   const insets = useSafeAreaInsets();
-  const { currentUser, friends } = useUserStore();
-  const { addGroup, expenses } = useExpenseStore();
+  const { currentUser } = useProfileStore();
+  const { friends } = useFriendsStore();
+  const { addGroup } = useGroupStore();
+  const { expenses } = useSharedExpenseStore();
   const { colors, isDark } = useTheme();
   
   // Get callback parameters from route
@@ -75,8 +92,51 @@ export default function CreateGroupScreen() {
     if (currentUser?.id && selectedMembers.length === 0) {
       setSelectedMembers([currentUser.id]);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const { top, bottom } = insets;
+  
+  // ✅ Use safe default padding to prevent empty flash
+  // Default to iPhone notch height (44) and home indicator (34) if insets not ready
+  const safeTop = top > 0 ? top : 44;
+  const safeBottom = bottom > 0 ? bottom : 34;
+
+  const handleClose = () => {
+    // Check for unsaved changes
+    const hasUnsavedChanges = 
+      groupName.trim().length > 0 || 
+      description.trim().length > 0 || 
+      (selectedMembers.length > 0 && selectedMembers.length > (currentUser?.id ? 1 : 0)) ||
+      groupType !== 'apartment' ||
+      currency !== 'USD' ||
+      settings.allowMemberExpenses !== true ||
+      settings.requireApproval !== false ||
+      settings.splitMethod !== 'equal' ||
+      settings.rewardPoolEnabled !== false;
+
+    if (hasUnsavedChanges && !isCreating) {
+      Alert.alert(
+        'Discard changes?',
+        'You have unsaved changes. Are you sure you want to leave?',
+        [
+          {
+            text: "Keep Editing",
+            style: 'cancel',
+            onPress: () => {},
+          },
+          {
+            text: 'Discard',
+            style: 'destructive',
+            onPress: () => {
+              navigation.goBack();
+            },
+          },
+        ]
+      );
+    } else {
+      navigation.goBack();
+    }
+  };
 
   // Group type options
   const groupTypes = [
@@ -147,6 +207,18 @@ export default function CreateGroupScreen() {
     // Ensure current user is included in the group
     if (currentUser?.id && !selectedMembers.includes(currentUser.id)) {
       newErrors.members = 'You must be a member of the group';
+    }
+    
+    // Validate that all selected members (except current user) are actually friends
+    if (currentUser?.id && selectedMembers.length > 0) {
+      const friendIds = new Set(friends.map(f => f.id));
+      const invalidMembers = selectedMembers.filter(
+        memberId => memberId !== currentUser.id && !friendIds.has(memberId)
+      );
+      
+      if (invalidMembers.length > 0) {
+        newErrors.members = `Some selected members are not your friends. Please add them as friends first.`;
+      }
     }
     
     setErrors(newErrors);
@@ -226,21 +298,57 @@ export default function CreateGroupScreen() {
   const selectedCurrencyData = currencies.find(c => c.code === currency);
   const selectedSplitMethodData = splitMethods.find(s => s.id === settings.splitMethod);
 
+  // Don't render anything until screen is ready to prevent layout flash
+  if (!isFocused || !isReady) {
+    return null;
+  }
+
   return (
-    <KeyboardAvoidingView 
-      style={{ flex: 1 }} 
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 20}
+    <KeyboardAvoidingView
+      behavior={Platform.select({ ios: "padding", android: undefined })}
+      style={[styles.flex, { backgroundColor: colors.background }]}
     >
-      <View style={{ flex: 1, backgroundColor: colors.background }}>
-      <TopBar
-        variant="screen"
-        title="Create Group"
-        showBack={true}
-          showSettings={false}
-        showProfile={false}
-        showNotifications={false}
-      />
+      <View
+        style={[
+          styles.container,
+          {
+            paddingTop: safeTop + 16,
+            paddingBottom: safeBottom > 20 ? safeBottom : safeBottom + 16,
+            backgroundColor: colors.background,
+          },
+        ]}
+      >
+          {/* Header */}
+          <View style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            paddingHorizontal: 16,
+            marginBottom: 8,
+          }}>
+            <Pressable
+              onPress={handleClose}
+              style={{
+                width: 40,
+                height: 40,
+                borderRadius: 20,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Ionicons name="arrow-back" size={24} color={colors.textPrimary} />
+            </Pressable>
+            <View style={{ flex: 1, alignItems: 'center' }}>
+              <Text style={{
+                fontSize: 22,
+                fontWeight: '700',
+                color: colors.textPrimary,
+              }}>
+                Create Group
+              </Text>
+            </View>
+            <View style={{ width: 40 }} />
+          </View>
 
         <ScrollView 
         style={{ flex: 1 }} 
@@ -1116,6 +1224,7 @@ export default function CreateGroupScreen() {
           </View>
         </View>
       </View>
+      </View>
 
       {/* Currency Selection Modal */}
       <Modal
@@ -1317,7 +1426,16 @@ export default function CreateGroupScreen() {
           </View>
         </Pressable>
       </Modal>
-      </View>
     </KeyboardAvoidingView>
   );
 }
+
+const styles = StyleSheet.create({
+  flex: {
+    flex: 1,
+  },
+  container: {
+    flex: 1,
+    paddingHorizontal: 16,
+  },
+});

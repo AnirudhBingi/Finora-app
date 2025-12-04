@@ -1,8 +1,9 @@
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, View, Text, TouchableOpacity } from 'react-native';
 import { useTheme } from '../context/ThemeContext';
-import { useUserStore } from '../state/useUserStore';
-import { UnifiedCommunityService } from '../services/UnifiedCommunityService';
+import { useProfileStore } from '../state/stores/useProfileStore';
+import { communityService } from '../services/facade/communityService';
+import { advancedFeaturesService } from '../services/facade/advancedFeaturesService';
 import { RoomListing } from '../types';
 import {
   useDraftManager,
@@ -16,22 +17,23 @@ import UnifiedFormInput from './forms/UnifiedFormInput';
 import UnifiedSelectionGrid from './forms/UnifiedSelectionGrid';
 import UnifiedImageGrid from './forms/UnifiedImageGrid';
 import UnifiedToggle from './forms/UnifiedToggle';
+import { devConsole } from '../utils/consoleCleanup';
 
 interface CreateRoomFormUnifiedProps {
   onClose: () => void;
   onSuccess: (roomId: string) => void;
 }
 
-export default function CreateRoomFormUnified({ onClose, onSuccess }: CreateRoomFormUnifiedProps) {
+const CreateRoomFormUnified = React.memo(function CreateRoomFormUnified({ onClose, onSuccess }: CreateRoomFormUnifiedProps) {
   const { colors } = useTheme();
-  const { currentUser } = useUserStore();
+  const { currentUser } = useProfileStore();
   
   // Safety check for colors
   if (!colors) {
     return null;
   }
   
-  const communityService = UnifiedCommunityService.getInstance();
+  const roomsApi = communityService.rooms;
 
   // Form data with draft management
   const initialData = {
@@ -40,10 +42,16 @@ export default function CreateRoomFormUnified({ onClose, onSuccess }: CreateRoom
     rent: '',
     deposit: '',
     utilities: '',
-    location: '',
+    city: '',
     roomType: 'private' as 'private' | 'shared',
     furnished: false,
+    leaseTerm: 'monthly' as 'monthly' | '6_months' | '12_months' | 'flexible',
+    availableFrom: '',
+    petFriendly: false,
+    smokingAllowed: false,
+    lifestyleTags: [] as string[],
     images: [] as string[],
+    currency: 'USD',
   };
 
   const {
@@ -51,7 +59,7 @@ export default function CreateRoomFormUnified({ onClose, onSuccess }: CreateRoom
     hasUnsavedChanges,
     updateData,
     clearDraft,
-  } = useDraftManager('room_listing_draft', initialData, []);
+  } = useDraftManager('room', initialData, []);
 
   // Image management
   const { images, pickImages, removeImage } = useImageManager(10);
@@ -84,14 +92,22 @@ export default function CreateRoomFormUnified({ onClose, onSuccess }: CreateRoom
     { id: 'flexible', label: 'Flexible', icon: 'swap-horizontal', color: '#F59E0B', description: 'Negotiable' },
   ];
 
+  // ✅ FIXED: Business logic extracted to service
   const validateForm = (): boolean => {
-    if (!validateRequired(data.title, 'a title for your room')) return false;
-    if (!validateLength(data.title, 'Title', 10, 100)) return false;
-    if (!validateRequired(data.description, 'a description for your room')) return false;
-    if (!validateLength(data.description, 'Description', 50, 500)) return false;
-    if (!validateRequired(data.rent, 'a rent amount')) return false;
-    if (!validateNumber(data.rent, 'Rent')) return false;
-    if (!validateRequired(data.location, 'a location')) return false;
+    const validationRules = {
+      title: { required: true, minLength: 10, maxLength: 100 },
+      description: { required: true, minLength: 50, maxLength: 500 },
+      rent: { required: true, min: 0 },
+      city: { required: true },
+    };
+
+    const result = advancedFeaturesService.utilities.formValidation.validateFields(data, validationRules);
+    
+    if (!result.isValid && result.firstError) {
+      Alert.alert('Validation Error', result.firstError);
+      return false;
+    }
+
     return true;
   };
 
@@ -99,38 +115,51 @@ export default function CreateRoomFormUnified({ onClose, onSuccess }: CreateRoom
     if (!validateForm() || !currentUser) return;
 
     try {
-      const roomData: Omit<RoomListing, 'id' | 'createdAt' | 'updatedAt'> = {
+      const preferredCurrency =
+        data.currency ||
+        currentUser?.preferences?.currency ||
+        currentUser?.preferredCurrency ||
+        'USD';
+
+      const reliabilityScore =
+        currentUser?.communityStats?.reliabilityScore ??
+        currentUser?.communityStats?.dependencyScore ??
+        0;
+
+      const roomData: Omit<RoomListing, 'id'> = {
         userId: currentUser.id,
         userName: currentUser.name,
-        userReliabilityScore: currentUser.reliabilityScore || 0,
+        userReliabilityScore: reliabilityScore,
         title: data.title.trim(),
         description: data.description.trim(),
         rent: Number(data.rent),
-        currency: 'USD',
+        currency: preferredCurrency,
         deposit: data.deposit ? Number(data.deposit) : 0,
         utilities: data.utilities ? Number(data.utilities) : 0,
-        address: data.location.trim(),
-        city: data.location.trim().split(',')[0] || 'Unknown',
-        state: data.location.trim().split(',')[1] || 'Unknown',
+        address: '',
+        city: data.city.trim() || 'Unknown',
+        state: 'Unknown',
         zipCode: '00000',
         roomType: data.roomType,
         furnished: data.furnished,
-        availableFrom: new Date(),
-        leaseTerm: 'monthly' as const,
+        availableFrom: data.availableFrom ? new Date(data.availableFrom) : new Date(),
+        leaseTerm: data.leaseTerm,
         photos: data.images,
-        lifestyleTags: [],
-        petFriendly: false,
-        smokingAllowed: false,
+        lifestyleTags: data.lifestyleTags || [],
+        petFriendly: data.petFriendly,
+        smokingAllowed: data.smokingAllowed,
         availableForViewing: true,
         status: 'active' as const,
         escrowEnabled: false,
+        createdAt: new Date(),
+        updatedAt: new Date(),
       };
 
-      const roomId = await communityService.createRoomListing(roomData);
+      const roomId = await roomsApi.createRoomListing(roomData);
       await clearDraft();
       onSuccess(roomId);
     } catch (error) {
-      console.error('Error creating room listing:', error);
+      devConsole.error('Error creating room listing:', error);
       Alert.alert('Error', 'Failed to create room listing. Please try again.');
     }
   };
@@ -178,13 +207,14 @@ export default function CreateRoomFormUnified({ onClose, onSuccess }: CreateRoom
         />
 
         <UnifiedFormInput
-          label="Location"
-          value={data.location}
-          onChangeText={(location) => updateData({ location })}
-          placeholder="e.g., 123 Main St, City, State"
+          label="City"
+          value={data.city}
+          onChangeText={(city) => updateData({ city })}
+          placeholder="e.g., New York"
           required
-          icon="location"
+          icon="business"
         />
+
       </UnifiedFormSection>
 
       {/* Room Type */}
@@ -236,6 +266,52 @@ export default function CreateRoomFormUnified({ onClose, onSuccess }: CreateRoom
           keyboardType="numeric"
           icon="flash"
         />
+
+        
+      </UnifiedFormSection>
+
+      {/* Lease Terms */}
+      <UnifiedFormSection
+        title="Lease Terms"
+        subtitle="What lease term are you offering?"
+        icon="calendar"
+        isRequired
+      >
+        <UnifiedSelectionGrid
+          options={leaseTerms}
+          selectedValue={data.leaseTerm}
+          onSelect={(leaseTerm) => updateData({ leaseTerm: leaseTerm as any })}
+          columns={2}
+        />
+
+        <UnifiedFormInput
+          label="Available From"
+          value={data.availableFrom}
+          onChangeText={(availableFrom) => updateData({ availableFrom })}
+          placeholder="e.g., September 1st, 2024"
+          icon="calendar-outline"
+        />
+
+        {/* Quick Picks */}
+        <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+          <TouchableOpacity onPress={() => updateData({ availableFrom: new Date().toISOString().slice(0,10) })}>
+            <Text style={{ color: colors.primary }}>Today</Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={() => {
+            const d = new Date();
+            d.setDate(d.getDate() + 1);
+            updateData({ availableFrom: d.toISOString().slice(0,10) });
+          }}>
+            <Text style={{ color: colors.primary }}>Tomorrow</Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={() => {
+            const d = new Date();
+            d.setDate(d.getDate() + 7);
+            updateData({ availableFrom: d.toISOString().slice(0,10) });
+          }}>
+            <Text style={{ color: colors.primary }}>+7 days</Text>
+          </TouchableOpacity>
+        </View>
       </UnifiedFormSection>
 
       {/* Room Features */}
@@ -250,6 +326,22 @@ export default function CreateRoomFormUnified({ onClose, onSuccess }: CreateRoom
           value={data.furnished}
           onToggle={(furnished) => updateData({ furnished })}
           icon="bed"
+        />
+
+        <UnifiedToggle
+          label="Pet Friendly"
+          description="Pets are allowed"
+          value={data.petFriendly}
+          onToggle={(petFriendly) => updateData({ petFriendly })}
+          icon="paw"
+        />
+
+        <UnifiedToggle
+          label="Smoking Allowed"
+          description="Smoking is permitted"
+          value={data.smokingAllowed}
+          onToggle={(smokingAllowed) => updateData({ smokingAllowed })}
+          icon="flame"
         />
       </UnifiedFormSection>
 
@@ -269,4 +361,6 @@ export default function CreateRoomFormUnified({ onClose, onSuccess }: CreateRoom
       </UnifiedFormSection>
     </UnifiedFormLayout>
   );
-}
+});
+
+export default CreateRoomFormUnified;

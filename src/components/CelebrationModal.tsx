@@ -89,7 +89,7 @@ export default function CelebrationModal({
         >
           {/* Header */}
           <LinearGradient
-            colors={adjustGradientForDarkMode(['#60A5FA', '#A78BFA'], isDark)}
+            colors={adjustGradientForDarkMode(['#60A5FA', '#A78BFA'], isDark) as [string, string, ...string[]]}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
             style={styles.header}

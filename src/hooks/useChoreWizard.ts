@@ -30,6 +30,7 @@ export interface ChoreWizardState {
 
   // Optional
   description?: string;
+  photo?: string; // Photo URL for task reference
   saveAsTemplate: boolean;
 }
 
@@ -66,14 +67,28 @@ export function useChoreWizard(initial?: Partial<ChoreWizardState>): [ChoreWizar
     const errors: string[] = [];
     if (step === 1) {
       if (!state.title.trim()) errors.push('Enter a title');
-      if (!state.groupId) errors.push('Select a group');
+      // ✅ FIX: Make groupId optional - allow individual assignment without group
+      // Group is only required for rotate/grab modes, not for single individual assignment
+      if (!state.groupId && state.assignmentMode !== 'single') {
+        errors.push('Select a group (required for group chores)');
+      }
     }
     if (step === 2) {
       if (state.assignmentMode === 'single' && state.assignees.length === 0) errors.push('Select an assignee');
       if (state.assignmentMode === 'rotate' && state.rotationPool.length < 2) errors.push('Pick at least 2 people to rotate');
+      // ✅ FIX: For rotate and grab modes, groupId is required
+      if ((state.assignmentMode === 'rotate' || state.assignmentMode === 'grab') && !state.groupId) {
+        errors.push('Select a group for rotation/grab tasks');
+      }
     }
     return { valid: errors.length === 0, errors };
   }, [state]);
+
+  const incrementStep = (step: ChoreWizardStep): ChoreWizardStep =>
+    step === 3 ? 3 : ((step + 1) as ChoreWizardStep);
+
+  const decrementStep = (step: ChoreWizardStep): ChoreWizardStep =>
+    step === 1 ? 1 : ((step - 1) as ChoreWizardStep);
 
   const nextStep = useCallback(() => {
     const { valid } = validateStep(state.currentStep);
@@ -81,12 +96,15 @@ export function useChoreWizard(initial?: Partial<ChoreWizardState>): [ChoreWizar
     setState(prev => ({
       ...prev,
       completedSteps: new Set([...prev.completedSteps, prev.currentStep]),
-      currentStep: Math.min(3, (prev.currentStep + 1) as ChoreWizardStep),
+      currentStep: incrementStep(prev.currentStep),
     }));
     return true;
   }, [state.currentStep, validateStep]);
 
-  const previousStep = useCallback(() => setState(prev => ({ ...prev, currentStep: Math.max(1, (prev.currentStep - 1) as ChoreWizardStep) })), []);
+  const previousStep = useCallback(
+    () => setState(prev => ({ ...prev, currentStep: decrementStep(prev.currentStep) })),
+    []
+  );
   const goToStep = useCallback((s: ChoreWizardStep) => setState(prev => ({ ...prev, currentStep: s })), []);
   const updateField = useCallback(<K extends keyof ChoreWizardState>(key: K, value: ChoreWizardState[K]) => setState(prev => ({ ...prev, [key]: value })), []);
   const updateMany = useCallback((patch: Partial<ChoreWizardState>) => setState(prev => ({ ...prev, ...patch })), []);

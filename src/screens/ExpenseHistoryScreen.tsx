@@ -1,14 +1,19 @@
 import React, { useState, useMemo } from 'react';
 import { View, Text, ScrollView, Pressable, TextInput, Alert } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
-import { useUserStore } from '../state/useUserStore';
-import { useExpenseStore } from '../state/useExpenseStore';
+import { useProfileStore } from '../state/stores/useProfileStore';
+import { useFriendsStore } from '../state/stores/useFriendsStore';
+import { useSharedExpenseStore } from '../state/stores/useSharedExpenseStore';
+import { useGroupStore } from '../state/stores/useGroupStore';
 import { Expense, ExpenseCategory } from '../types';
+import { getCurrentUserId } from '../utils/authUtils';
 import Animated, { FadeInUp, FadeInDown } from 'react-native-reanimated';
 import TopBar from '../components/TopBar';
 import { BoldMetricCard, SectionHeader } from '../components/UIComponents';
 import { useTheme } from '../context/ThemeContext';
+import { calculateIndividualAmounts } from '../utils/balanceCalculator';
 
 interface FilterOptions {
   category?: ExpenseCategory;
@@ -19,9 +24,16 @@ interface FilterOptions {
 }
 
 export default function ExpenseHistoryScreen() {
+  const insets = useSafeAreaInsets();
   const navigation = useNavigation();
-  const { currentUser, settings, friends } = useUserStore();
-  const { expenses, balances, groups } = useExpenseStore();
+  const { currentUser, settings } = useProfileStore();
+  const { friends } = useFriendsStore();
+  const { expenses, balances } = useSharedExpenseStore();
+  const { groups } = useGroupStore();
+  
+  // ✅ SECURITY: Use getCurrentUserId() helper for consistent, secure user ID retrieval
+  // Normalize to empty string for type safety; we still gate on falsy userId below.
+  const userId = getCurrentUserId() || '';
   
   const isDark = settings.theme === 'dark';
   const { colors } = useTheme();
@@ -41,11 +53,13 @@ export default function ExpenseHistoryScreen() {
     return new Date(d);
   };
 
-  // Smart filtering logic - ONLY split and rideshare transactions
+  // ✅ SECURITY: Smart filtering logic - ONLY split and rideshare transactions for authenticated user
   const filteredExpenses = useMemo(() => {
+    if (!userId) return []; // No expenses shown if not authenticated
+    
     let filtered = expenses.filter(expense =>
-      // Must be a shared/split expense (includes current user)
-      expense.splitBetween.includes(currentUser?.id || '') &&
+      // Must be a shared/split expense (includes authenticated user)
+      expense.splitBetween.includes(userId) &&
       // Limit to split and rideshare related items
       ((expense.isRideShare === true) ||
        expense.category === 'transportation' ||
@@ -165,7 +179,18 @@ export default function ExpenseHistoryScreen() {
 
     // Rideshare-only stats
     const rides = filteredExpenses.filter(e => e.isRideShare || e.category === 'transportation' || e.title?.toLowerCase().includes('ride'));
-    const rideshareSpent = rides.reduce((s, e) => s + (e.amount / e.splitBetween.length), 0);
+    // ✅ FIXED: For rideshare, calculate correct amount per passenger based on ride type
+    const rideshareSpent = rides
+      .filter(e => {
+        // Filter for rides where user is a passenger (not the driver)
+        return e.isRideShare && e.paidBy !== userId && e.splitBetween?.includes(userId);
+      })
+      .reduce((s, e) => {
+        // Use calculateIndividualAmounts to get correct amount user owes
+        // For give_ride: user owes full amount; for split_ride: user owes their share
+        const individualAmounts = calculateIndividualAmounts(e);
+        return s + (individualAmounts[userId] || 0);
+      }, 0);
     const ridesCount = rides.length;
 
     // Top split partner (overall shared volume, excluding current user)
@@ -174,21 +199,22 @@ export default function ExpenseHistoryScreen() {
     const iOweTotals: Record<string, number> = {};
     const owesMeTotals: Record<string, number> = {};
     filteredExpenses.forEach(e => {
-      const perPerson = e.amount / e.splitBetween.length;
+      // ✅ FIXED: Use calculateIndividualAmounts for correct rideshare calculations
+      const individualAmounts = calculateIndividualAmounts(e);
       e.splitBetween.forEach(uid => {
         if (uid !== (currentUser?.id || '')) {
-          partnerTotals[uid] = (partnerTotals[uid] || 0) + perPerson;
+          partnerTotals[uid] = (partnerTotals[uid] || 0) + (individualAmounts[uid] || 0);
         }
       });
       if (e.paidBy !== currentUser?.id && e.splitBetween.includes(currentUser?.id || '')) {
         // I owe the payer
-        iOweTotals[e.paidBy] = (iOweTotals[e.paidBy] || 0) + perPerson;
+        iOweTotals[e.paidBy] = (iOweTotals[e.paidBy] || 0) + (individualAmounts[currentUser?.id || ''] || 0);
       }
       if (e.paidBy === currentUser?.id) {
         // Others owe me
         e.splitBetween.forEach(uid => {
           if (uid !== currentUser?.id) {
-            owesMeTotals[uid] = (owesMeTotals[uid] || 0) + perPerson;
+            owesMeTotals[uid] = (owesMeTotals[uid] || 0) + (individualAmounts[uid] || 0);
           }
         });
       }
@@ -245,15 +271,21 @@ export default function ExpenseHistoryScreen() {
   const getCategoryIcon = (category: ExpenseCategory) => {
     const icons: Record<ExpenseCategory, string> = {
       food: '🍽️',
-      groceries: '🛒',
       transportation: '🚗',
+      utilities: '💡',
       entertainment: '🎬',
       shopping: '🛍️',
-      utilities: '💡',
       healthcare: '🏥',
       education: '📚',
       rent: '🏠',
-      other: '📋'
+      groceries: '🛒',
+      subscriptions: '📺',
+      coffee: '☕',
+      gifts: '🎁',
+      travel: '✈️',
+      personal_care: '🧴',
+      fitness: '🏋️',
+      other: '📋',
     };
     return icons[category] || '📋';
   };
@@ -299,16 +331,19 @@ export default function ExpenseHistoryScreen() {
     <View style={{ flex: 1, backgroundColor: isDark ? '#0A0A0A' : '#FFFFFF' }}>
       {/* Consistent TopBar like other screens */}
       <TopBar
-        variant="finance"
+        variant="screen"
         title="Expense History"
         subtitle="Shared bills & rideshare only"
-        showBack={true}
-        showSettings={false}
-        showProfile={false}
-        showNotifications={false}
       />
 
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 20 }}>
+      <ScrollView 
+        style={{ flex: 1 }} 
+        contentContainerStyle={{ 
+          paddingHorizontal: 16,
+          paddingTop: 24,
+          paddingBottom: Math.max(140, (insets?.bottom || 0) + 120)
+        }}
+      >
         
         {/* Header removed - TopBar handles titles */}
 
@@ -368,7 +403,7 @@ export default function ExpenseHistoryScreen() {
                   subtitle={`${filteredExpenses.length} bills`}
                   icon="wallet"
                   color={colors.primary}
-                  trend={insights.avgExpense > 50 ? 'up' : 'stable'}
+                  trend={insights.avgExpense > 50 ? 'up' : 'neutral'}
                 />
               </View>
               <View style={{ flex: 1 }}>

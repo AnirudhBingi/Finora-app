@@ -33,7 +33,7 @@ const CATEGORIES: Array<{
   { value: 'shopping', label: 'Shopping', icon: 'bag', gradient: ['#EF4444', '#DC2626'] },
   { value: 'healthcare', label: 'Healthcare', icon: 'medical', gradient: ['#06B6D4', '#0891B2'] },
   { value: 'education', label: 'Education', icon: 'school', gradient: ['#EC4899', '#DB2777'] },
-  { value: 'housing', label: 'Housing', icon: 'home', gradient: ['#14B8A6', '#0D9488'] },
+  { value: 'rent', label: 'Housing', icon: 'home', gradient: ['#14B8A6', '#0D9488'] },
   { value: 'other', label: 'Other', icon: 'ellipsis-horizontal', gradient: ['#6B7280', '#4B5563'] },
 ];
 

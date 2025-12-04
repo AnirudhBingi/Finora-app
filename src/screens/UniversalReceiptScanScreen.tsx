@@ -16,9 +16,9 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, Pressable, Alert, ActivityIndicator, Image, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, ScrollView, Pressable, Alert, ActivityIndicator, Image, TextInput, KeyboardAvoidingView, Platform, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useIsFocused } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
@@ -32,20 +32,21 @@ import {
   requestCameraPermissions,
   validateImageUri 
 } from '../utils/imageUtils';
-import UnifiedReceiptAnalysisService, { ReceiptData } from '../services/UnifiedReceiptAnalysisService';
-import { UniversalReceiptData } from '../services/UniversalReceiptParser';
-import { ReceiptScanningTelemetry } from '../services/ReceiptScanningTelemetry';
-import { ActiveLearningService } from '../services/ActiveLearningService';
+import type { ReceiptData, UniversalReceiptData } from '../utils/lazyServices';
+import { useReceiptAnalysisService } from '../hooks/useReceiptAnalysisService';
+import { advancedFeaturesService } from '../services/facade/advancedFeaturesService';
 
 // Types and State
 import { RootStackParamList } from '../types';
-import { useUserStore } from '../state/useUserStore';
-import { useExpenseStore } from '../state/useExpenseStore';
+import { useProfileStore } from '../state/stores/useProfileStore';
+import { useFriendsStore } from '../state/stores/useFriendsStore';
+import { useSharedExpenseStore } from '../state/stores/useSharedExpenseStore';
+import { usePersonalFinanceStore } from '../state/stores/usePersonalFinanceStore';
 import { useTheme } from '../context/ThemeContext';
-import { ExpenseCategory, Expense } from '../types';
+import { ExpenseCategory } from '../types';
+import { getCurrentUserId } from '../utils/authUtils';
 
 // Components
-import TopBar from '../components/TopBar';
 import { BoldCard, BoldActionButton, BoldMetricCard } from '../components/UIComponents';
 import InteractiveReceiptEditor from '../components/InteractiveReceiptEditor';
 
@@ -53,10 +54,43 @@ type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
 export default function UniversalReceiptScanScreen() {
   const navigation = useNavigation<NavigationProp>();
-  const insets = useSafeAreaInsets();
+  const { top, bottom } = useSafeAreaInsets();
+  const isFocused = useIsFocused();
+  const [isReady, setIsReady] = useState(false);
+  
+  // Wait for screen to be focused and ready before showing modal content
+  useEffect(() => {
+    if (isFocused) {
+      // Small delay to ensure screen is fully mounted and layout is ready
+      const timer = setTimeout(() => setIsReady(true), 100);
+      return () => clearTimeout(timer);
+    } else {
+      setIsReady(false);
+    }
+  }, [isFocused]);
   const { colors, isDark } = useTheme();
-  const { currentUser, friends } = useUserStore();
-  const { addExpense } = useExpenseStore();
+  const { currentUser } = useProfileStore();
+  const { friends } = useFriendsStore();
+  const { addExpense: addSharedExpense } = useSharedExpenseStore();
+  const { addPersonalExpense } = usePersonalFinanceStore();
+  const receiptAnalysisService = useReceiptAnalysisService();
+  
+  // Helper to add expense based on type
+  const addExpense = async (expense: any) => {
+    // If it's a shared expense (has splitBetween), use shared store
+    if (expense.splitBetween && expense.splitBetween.length > 0) {
+      return await addSharedExpense(expense);
+    } else {
+      // Otherwise, it's a personal expense
+      const personalExpense = {
+        ...expense,
+        type: expense.type || 'expense',
+        userId: expense.userId || getCurrentUserId() || '',
+        isHomeCountry: true, // Default to true, can be updated based on user settings
+      };
+      return await addPersonalExpense(personalExpense as any);
+    }
+  };
 
   // Image and scanning state
   const [capturedImage, setCapturedImage] = useState<string | null>(null);
@@ -87,9 +121,44 @@ export default function UniversalReceiptScanScreen() {
     loadQuotaInfo();
   }, []);
 
+  const handleClose = () => {
+    // Check for unsaved changes
+    const hasUnsavedChanges = 
+      capturedImage !== null ||
+      merchant.trim().length > 0 ||
+      items.length > 0 ||
+      total > 0 ||
+      tax > 0 ||
+      tip > 0 ||
+      receiptData !== null;
+
+    if (hasUnsavedChanges && !isScanning && !isLoading) {
+      Alert.alert(
+        'Discard changes?',
+        'You have unsaved changes. Are you sure you want to leave?',
+        [
+          {
+            text: "Keep Editing",
+            style: 'cancel',
+            onPress: () => {},
+          },
+          {
+            text: 'Discard',
+            style: 'destructive',
+            onPress: () => {
+              navigation.goBack();
+            },
+          },
+        ]
+      );
+    } else {
+      navigation.goBack();
+    }
+  };
+
   const loadQuotaInfo = async () => {
     try {
-      const telemetry = ReceiptScanningTelemetry.getInstance();
+      const telemetry = advancedFeaturesService.receipt.telemetry;
       const metrics = await telemetry.getMetrics();
       // Use telemetry metrics if available, otherwise default
       setQuotaRemaining(1000); // Will be updated from analysis result
@@ -160,10 +229,13 @@ export default function UniversalReceiptScanScreen() {
     const sessionId = `scan_${Date.now()}`;
     const sessionStart = Date.now();
 
+    if (!receiptAnalysisService) {
+      setError('Receipt service is initializing. Please try again.');
+      return;
+    }
     try {
       // Use NEW UnifiedReceiptAnalysisService
-      const receiptService = UnifiedReceiptAnalysisService.getInstance();
-      const data = await receiptService.analyzeReceipt(imageUri, {
+      const data = await receiptAnalysisService.analyzeReceipt(imageUri, {
         offline: false,
         skipLLM: false, // Use LLM if API key configured
         skipValidation: false,
@@ -186,13 +258,13 @@ export default function UniversalReceiptScanScreen() {
       setMerchant(data.merchant);
       setDate(data.date);
       setTotal(data.total);
-      setTax(data.tax);
-      setTip(data.tip);
+      setTax(data.tax ?? 0);
+      setTip(data.tip ?? 0);
       setCategory((data.category || 'other') as ExpenseCategory);
       setItems(data.items || []);
 
       // Record telemetry
-      const telemetry = ReceiptScanningTelemetry.getInstance();
+      const telemetry = advancedFeaturesService.receipt.telemetry;
       await telemetry.recordSession({
         id: sessionId,
         timestamp: new Date(),
@@ -237,7 +309,7 @@ export default function UniversalReceiptScanScreen() {
       setError('Failed to analyze receipt. Please try again.');
       
       // Record failed session
-      const telemetry = ReceiptScanningTelemetry.getInstance();
+      const telemetry = advancedFeaturesService.receipt.telemetry;
       await telemetry.recordSession({
         id: sessionId,
         timestamp: new Date(),
@@ -308,13 +380,12 @@ export default function UniversalReceiptScanScreen() {
       setMerchant(updatedData.merchant);
       setDate(updatedData.date);
       setTotal(updatedData.total);
-      setTax(updatedData.tax);
-      setTip(updatedData.tip);
+      setTax(updatedData.tax ?? 0);
+      setTip(updatedData.tip ?? 0);
       setItems(updatedData.items || []);
       
       // Record user correction for active learning
-      const activeLearning = ActiveLearningService.getInstance();
-      await activeLearning.recordCorrection(
+      await advancedFeaturesService.utilities.recordCorrection(
         `edit_${Date.now()}`,
         originalReceipt,
         updatedData
@@ -338,9 +409,15 @@ export default function UniversalReceiptScanScreen() {
       return;
     }
 
+    // Receipt image is already stored locally via capturedImage URI
+    // Image upload to Firebase Storage is optional and can be added later if needed
+    // For now, receipts are processed from local image URIs
+
     // Validate data using UnifiedService
-    const receiptService = UnifiedReceiptAnalysisService.getInstance();
-    const isValid = receiptService.validateReceiptData({
+    if (!receiptAnalysisService) {
+      return false;
+    }
+    const isValid = receiptAnalysisService.validation.validateReceiptData({
       merchant,
       date,
       total,
@@ -360,9 +437,8 @@ export default function UniversalReceiptScanScreen() {
     try {
       setIsLoading(true);
 
-      const expense: Expense = {
+      const expense = {
         id: `expense-${Date.now()}`,
-        userId: currentUser.id,
         merchant,
         amount: total,
         category,
@@ -380,7 +456,7 @@ export default function UniversalReceiptScanScreen() {
         tax,
         tip,
         paymentMethod: receiptData?.paymentMethod || 'Unknown',
-        receiptImageUri: capturedImage,
+        receipt: capturedImage || undefined, // Use captured image URI
         createdAt: new Date(),
         updatedAt: new Date(),
       };
@@ -406,6 +482,13 @@ export default function UniversalReceiptScanScreen() {
     }
   };
 
+  const handleSaveExpense = () => {
+    if (isLoading) {
+      return;
+    }
+    handleCreateExpense();
+  };
+
   const getConfidenceColor = (confidence: number) => {
     if (confidence >= 80) return colors.success;
     if (confidence >= 60) return colors.warning;
@@ -429,13 +512,34 @@ export default function UniversalReceiptScanScreen() {
     );
   }
 
+  // Don't render anything until screen is ready to prevent layout flash
+  if (!isFocused || !isReady) {
+    return null;
+  }
+
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background }}>
-      <TopBar
-        title="AI Receipt Scanner"
-        showBackButton
-        onBackPress={() => navigation.goBack()}
-      />
+    <KeyboardAvoidingView
+      behavior={Platform.select({ ios: "padding", android: undefined })}
+      style={[styles.flex, { backgroundColor: colors.background }]}
+    >
+      <View
+        style={[
+          styles.container,
+          {
+            paddingTop: top + 16,
+            paddingBottom: bottom > 20 ? bottom : bottom + 16,
+            backgroundColor: colors.background,
+          },
+        ]}
+      >
+        <View style={styles.header}>
+          <Text style={[styles.title, { color: colors.textPrimary }]}>
+            AI Receipt Scanner
+          </Text>
+          <Pressable onPress={handleClose} style={styles.closeButton}>
+            <Ionicons name="close" size={24} color={colors.textSecondary} />
+          </Pressable>
+        </View>
 
       {/* Quality Hint Banner */}
       {!capturedImage && !isScanning && (
@@ -477,7 +581,13 @@ export default function UniversalReceiptScanScreen() {
         {/* Image Capture Section */}
         {!capturedImage && (
           <Animated.View entering={FadeInUp.delay(200)}>
-            <BoldCard style={{ marginBottom: 24 }}>
+            <BoldCard
+              style={{
+                marginBottom: 24,
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+              }}
+            >
               <Text style={{ color: colors.text, fontSize: 18, fontWeight: 'bold', marginBottom: 16 }}>
                 📸 Capture Receipt
               </Text>
@@ -645,34 +755,40 @@ export default function UniversalReceiptScanScreen() {
                     </Text>
                   </View>
                   
-                  {receiptData.validationIssues.map((issue, index) => (
-                    <View 
-                      key={index}
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'flex-start',
-                        marginBottom: 8,
-                        paddingBottom: index < receiptData.validationIssues!.length - 1 ? 8 : 0,
-                        borderBottomWidth: index < receiptData.validationIssues!.length - 1 ? 1 : 0,
-                        borderBottomColor: colors.border,
-                      }}
-                    >
-                      <Ionicons 
-                        name={issue.type === 'error' ? 'close-circle' : issue.type === 'warning' ? 'warning' : 'information-circle'} 
-                        size={14} 
-                        color={issue.type === 'error' ? colors.error : issue.type === 'warning' ? colors.warning : colors.primary} 
-                        style={{ marginRight: 6, marginTop: 2 }} 
-                      />
-                      <View style={{ flex: 1 }}>
-                        <Text style={{ color: colors.textSecondary, fontSize: 11, marginBottom: 2 }}>
-                          {issue.field}
-                        </Text>
-                        <Text style={{ color: colors.text, fontSize: 12 }}>
-                          {issue.message}
-                        </Text>
+                  {receiptData.validationIssues.map((issue, index) => {
+                    // Handle both string[] and object[] formats
+                    const issueObj = typeof issue === 'string' 
+                      ? { type: 'warning' as const, field: 'general', message: issue }
+                      : issue;
+                    return (
+                      <View 
+                        key={index}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'flex-start',
+                          marginBottom: 8,
+                          paddingBottom: index < receiptData.validationIssues!.length - 1 ? 8 : 0,
+                          borderBottomWidth: index < receiptData.validationIssues!.length - 1 ? 1 : 0,
+                          borderBottomColor: colors.border,
+                        }}
+                      >
+                        <Ionicons 
+                          name={issueObj.type === 'error' ? 'close-circle' : issueObj.type === 'warning' ? 'warning' : 'information-circle'} 
+                          size={14} 
+                          color={issueObj.type === 'error' ? colors.error : issueObj.type === 'warning' ? colors.warning : colors.primary} 
+                          style={{ marginRight: 6, marginTop: 2 }} 
+                        />
+                        <View style={{ flex: 1 }}>
+                          <Text style={{ color: colors.textSecondary, fontSize: 11, marginBottom: 2 }}>
+                            {issueObj.field}
+                          </Text>
+                          <Text style={{ color: colors.text, fontSize: 12 }}>
+                            {issueObj.message}
+                          </Text>
+                        </View>
                       </View>
-                    </View>
-                  ))}
+                    );
+                  })}
                 </BoldCard>
               </Animated.View>
             )}
@@ -884,6 +1000,31 @@ export default function UniversalReceiptScanScreen() {
           </Animated.View>
         )}
       </ScrollView>
-    </View>
+      </View>
+    </KeyboardAvoidingView>
   );
 }
+
+const styles = StyleSheet.create({
+  flex: {
+    flex: 1,
+  },
+  container: {
+    flex: 1,
+    paddingHorizontal: 16,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  title: {
+    fontSize: 22,
+    fontWeight: '700',
+  },
+  closeButton: {
+    padding: 8,
+    borderRadius: 999,
+  },
+});

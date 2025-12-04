@@ -11,9 +11,10 @@
 
 import React from 'react';
 import { View, Text, Pressable, StyleSheet, ScrollView, Switch } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import AppIcon from '../AppIcon';
 import { useTheme } from '../../context/ThemeContext';
 import { SPACING, ICON_SIZES, RADIUS, FONT_SIZES } from '../../constants/designTokens';
+import { billchopService } from '../../services/facade/billchopService';
 import { getCategoryIcon } from '../../utils/iconHelpers';
 import { BillchopWizardState } from '../../hooks/useBillchopWizard';
 import { BoldActionButton } from '../UIComponents';
@@ -46,18 +47,16 @@ export const Step3_Review: React.FC<Step3Props> = ({
   const totalAmount = parseFloat(state.amount) || 0;
   const splitCount = state.selectedFriends.length;
 
+  // ✅ FIXED: Business logic extracted to service
   const calculateUserAmount = (userId: string): number => {
-    switch (state.splitMethod) {
-      case 'equal':
-        return totalAmount / splitCount;
-      case 'percentage':
-        const percentage = state.splitPercentages[userId] || (100 / splitCount);
-        return (totalAmount * percentage) / 100;
-      case 'custom':
-        return state.splitAmounts[userId] || (totalAmount / splitCount);
-      default:
-        return 0;
-    }
+    return billchopService.calculations.calculateParticipantAmount(
+      totalAmount,
+      splitCount,
+      state.splitMethod,
+      userId,
+      state.splitPercentages,
+      state.splitAmounts
+    );
   };
 
   const getPersonName = (userId: string): string => {
@@ -83,8 +82,8 @@ export const Step3_Review: React.FC<Step3Props> = ({
           {/* Title & Category */}
           <View style={styles.summaryHeader}>
             <View style={[styles.categoryIcon, { backgroundColor: colors.primary + '20' }]}>
-              <Ionicons 
-                name={getCategoryIcon(state.category)} 
+              <AppIcon 
+                name={getCategoryIcon(state.category) as any} 
                 size={32} 
                 color={colors.primary} 
               />
@@ -98,7 +97,7 @@ export const Step3_Review: React.FC<Step3Props> = ({
               </Text>
             </View>
             <Pressable onPress={() => onEditStep(1)}>
-              <Ionicons name="create-outline" size={24} color={colors.primary} />
+              <AppIcon name={'create-outline' as any} size={24} color={colors.primary} />
             </Pressable>
           </View>
 
@@ -118,7 +117,7 @@ export const Step3_Review: React.FC<Step3Props> = ({
               Splitting With
             </Text>
             <Text style={[styles.summaryValue, { color: colors.textPrimary }]}>
-              {splitCount} {splitCount === 1 ? 'person' : 'people'}
+              {splitCount}{splitCount === 1 ? ' person' : ' people'}
             </Text>
           </View>
 
@@ -132,7 +131,7 @@ export const Step3_Review: React.FC<Step3Props> = ({
                 {payerName}
               </Text>
               <Pressable onPress={() => onEditStep(2)}>
-                <Ionicons name="create-outline" size={20} color={colors.primary} />
+                <AppIcon name={'create-outline' as any} size={20} color={colors.primary} />
               </Pressable>
             </View>
           </View>
@@ -393,9 +392,9 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING.md,
   },
   personAvatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: SPACING.md,

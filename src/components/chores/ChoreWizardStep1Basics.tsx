@@ -1,15 +1,22 @@
-import React, { useEffect, useState } from 'react';
-import { View, Text, TextInput, Pressable, StyleSheet, ScrollView, Modal, FlatList, Platform } from 'react-native';
+import React, { useEffect, useState, useMemo, useCallback } from 'react';
+import { View, Text, TextInput, Pressable, StyleSheet, ScrollView, Modal, Platform, Image, Alert } from 'react-native';
+import OptimizedFlatList from '../OptimizedFlatList';
 import Animated, { FadeInUp } from 'react-native-reanimated';
-import { Ionicons } from '@expo/vector-icons';
+import AppIcon from '../AppIcon';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useTheme } from '../../context/ThemeContext';
 import { SPACING, RADIUS, FONT_SIZES } from '../../constants/designTokens';
 import { ChoreWizardState } from '../../hooks/useChoreWizard';
-import { choreTemplateService, ChoreTemplate } from '../../services/choreTemplateService';
-import { detectChoreCategory } from '../../utils/choreCategoryDetection';
+import { choresService, type ChoreTemplate } from '../../services/facade/choresService';
 import { RootStackParamList } from '../../types/navigation';
+import { 
+  safePickImageFromLibrary, 
+  safePickImageFromCamera, 
+  requestMediaLibraryPermissions, 
+  requestCameraPermissions,
+  validateImageUri 
+} from '../../utils/imageUtils';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -20,7 +27,7 @@ interface Props {
   groups: Array<{ id: string; name: string }>;
 }
 
-export default function Step1_Basics({ state, updateField, onNext, groups }: Props) {
+export default React.memo(function Step1_Basics({ state, updateField, onNext, groups }: Props) {
   const { colors } = useTheme();
   const navigation = useNavigation<NavigationProp>();
   const [templates, setTemplates] = useState<ChoreTemplate[]>([]);
@@ -29,10 +36,70 @@ export default function Step1_Basics({ state, updateField, onNext, groups }: Pro
   const [touched, setTouched] = useState<{ title?: boolean; group?: boolean }>({});
 
   useEffect(() => {
-    choreTemplateService.listTemplates().then(setTemplates).catch(() => setTemplates([]));
+    choresService.templates.list().then(setTemplates).catch(() => setTemplates([]));
   }, []);
 
-  const canNext = state.title.trim() && state.groupId;
+  // ✅ FIX: Allow proceeding if title is set (groupId is optional for individual chores)
+  const canNext = state.title.trim();
+
+  const handleAddPhoto = () => {
+    Alert.alert(
+      'Add Task Photo',
+      'Choose how you want to add a photo:',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Take Photo', onPress: handleTakePhoto },
+        { text: 'Choose from Library', onPress: handlePickPhoto }
+      ]
+    );
+  };
+
+  const handleTakePhoto = async () => {
+    try {
+      const hasPermission = await requestCameraPermissions();
+      
+      if (!hasPermission) {
+        Alert.alert('Permission Required', 'Please allow access to your camera to take task photos.');
+        return;
+      }
+
+      const imageUri = await safePickImageFromCamera({
+        // No forced editing or aspect ratio - use native camera directly
+      });
+
+      if (imageUri && validateImageUri(imageUri)) {
+        updateField('photo', imageUri);
+      } else {
+        Alert.alert('Error', 'Failed to take photo. Please try again.');
+      }
+    } catch {
+      Alert.alert('Error', 'Failed to take photo. Please try again.');
+    }
+  };
+
+  const handlePickPhoto = async () => {
+    try {
+      const hasPermission = await requestMediaLibraryPermissions();
+      
+      if (!hasPermission) {
+        Alert.alert('Permission Required', 'Please allow access to your photo library to add task photos.');
+        return;
+      }
+
+      const imageUri = await safePickImageFromLibrary({
+        mediaTypes: ['images'],
+        // No forced editing or aspect ratio - use original photo like social media apps
+      });
+
+      if (imageUri && validateImageUri(imageUri)) {
+        updateField('photo', imageUri);
+      } else {
+        Alert.alert('Error', 'Failed to select image. Please try again.');
+      }
+    } catch {
+      Alert.alert('Error', 'Failed to pick image. Please try again.');
+    }
+  };
 
   return (
     <ScrollView contentContainerStyle={{ padding: SPACING.xl }}>
@@ -43,8 +110,10 @@ export default function Step1_Basics({ state, updateField, onNext, groups }: Pro
         onChangeText={(t) => {
           updateField('title', t);
           // Lightweight auto-category based on title
-          const cat = detectChoreCategory(t);
-          if (cat && cat !== state.category) updateField('category', cat);
+          const detectedCategory = choresService.categories.detect(t);
+          if (detectedCategory && detectedCategory.id !== state.category) {
+            updateField('category', detectedCategory.id);
+          }
         }}
         onBlur={() => setTouched((prev) => ({ ...prev, title: true }))}
         placeholder="e.g., Take out trash"
@@ -55,22 +124,22 @@ export default function Step1_Basics({ state, updateField, onNext, groups }: Pro
         <Text style={{ color: colors.error, marginTop: 4, fontSize: 12 }}>Title is required</Text>
       )}
 
-      <Text style={[styles.label, { color: colors.textPrimary }]}>Group</Text>
+      <Text style={[styles.label, { color: colors.textPrimary }]}>Group (Optional)</Text>
+      <Text style={{ color: colors.textSecondary, fontSize: 12, marginBottom: 8 }}>
+        Select a group for shared chores, or skip to assign to an individual in the next step
+      </Text>
       <Pressable onPress={() => setShowGroupPicker(true)} style={[styles.select, { borderColor: state.groupId ? colors.primary : colors.border, backgroundColor: colors.surface }]}>
         <Text style={{ color: state.groupId ? colors.textPrimary : colors.textTertiary }}>
-          {groups.find(g => g.id === state.groupId)?.name || 'Select a group'}
+          {groups.find(g => g.id === state.groupId)?.name || 'No group (assign to individual)'}
         </Text>
-        <Ionicons name="chevron-down" size={18} color={colors.textSecondary} />
+        <AppIcon name={'chevron-down' as any} size={18} color={colors.textSecondary} />
       </Pressable>
-      {!state.groupId && touched.group && (
-        <Text style={{ color: colors.error, marginTop: 4, fontSize: 12 }}>Group is required</Text>
-      )}
 
       <Modal visible={showGroupPicker} transparent animationType="slide" onRequestClose={() => setShowGroupPicker(false)}>
         <Pressable style={styles.modalBackdrop} onPress={() => setShowGroupPicker(false)} />
         <View style={[styles.modalSheet, { backgroundColor: colors.surface }]}>
           <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>Select Group</Text>
-          <FlatList
+          <OptimizedFlatList
             data={groups.filter((g, i, arr) => g?.id && arr.findIndex(x => x.id === g.id) === i).slice(0, 2)}
             keyExtractor={(item) => `grp_${item.id}`}
             renderItem={({ item }) => (
@@ -83,12 +152,12 @@ export default function Step1_Basics({ state, updateField, onNext, groups }: Pro
                 style={[styles.modalRow, { borderColor: state.groupId === item.id ? colors.primary : colors.border, backgroundColor: state.groupId === item.id ? colors.primary + '15' : 'transparent' }]}
               >
                 <Text style={{ color: colors.textPrimary, fontWeight: '700' }}>{item.name}</Text>
-                {state.groupId === item.id && <Ionicons name="checkmark-circle" size={20} color={colors.primary} />}
+                {state.groupId === item.id && <AppIcon name={'checkmark-circle' as any} size={20} color={colors.primary} />}
               </Pressable>
             )}
             ListEmptyComponent={
               <View style={{ alignItems: 'center', paddingVertical: SPACING.lg }}>
-                <Ionicons name="people-outline" size={48} color={colors.textTertiary} />
+                <AppIcon name={'people' as any} size={48} color={colors.textTertiary} />
                 <Text style={{ color: colors.textTertiary, fontSize: 16, marginTop: 8, textAlign: 'center' }}>
                   No groups available
                 </Text>
@@ -114,7 +183,7 @@ export default function Step1_Basics({ state, updateField, onNext, groups }: Pro
             }}
             style={[styles.createGroupBtn, { backgroundColor: colors.primary, borderColor: colors.primary }]}
           >
-            <Ionicons name="add-circle" size={20} color="white" />
+            <AppIcon name={'add-circle' as any} size={20} color="white" />
             <Text style={{ color: 'white', fontWeight: '700', marginLeft: 8 }}>
               Create New Group
             </Text>
@@ -141,6 +210,74 @@ export default function Step1_Basics({ state, updateField, onNext, groups }: Pro
         onChangeText={(t) => updateField('points', Math.max(0, parseInt(t || '0', 10)))}
         style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.textPrimary }]}
       />
+
+      {/* Task Photo - Optional */}
+      <Text style={[styles.label, { color: colors.textPrimary }]}>Task Photo (Optional)</Text>
+      {state.photo ? (
+        <View style={{ marginBottom: 16 }}>
+          <Image
+            source={{ uri: state.photo }}
+            style={{
+              width: '100%',
+              height: 120,
+              borderRadius: 12,
+              backgroundColor: colors.surfaceVariant,
+              marginBottom: 8
+            }}
+            resizeMode="cover"
+          />
+          <Pressable
+            onPress={() => updateField('photo', undefined)}
+            style={{
+              backgroundColor: colors.error + '20',
+              borderRadius: 8,
+              paddingVertical: 8,
+              paddingHorizontal: 12,
+              alignItems: 'center',
+              borderWidth: 1,
+              borderColor: colors.error + '40'
+            }}
+          >
+            <Text style={{ color: colors.error, fontWeight: '600', fontSize: 14 }}>
+              Remove Photo
+            </Text>
+          </Pressable>
+        </View>
+      ) : (
+        <Pressable
+          onPress={handleAddPhoto}
+          style={{
+            backgroundColor: colors.surface,
+            borderRadius: 12,
+            padding: 20,
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderWidth: 2,
+            borderColor: colors.border,
+            borderStyle: 'dashed',
+            minHeight: 100,
+            marginBottom: 16
+          }}
+        >
+          <AppIcon name={'camera' as any} size={32} color={colors.textSecondary} />
+          <Text style={{
+            fontSize: 14,
+            color: colors.textSecondary,
+            marginTop: 8,
+            textAlign: 'center'
+          }}>
+            Add photo for task reference
+          </Text>
+          <Text style={{
+            fontSize: 12,
+            color: colors.textTertiary,
+            marginTop: 4,
+            textAlign: 'center'
+          }}>
+            Tap to take photo or choose from library
+          </Text>
+        </Pressable>
+      )}
 
       {/* Due date quick picks */}
       <Text style={[styles.label, { color: colors.textPrimary }]}>Due</Text>
@@ -191,13 +328,15 @@ export default function Step1_Basics({ state, updateField, onNext, groups }: Pro
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingVertical: 4 }}>
             {templates.map(t => (
               <Pressable key={t.id} onPress={() => {
-                updateField('title', t.name);
-                updateField('category', t.category as any);
-                updateField('points', t.points);
-                updateField('recurrence', { type: t.defaultRecurrence } as any);
+                updateField('title', t.name || t.title);
+                if (t.category) updateField('category', t.category as any);
+                if (t.points !== undefined) updateField('points', t.points);
+                if (t.defaultRecurrence) updateField('recurrence', { type: t.defaultRecurrence } as any);
               }} style={[styles.templateCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-                <Text style={{ color: colors.textPrimary, fontWeight: '800' }} numberOfLines={1}>{t.name}</Text>
-                <Text style={{ color: colors.textSecondary, fontSize: 12 }}>{t.category} • {t.defaultRecurrence}</Text>
+                <Text style={{ color: colors.textPrimary, fontWeight: '800' }} numberOfLines={1}>{t.name || t.title}</Text>
+                {(t.category || t.defaultRecurrence) && (
+                  <Text style={{ color: colors.textSecondary, fontSize: 12 }}>{t.category || ''} {t.category && t.defaultRecurrence ? '•' : ''} {t.defaultRecurrence || ''}</Text>
+                )}
               </Pressable>
             ))}
           </ScrollView>
@@ -210,7 +349,7 @@ export default function Step1_Basics({ state, updateField, onNext, groups }: Pro
       </Animated.View>
     </ScrollView>
   );
-}
+});
 
 const styles = StyleSheet.create({
   label: { fontSize: FONT_SIZES.md, fontWeight: '700', marginBottom: SPACING.sm, marginTop: SPACING.md },

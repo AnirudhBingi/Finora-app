@@ -2,31 +2,36 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, ScrollView, Pressable, Alert, Modal, TextInput } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../types';
-import { useUserStore } from '../state/useUserStore';
-import { useExpenseStore } from '../state/useExpenseStore';
+import { useProfileStore } from '../state/stores/useProfileStore';
+import { useFriendsStore } from '../state/stores/useFriendsStore';
+import { useSharedExpenseStore } from '../state/stores/useSharedExpenseStore';
 import { useRideLoggerStore } from '../state/useRideLoggerStore';
 import { useUIStore } from '../state/useUIStore';
 import Animated, { FadeInUp } from 'react-native-reanimated';
 import * as Location from 'expo-location';
 import { User } from '../types';
+import type { FavoriteRider } from '../state/useRideLoggerStore';
 import TopBar from '../components/TopBar';
 import { BoldCard, BoldActionButton } from '../components/UIComponents';
 import { useTheme } from '../context/ThemeContext';
 import GPSTrackingStatus from '../components/GPSTrackingStatus';
 import GPSConfigurationModal from '../components/GPSConfigurationModal';
 import { format } from 'date-fns/format';
+import { formatSafe } from '../utils/dateSafe';
+import { advancedFeaturesService } from '../services/facade/advancedFeaturesService';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
 export default function RideLoggerScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<NavigationProp>();
-  const { currentUser, friends } = useUserStore();
+  const { currentUser } = useProfileStore();
+  const { friends } = useFriendsStore();
   const { colors, isDark } = useTheme();
-  const { addExpense } = useExpenseStore();
+  const { addExpense } = useSharedExpenseStore();
   const { 
     activeRides, 
     rideHistory, 
@@ -35,7 +40,9 @@ export default function RideLoggerScreen() {
     stopRide, 
     addFavoriteRider,
     removeFavoriteRider,
-    getRideStats
+    getRideStats,
+    syncError,
+    clearSyncError,
   } = useRideLoggerStore();
   
   const [showAddRiderModal, setShowAddRiderModal] = useState(false);
@@ -51,6 +58,17 @@ export default function RideLoggerScreen() {
   const rideStats = getRideStats(userId);
   const { showBanner } = useUIStore();
 
+  useEffect(() => {
+    if (syncError) {
+      const contextPrefix = syncError.context ? `${syncError.context.replace(/([A-Z])/g, ' $1').trim()}: ` : '';
+      showBanner({
+        type: 'error',
+        message: `${contextPrefix}${syncError.message}`,
+      });
+      clearSyncError();
+    }
+  }, [syncError, showBanner, clearSyncError]);
+
   // Request location permissions on mount
   useEffect(() => {
     (async () => {
@@ -64,6 +82,18 @@ export default function RideLoggerScreen() {
       }
     })();
   }, []);
+
+  // Subscribe to realtime rides only while this screen is focused
+  useFocusEffect(
+    React.useCallback(() => {
+      if (!userId) return () => {};
+      const unsub = useRideLoggerStore.getState().subscribeToRealtimeRides(userId);
+      return () => {
+        try { unsub?.(); } catch {}
+        try { useRideLoggerStore.getState().stopRealtimeRides(); } catch {}
+      };
+    }, [userId])
+  );
 
   // Calculate distance using Haversine formula
   const calculateDistance = (lat1: number, lon1: number, lat2: number, lon2: number): number => {
@@ -82,6 +112,8 @@ export default function RideLoggerScreen() {
       const rider = favoriteRiders.find(r => r.id === riderId);
       if (!rider) return;
 
+      // ✅ FIXED: For rideshare, driver should NOT be in splitBetween
+      // The full amount is owed to the driver by the passenger
       const expense = {
         id: Date.now().toString(),
         createdBy: userId,
@@ -91,7 +123,7 @@ export default function RideLoggerScreen() {
         currency: 'USD',
         category: 'transportation' as const,
         paidBy: userId,
-        splitBetween: [userId, riderId],
+        splitBetween: [riderId], // Only passenger, not driver
         date: new Date(),
         createdAt: new Date(),
         isDraft: false,
@@ -106,52 +138,28 @@ export default function RideLoggerScreen() {
 
       addExpense(expense);
       
-      // ✅ NEW: Create income entry for the driver (you) in personal finance
-      try {
-        const { addPersonalExpense } = useExpenseStore.getState();
-        const driverEarnings = rider.rate / 2; // Driver's share (half of total)
-        
-        const incomeEntry = {
-          id: `${Date.now()}_income`,
-          title: `🚗 Rideshare Income - ${rider.name}`,
-          amount: driverEarnings,
-          currency: 'USD',
-          category: 'gig_work' as const, // Income category for rideshare
-          type: 'income' as const,
-          date: new Date(),
-          description: `Earnings from ride to ${rider.commonDestination || 'destination'}`,
-          isHomeCountry: false, // Assume local currency
-          userId: userId,
-          createdAt: new Date(),
-        };
-        
-        await addPersonalExpense(incomeEntry);
-        console.log('✅ Rideshare income created:', driverEarnings);
-      } catch (incomeError) {
-        console.warn('⚠️ Failed to create rideshare income (non-blocking):', incomeError);
-        // Non-blocking - expense was still created
-      }
+      // ✅ REMOVED: No separate income entry needed - the balance system handles driver's earnings
+      // When passenger pays, the balance will reflect the payment
       
-      try {
-        const { NotificationService } = await import('../services/notificationService');
-        const riderUser = friends.find(f => f.id === riderId);
-        if (riderUser) {
-          await NotificationService.sendSplitRequestNotification(
+      const riderUser = friends.find(f => f.id === riderId);
+      if (riderUser) {
+        try {
+          await advancedFeaturesService.notifications.sendSplitRequestNotification(
             riderId,
             currentUser?.name || 'Someone',
             expense.title,
             expense.amount,
-            expense.amount / 2,
+            expense.amount,
             expense.id
           );
+        } catch (error) {
+          console.warn('Notification error:', error);
         }
-      } catch (error) {
-        console.warn('Notification error:', error);
       }
       
       showBanner({ 
         type: "success", 
-        message: `Ride logged! ${rider.name} owes $${(rider.rate / 2).toFixed(2)}. Income added to Personal Finance.` 
+        message: `Ride logged! ${rider.name} owes you $${rider.rate.toFixed(2)}. Balance tracked in Billchop.` 
       });
     } else {
       try {
@@ -181,7 +189,6 @@ export default function RideLoggerScreen() {
 
       const location = await Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.Balanced,
-        timeout: 10000,
       });
 
       const distance = calculateDistance(
@@ -206,6 +213,8 @@ export default function RideLoggerScreen() {
         totalAmount
       });
 
+      // ✅ FIXED: For rideshare, driver should NOT be in splitBetween
+      // The full amount is owed to the driver by the passenger
       const expense = {
         id: Date.now().toString(),
         createdBy: userId,
@@ -215,7 +224,7 @@ export default function RideLoggerScreen() {
         currency: 'USD',
         category: 'transportation' as const,
         paidBy: userId,
-        splitBetween: [userId, ride.riderId],
+        splitBetween: [ride.riderId], // Only passenger, not driver
         date: new Date(),
         createdAt: new Date(),
         isDraft: false,
@@ -232,52 +241,28 @@ export default function RideLoggerScreen() {
 
       addExpense(expense);
       
-      // ✅ NEW: Create income entry for the driver (you) in personal finance
-      try {
-        const { addPersonalExpense } = useExpenseStore.getState();
-        const driverEarnings = totalAmount / 2; // Driver's share (half of total)
-        
-        const incomeEntry = {
-          id: `${Date.now()}_income`,
-          title: `🚗 Rideshare Income - ${rider?.name || 'Unknown'}`,
-          amount: driverEarnings,
-          currency: 'USD',
-          category: 'gig_work' as const, // Income category for rideshare
-          type: 'income' as const,
-          date: new Date(),
-          description: `${distance.toFixed(1)} miles @ $${ride.rate.toFixed(2)}/mile`,
-          isHomeCountry: false, // Assume local currency
-          userId: userId,
-          createdAt: new Date(),
-        };
-        
-        await addPersonalExpense(incomeEntry);
-        console.log('✅ Rideshare income created:', driverEarnings);
-      } catch (incomeError) {
-        console.warn('⚠️ Failed to create rideshare income (non-blocking):', incomeError);
-        // Non-blocking - expense was still created
-      }
+      // ✅ REMOVED: No separate income entry needed - the balance system handles driver's earnings
+      // When passenger pays, the balance will reflect the payment
       
-      try {
-        const { NotificationService } = await import('../services/notificationService');
-        const riderUser = friends.find(f => f.id === ride.riderId);
-        if (riderUser) {
-          await NotificationService.sendSplitRequestNotification(
+      const riderUser = friends.find(f => f.id === ride.riderId);
+      if (riderUser) {
+        try {
+          await advancedFeaturesService.notifications.sendSplitRequestNotification(
             ride.riderId,
             currentUser?.name || 'Someone',
             expense.title,
             totalAmount,
-            totalAmount / 2,
+            totalAmount,
             expense.id
           );
+        } catch (error) {
+          console.warn('Notification error:', error);
         }
-      } catch (error) {
-        console.warn('Notification error:', error);
       }
       
       showBanner({ 
         type: "success", 
-        message: `Ride completed! ${rider?.name || 'Rider'} owes $${(totalAmount / 2).toFixed(2)}. Income added to Personal Finance.` 
+        message: `Ride completed! ${rider?.name || 'Rider'} owes you $${totalAmount.toFixed(2)}. Balance tracked in Billchop.` 
       });
     } catch (error) {
       showBanner({ type: "error", message: "Could not complete ride" });
@@ -290,14 +275,18 @@ export default function RideLoggerScreen() {
       return;
     }
 
-    const rider: User = {
+    const rider: FavoriteRider = {
       id: Date.now().toString(),
       name: newRider.name,
-      email: '',
       rate: parseFloat(newRider.rate),
       rateType: newRider.rateType,
+      isActive: true,
       commonDestination: newRider.commonDestination,
+      totalRides: 0,
+      totalEarnings: 0,
       createdAt: new Date(),
+      ownerId: currentUser?.id,
+      avatar: undefined,
     };
 
     addFavoriteRider(rider);
@@ -327,18 +316,18 @@ export default function RideLoggerScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <TopBar
-        variant="finance"
+        variant="screen"
         title="Ride Logger"
         subtitle="Track rides & split costs"
-        showBack={false}
-        showSettings={false}
-        showProfile={true}
-        showNotifications={true}
       />
 
       <ScrollView 
         style={{ flex: 1 }} 
-        contentContainerStyle={{ padding: 16 }}
+        contentContainerStyle={{ 
+          paddingHorizontal: 16,
+          paddingTop: 24,
+          paddingBottom: Math.max(140, (insets?.bottom || 0) + 120)
+        }}
         showsVerticalScrollIndicator={false}
       >
         {/* Stats Overview */}
@@ -410,7 +399,7 @@ export default function RideLoggerScreen() {
                         {rider?.name || 'Unknown Rider'}
                       </Text>
                       <Text style={{ fontSize: 14, color: colors.textSecondary, marginTop: 4 }}>
-                        Started: {format(new Date(ride.startTime), 'h:mm a')}
+                        Started: {formatSafe(ride.startTime, 'h:mm a')}
                       </Text>
                       <Text style={{ fontSize: 12, color: colors.textSecondary, marginTop: 2 }}>
                         Rate: ${ride.rate.toFixed(2)}/mile
@@ -518,7 +507,7 @@ export default function RideLoggerScreen() {
                         {rider.name}
                       </Text>
                       <Text style={{ fontSize: 14, color: colors.textSecondary, marginTop: 4 }}>
-                        ${rider.rate.toFixed(2)} {rider.rateType === 'fixed' ? 'fixed' : 'per mile'}
+                        ${rider.rate.toFixed(2)}{rider.rateType === 'fixed' ? ' fixed' : ' per mile'}
                       </Text>
                       {rider.commonDestination && (
                         <Text style={{ fontSize: 12, color: colors.textSecondary, marginTop: 2 }}>
@@ -581,14 +570,14 @@ export default function RideLoggerScreen() {
                       {favoriteRiders.find(r => r.id === ride.riderId)?.name || 'Unknown'}
                     </Text>
                     <Text style={{ fontSize: 12, color: colors.textSecondary, marginTop: 4 }}>
-                      {format(new Date(ride.endTime), 'MMM dd, h:mm a')}
+                      {formatSafe(ride.endTime, 'MMM dd, h:mm a')}
                     </Text>
                     <Text style={{ fontSize: 12, color: colors.textSecondary, marginTop: 2 }}>
                       {ride.distance.toFixed(1)} miles
                     </Text>
                   </View>
                   <Text style={{ fontSize: 16, fontWeight: 'bold', color: colors.success }}>
-                    ${ride.totalAmount.toFixed(2)}
+                    ${ride.amount.toFixed(2)}
                   </Text>
                 </View>
               </BoldCard>

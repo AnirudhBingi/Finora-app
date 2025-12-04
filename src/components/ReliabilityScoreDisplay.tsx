@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
-import { RoommateReliabilityScore } from '../services/RoommateReliabilityScoringService';
+import type { ReliabilityScore } from '../types/community';
 import Animated, { 
   FadeInUp,
   FadeOutUp,
@@ -12,7 +12,7 @@ import Animated, {
 import Svg, { Circle } from 'react-native-svg';
 
 interface ReliabilityScoreDisplayProps {
-  score: RoommateReliabilityScore;
+  score: ReliabilityScore;
   size?: 'small' | 'medium' | 'large';
   showBreakdown?: boolean;
   onPress?: () => void;
@@ -39,7 +39,7 @@ export default function ReliabilityScoreDisplay({
   const circumference = 2 * Math.PI * radius;
   
   // Static progress calculation (no animation for v2 compatibility)
-  const progressValue = score.breakdown.overallScore / 100;
+  const progressValue = score.score / 100;
   const strokeDashoffset = circumference * (1 - progressValue);
 
   const getScoreColor = (scoreValue: number) => {
@@ -61,8 +61,20 @@ export default function ReliabilityScoreDisplay({
     }
   };
 
-  const scoreColor = getScoreColor(score.breakdown.overallScore);
-  const scoreIcon = getScoreIcon(score.interpretation.level);
+  const scoreColor = getScoreColor(score.score);
+  const scoreLevel =
+    score.score >= 90 ? 'excellent' :
+    score.score >= 75 ? 'good' :
+    score.score >= 60 ? 'fair' :
+    score.score >= 45 ? 'poor' : 'very_poor';
+  const scoreIcon = getScoreIcon(scoreLevel);
+
+  const getScoreDescription = (value: number) => {
+    if (value >= 90) return 'Outstanding reliability across expenses and chores';
+    if (value >= 75) return 'Consistently dependable roommate';
+    if (value >= 60) return 'Generally reliable with room to improve';
+    return 'Build more consistency with shared responsibilities';
+  };
 
   const renderCircularProgress = () => (
     <View style={{ 
@@ -92,7 +104,7 @@ export default function ReliabilityScoreDisplay({
           strokeDasharray={circumference}
           strokeLinecap="round"
           transform={`rotate(-90 ${config.circle / 2} ${config.circle / 2})`}
-          style={{ strokeDashoffset }}
+          strokeDashoffset={strokeDashoffset}
         />
       </Svg>
       
@@ -104,7 +116,7 @@ export default function ReliabilityScoreDisplay({
           color: scoreColor,
           marginBottom: 2
         }}>
-          {score.breakdown.overallScore}
+          {score.score}
         </Text>
         <Ionicons 
           name={scoreIcon as keyof typeof Ionicons.glyphMap} 
@@ -125,7 +137,7 @@ export default function ReliabilityScoreDisplay({
           color: colors.textPrimary,
           marginBottom: 8
         }}>
-          Split Expenses ({score.breakdown.splitExpenseScore}/100)
+          Split Expenses ({score.splitBillScore}/100)
         </Text>
         
         <View style={{ gap: 6 }}>
@@ -139,7 +151,7 @@ export default function ReliabilityScoreDisplay({
                 backgroundColor: '#10B981'
               }} />
               <Text style={{ fontSize: 12, fontWeight: '600', color: colors.textPrimary }}>
-                {score.breakdown.settlementTimeliness.toFixed(1)}
+                {score.splitBillMetrics.settlementTimeliness.toFixed(1)}
               </Text>
             </View>
           </View>
@@ -154,13 +166,13 @@ export default function ReliabilityScoreDisplay({
                 backgroundColor: '#3B82F6'
               }} />
               <Text style={{ fontSize: 12, fontWeight: '600', color: colors.textPrimary }}>
-                {score.breakdown.paymentConsistency.toFixed(1)}
+                {score.splitBillMetrics.paymentConsistency.toFixed(1)}
               </Text>
             </View>
           </View>
           
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Text style={{ fontSize: 12, color: colors.textSecondary }}>Financial Responsibility</Text>
+            <Text style={{ fontSize: 12, color: colors.textSecondary }}>Dispute Resolution</Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
               <View style={{
                 width: 8,
@@ -169,7 +181,7 @@ export default function ReliabilityScoreDisplay({
                 backgroundColor: '#8B5CF6'
               }} />
               <Text style={{ fontSize: 12, fontWeight: '600', color: colors.textPrimary }}>
-                {score.breakdown.financialResponsibility.toFixed(1)}
+                {score.splitBillMetrics.disputeResolutionRate.toFixed(1)}
               </Text>
             </View>
           </View>
@@ -184,7 +196,7 @@ export default function ReliabilityScoreDisplay({
           color: colors.textPrimary,
           marginBottom: 8
         }}>
-          Chores ({score.breakdown.choreScore}/100)
+          Chores ({score.choreScore}/100)
         </Text>
         
         <View style={{ gap: 6 }}>
@@ -198,13 +210,13 @@ export default function ReliabilityScoreDisplay({
                 backgroundColor: '#F59E0B'
               }} />
               <Text style={{ fontSize: 12, fontWeight: '600', color: colors.textPrimary }}>
-                {score.breakdown.taskCompletion.toFixed(1)}
+                {score.choreMetrics.completionRate.toFixed(1)}
               </Text>
             </View>
           </View>
           
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Text style={{ fontSize: 12, color: colors.textSecondary }}>Task Initiative</Text>
+            <Text style={{ fontSize: 12, color: colors.textSecondary }}>Punctuality</Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
               <View style={{
                 width: 8,
@@ -213,13 +225,13 @@ export default function ReliabilityScoreDisplay({
                 backgroundColor: '#EF4444'
               }} />
               <Text style={{ fontSize: 12, fontWeight: '600', color: colors.textPrimary }}>
-                {score.breakdown.taskInitiative.toFixed(1)}
+                {score.choreMetrics.punctualityScore.toFixed(1)}
               </Text>
             </View>
           </View>
           
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Text style={{ fontSize: 12, color: colors.textSecondary }}>Task Reliability</Text>
+            <Text style={{ fontSize: 12, color: colors.textSecondary }}>Quality Score</Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
               <View style={{
                 width: 8,
@@ -228,7 +240,7 @@ export default function ReliabilityScoreDisplay({
                 backgroundColor: '#6B7280'
               }} />
               <Text style={{ fontSize: 12, fontWeight: '600', color: colors.textPrimary }}>
-                {score.breakdown.taskReliability.toFixed(1)}
+                {score.choreMetrics.qualityScore.toFixed(1)}
               </Text>
             </View>
           </View>
@@ -248,19 +260,26 @@ export default function ReliabilityScoreDisplay({
     }}>
       <View style={{ alignItems: 'center' }}>
         <Text style={{ fontSize: 14, fontWeight: '600', color: colors.textPrimary }}>
-          {score.metrics.totalSplits}
+          {score.splitBillMetrics.totalSplitExpenses}
         </Text>
         <Text style={{ fontSize: 10, color: colors.textSecondary }}>Splits</Text>
       </View>
       <View style={{ alignItems: 'center' }}>
         <Text style={{ fontSize: 14, fontWeight: '600', color: colors.textPrimary }}>
-          {score.metrics.completedTasks}
+          {score.choreMetrics.completedGroupChores}
         </Text>
         <Text style={{ fontSize: 10, color: colors.textSecondary }}>Tasks</Text>
       </View>
       <View style={{ alignItems: 'center' }}>
         <Text style={{ fontSize: 14, fontWeight: '600', color: colors.textPrimary }}>
-          {Math.round(score.metrics.settlementRate * 100)}%
+          {(() => {
+            if (score.splitBillMetrics.totalSplitExpenses <= 0) {
+              return 0;
+            }
+            const settlementRate =
+              (score.splitBillMetrics.onTimeSettlements / score.splitBillMetrics.totalSplitExpenses) * 100;
+            return Math.round(settlementRate);
+          })()}%
         </Text>
         <Text style={{ fontSize: 10, color: colors.textSecondary }}>Settled</Text>
       </View>
@@ -287,7 +306,7 @@ export default function ReliabilityScoreDisplay({
           marginTop: 12,
           textAlign: 'center'
         }}>
-          {score.interpretation.description}
+          {getScoreDescription(score.score)}
         </Text>
         
         <Text style={{

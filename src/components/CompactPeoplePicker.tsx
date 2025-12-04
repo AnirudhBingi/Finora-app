@@ -14,6 +14,7 @@ import { View, Text, Pressable, TextInput, Modal, FlatList, ScrollView } from 'r
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
 import { User } from '../types';
+import UserAvatar from './UserAvatar';
 
 interface CompactPeoplePickerProps {
   selectedIds: string[];
@@ -105,17 +106,12 @@ export default function CompactPeoplePicker({
     return person?.name || 'Unknown';
   };
 
-  const getInitial = (personId: string) => {
-    const name = getPersonName(personId);
-    return name.charAt(0).toUpperCase();
-  };
-
   // Compact chip component
   const PersonChip = ({ personId, isSelected, size = 'normal' }: { personId: string; isSelected: boolean; size?: 'small' | 'normal' }) => {
     const person = personId === currentUser?.id ? currentUser : availablePeople.find(p => p.id === personId);
     const name = getPersonName(personId);
-    const chipSize = size === 'small' ? 32 : 40;
-    const fontSize = size === 'small' ? 11 : 13;
+    const chipSize = size === 'small' ? 40 : 48;
+    const fontSize = size === 'small' ? 12 : 14;
 
     return (
       <Pressable
@@ -134,23 +130,12 @@ export default function CompactPeoplePicker({
           marginBottom: 8,
         }}
       >
-        <View style={{
-          width: chipSize,
-          height: chipSize,
-          borderRadius: chipSize / 2,
-          backgroundColor: isSelected ? 'rgba(255, 255, 255, 0.25)' : colors.primary,
-          alignItems: 'center',
-          justifyContent: 'center',
-          marginRight: 8,
-        }}>
-          <Text style={{
-            color: 'white',
-            fontWeight: '700',
-            fontSize: fontSize,
-          }}>
-            {getInitial(personId)}
-          </Text>
-        </View>
+        <UserAvatar
+          user={person}
+          size={chipSize}
+          backgroundColor={isSelected ? 'rgba(255, 255, 255, 0.25)' : colors.primary}
+          containerStyle={{ marginRight: 8 }}
+        />
         <Text style={{
           fontSize: fontSize,
           fontWeight: isSelected ? '700' : '500',

@@ -26,6 +26,7 @@ module.exports = {
       },
       package: "com.expensetracker.app"
     },
+    platforms: ["ios", "android"],
     plugins: [
       [
         "expo-notifications",
@@ -35,6 +36,17 @@ module.exports = {
           defaultChannel: "default"
         }
       ]
-    ]
+    ],
+    updates: {
+      url: "https://u.expo.dev/88fea681-6449-43c7-a64c-8749b26990d4"
+    },
+    runtimeVersion: {
+      policy: "appVersion"
+    },
+    extra: {
+      eas: {
+        projectId: "88fea681-6449-43c7-a64c-8749b26990d4"
+      }
+    }
   }
 };

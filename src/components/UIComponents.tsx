@@ -1,9 +1,10 @@
 import React, { memo } from 'react';
 import { View, Text, TouchableOpacity, TextInput, ScrollView, Pressable, ActivityIndicator } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import AppIcon from './AppIcon';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Colors, Typography, Spacing, BorderRadius, Shadows } from './DesignSystem';
 import { useTheme, getSafeColor, getSafeColorWithAlpha } from '../context/ThemeContext';
+import { Ionicons } from '@expo/vector-icons';
 
 // Text rendering safety check
 const SafeText = ({ content, style }: { content: any; style?: any }) => {
@@ -41,7 +42,7 @@ export const Button = memo(({
   onPress?: () => void;
   disabled?: boolean;
   loading?: boolean;
-  icon?: keyof typeof Ionicons.glyphMap;
+  icon?: string;
   iconPosition?: 'left' | 'right';
   children: React.ReactNode;
   style?: any;
@@ -183,14 +184,14 @@ export const Button = memo(({
         </View>
       ) : (
         <>
-          {icon && iconPosition === 'left' && (
-            <Ionicons 
-              name={icon} 
-              size={size === 'small' ? 16 : size === 'medium' ? 18 : size === 'large' ? 20 : 22} 
-              color={iconColors[variant]} 
+          {icon && iconPosition === 'left' ? (
+            <AppIcon 
+              name={icon}
+              size={size === 'small' ? 16 : size === 'medium' ? 18 : size === 'large' ? 20 : 22}
+              color={iconColors[variant]}
               style={{ marginRight: Spacing.sm }}
             />
-          )}
+          ) : null}
           
           <Text style={[
             {
@@ -202,14 +203,14 @@ export const Button = memo(({
             {children}
           </Text>
           
-          {icon && iconPosition === 'right' && (
-            <Ionicons 
-              name={icon} 
-              size={size === 'small' ? 16 : size === 'medium' ? 18 : size === 'large' ? 20 : 22} 
-              color={iconColors[variant]} 
+          {icon && iconPosition === 'right' ? (
+            <AppIcon 
+              name={icon}
+              size={size === 'small' ? 16 : size === 'medium' ? 18 : size === 'large' ? 20 : 22}
+              color={iconColors[variant]}
               style={{ marginLeft: Spacing.sm }}
             />
-          )}
+          ) : null}
         </>
       )}
     </TouchableOpacity>
@@ -315,7 +316,7 @@ export const Input = ({
   placeholder?: string;
   value?: string;
   onChangeText?: (text: string) => void;
-  icon?: keyof typeof Ionicons.glyphMap;
+  icon?: string;
   iconPosition?: 'left' | 'right';
   label?: string;
   error?: string;
@@ -356,14 +357,14 @@ export const Input = ({
         hasError && Shadows.sm,
         style,
       ]}>
-        {icon && iconPosition === 'left' && (
-          <Ionicons 
-            name={icon} 
-            size={20} 
-            color={hasError ? Colors.semantic.error : Colors.text.tertiary} 
+        {icon && iconPosition === 'left' ? (
+          <AppIcon 
+            name={icon}
+            size={20}
+            color={hasError ? Colors.semantic.error : Colors.text.tertiary}
             style={{ marginRight: Spacing.sm }}
           />
-        )}
+        ) : null}
         
         <TextInput
           placeholder={placeholder}
@@ -392,14 +393,14 @@ export const Input = ({
           {...props}
         />
         
-        {icon && iconPosition === 'right' && (
-          <Ionicons 
-            name={icon} 
-            size={20} 
-            color={hasError ? Colors.semantic.error : Colors.text.tertiary} 
+        {icon && iconPosition === 'right' ? (
+          <AppIcon 
+            name={icon}
+            size={20}
+            color={hasError ? Colors.semantic.error : Colors.text.tertiary}
             style={{ marginLeft: Spacing.sm }}
           />
-        )}
+        ) : null}
       </View>
       
       {(error || helperText) && (
@@ -447,10 +448,10 @@ export const SearchInput = ({
       },
       style,
     ]}>
-      <Ionicons 
-        name="search" 
-        size={20} 
-        color={Colors.text.tertiary} 
+      <AppIcon 
+        name={'search' as any}
+        size={20}
+        color={Colors.text.tertiary}
         style={{ marginRight: Spacing.sm }}
       />
       
@@ -471,10 +472,10 @@ export const SearchInput = ({
       
       {value && onClear && (
         <TouchableOpacity onPress={onClear} style={{ marginLeft: Spacing.sm }}>
-          <Ionicons 
-            name="close-circle" 
-            size={20} 
-            color={Colors.text.tertiary} 
+          <AppIcon 
+            name={'close-circle' as any}
+            size={20}
+            color={Colors.text.tertiary}
           />
         </TouchableOpacity>
       )}
@@ -490,7 +491,7 @@ export const TabBar = ({
   style,
   ...props 
 }: {
-  tabs: Array<{ key: string; label: string; icon?: keyof typeof Ionicons.glyphMap }>;
+  tabs: Array<{ key: string; label: string; icon?: string }>;
   activeTab: string;
   onTabPress: (key: string) => void;
   style?: any;
@@ -539,10 +540,10 @@ export const TabBar = ({
             activeOpacity={0.8}
           >
             {tab.icon && (
-              <Ionicons 
-                name={tab.icon} 
-                size={20} 
-                color={isActive ? '#FFFFFF' : colors.textSecondary} 
+              <AppIcon 
+                name={tab.icon}
+                size={20}
+                color={isActive ? '#FFFFFF' : colors.textSecondary}
                 style={{ marginBottom: 4 }}
               />
             )}
@@ -569,84 +570,6 @@ export const TabBar = ({
   );
 };
 
-// Enhanced Empty State
-export const EmptyState = ({ 
-  icon, 
-  title, 
-  subtitle, 
-  action,
-  style,
-  ...props 
-}: {
-  icon: keyof typeof Ionicons.glyphMap;
-  title: string;
-  subtitle?: string;
-  action?: React.ReactNode;
-  style?: any;
-}) => {
-  return (
-    <View
-      style={[
-        {
-          alignItems: 'center',
-          justifyContent: 'center',
-          paddingVertical: Spacing.xxl,
-        },
-        style,
-      ]}
-      {...props}
-    >
-      <View
-        style={{
-          width: 80,
-          height: 80,
-          borderRadius: 40,
-          backgroundColor: Colors.neutral[100],
-          alignItems: 'center',
-          justifyContent: 'center',
-          marginBottom: Spacing.lg,
-          ...Shadows.sm,
-        }}
-      >
-        <Ionicons 
-          name={icon} 
-          size={40} 
-          color={Colors.neutral[400]} 
-        />
-      </View>
-      
-      <Text style={[
-        Typography.heading.h3,
-        { 
-          color: Colors.text.primary, 
-          textAlign: 'center',
-          marginBottom: subtitle ? Spacing.sm : 0 
-        }
-      ]}>
-        {typeof title === 'string' ? title : String(title || '')}
-      </Text>
-      
-      {subtitle && (
-        <Text style={[
-          Typography.body.medium,
-          { 
-            color: Colors.text.secondary, 
-            textAlign: 'center',
-            marginBottom: action ? Spacing.lg : 0 
-          }
-        ]}>
-          {typeof subtitle === 'string' ? subtitle : String(subtitle || '')}
-        </Text>
-      )}
-      
-      {action && (
-        <View style={{ marginTop: Spacing.md }}>
-          {action}
-        </View>
-      )}
-    </View>
-  );
-};
 
 // Enhanced Section Header - Compact & Eye-Catching Design
 export const SectionHeader = ({ 
@@ -661,14 +584,75 @@ export const SectionHeader = ({
   title: string;
   subtitle?: string;
   action?: React.ReactNode;
-  icon?: keyof typeof Ionicons.glyphMap;
+  icon?: string;
   style?: any;
   variant?: 'default' | 'modern' | 'minimal';
 }) => {
-  // Defensive check to ensure title is a string
-  const safeTitle = typeof title === 'string' ? title : String(title || '');
-  const safeSubtitle = typeof subtitle === 'string' ? subtitle : (subtitle ? String(subtitle) : undefined);
+  // Defensive check to ensure title is a string - always convert to string, never allow null/undefined
+  const safeTitle = typeof title === 'string' && title.trim() !== '' ? title : String(title || '');
+  // Ensure subtitle is either a valid non-empty string or undefined (never null, empty string, or other falsy values)
+  const safeSubtitle = (typeof subtitle === 'string' && subtitle.trim() !== '') 
+    ? subtitle 
+    : (subtitle && (typeof subtitle === 'string' || typeof subtitle === 'number'))
+      ? String(subtitle).trim()
+      : undefined;
   const { colors, isDark } = useTheme();
+  
+  // Additional safety checks for colors object
+  if (!colors) {
+    console.warn('SectionHeader: colors object is undefined');
+    return null;
+  }
+  
+  // Ensure all color properties are safe
+  const safeColors = {
+    ...colors,
+    primary: colors.primary ?? '#60A5FA',
+    textPrimary: colors.textPrimary ?? '#000000',
+    textSecondary: colors.textSecondary ?? '#666666',
+  };
+  
+  // Additional validation to ensure colors are valid hex values
+  const validateColor = (color: string): string => {
+    if (!color || typeof color !== 'string' || color === 'undefined' || color === 'null' || !color.startsWith('#')) {
+      return '#60A5FA';
+    }
+    return color;
+  };
+  
+  // Validate all colors
+  safeColors.primary = validateColor(safeColors.primary);
+  safeColors.textPrimary = validateColor(safeColors.textPrimary);
+  safeColors.textSecondary = validateColor(safeColors.textSecondary);
+  
+  // Create a completely safe color function that never fails
+  const getSafeColorWithAlphaLocal = (color: string, alpha: string): string => {
+    const validColor = validateColor(color);
+    return validColor + alpha;
+  };
+
+  // Bulletproof action rendering
+  const renderAction = () => {
+    if (!action) return null;
+    
+    // If it's already a valid React element, return it
+    if (React.isValidElement(action)) {
+      return action;
+    }
+    
+    // If it's a string or number, wrap it in Text
+    if (typeof action === 'string' || typeof action === 'number') {
+      return <Text style={{ color: safeColors.textPrimary }}>{action}</Text>;
+    }
+    
+    // If it's null or undefined, return null
+    if (action === null || action === undefined) {
+      return null;
+    }
+    
+    // For any other type, convert to string and wrap in Text
+    return <Text style={{ color: safeColors.textPrimary }}>{String(action)}</Text>;
+  };
   
   // Modern variant with gradient background
   if (variant === 'modern') {
@@ -676,71 +660,46 @@ export const SectionHeader = ({
       <View
         style={[
           {
-            marginBottom: Spacing.md,
-            marginTop: Spacing.sm,
+            marginBottom: Spacing.sm, // Compact spacing
+            marginTop: Spacing.md,   // A bit more space on top
           },
           style,
         ]}
         {...props}
       >
-        <LinearGradient
-          colors={[getSafeColorWithAlpha(colors.primary, '10'), getSafeColorWithAlpha(colors.primary, '05')]}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 0 }}
-          style={{
-            paddingHorizontal: 16,
-            paddingVertical: 12,
-            borderRadius: 12,
-            borderWidth: 1,
-            borderColor: getSafeColorWithAlpha(colors.primary, '20'),
-          }}
-        >
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-            <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}>
-              {icon && (
-                <View style={{
-                  width: 24,
-                  height: 24,
-                  borderRadius: 12,
-                  backgroundColor: getSafeColorWithAlpha(colors.primary, '20'),
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  marginRight: 8,
-                }}>
-                  <Ionicons name={icon} size={12} color={getSafeColor(colors.primary)} />
-                </View>
-              )}
-              <View style={{ flex: 1 }}>
-                <Text style={{
-                  fontSize: 15,
-                  fontWeight: '600',
-                  color: colors.textPrimary,
-                  marginBottom: safeSubtitle ? 1 : 0,
-                  letterSpacing: 0.3,
-                }}>
-                  {safeTitle}
-                </Text>
-                {safeSubtitle && (
-                  <Text style={{
-                    fontSize: 11,
-                    fontWeight: '400',
-                    color: colors.textSecondary,
-                    opacity: 0.7,
-                    letterSpacing: 0.2,
-                  }}>
-                    {safeSubtitle}
-                  </Text>
-                )}
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}>
+            {icon ? (
+              <View style={{
+                width: 28, // Smaller icon container
+                height: 28,
+                borderRadius: 14,
+                backgroundColor: getSafeColorWithAlpha(safeColors.primary, '15'),
+                alignItems: 'center' as const,
+                justifyContent: 'center' as const,
+                marginRight: 10,
+              }}>
+                <AppIcon name={icon} size={14} color={getSafeColor(safeColors.primary)} />
               </View>
+            ) : null}
+            <View style={{ flex: 1 }}>
+              <Text style={{
+                fontSize: 16, // Smaller title
+                fontWeight: '600',
+                color: safeColors.textPrimary,
+                letterSpacing: 0.2,
+              }}>
+                {safeTitle}
+              </Text>
             </View>
-            
-            {action && (
-              <View style={{ marginLeft: Spacing.sm }}>
-                {React.isValidElement(action) ? action : <SafeText content={action} />}
-              </View>
-            )}
           </View>
-        </LinearGradient>
+          
+          {action ? (
+            <View style={{ marginLeft: Spacing.sm }}>
+              {renderAction()}
+            </View>
+          ) : null}
+        </View>
       </View>
     );
   }
@@ -760,25 +719,25 @@ export const SectionHeader = ({
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}>
-            {icon && (
-              <Ionicons 
+            {icon ? (
+              <AppIcon 
                 name={icon} 
                 size={16} 
-                color={colors.primary || '#60A5FA'} 
-                style={{ marginRight: 8 }}
+                color={safeColors.primary} 
+                style={{ marginRight: 8 }} 
               />
-            )}
+            ) : null}
             <View style={{ flex: 1 }}>
               <Text style={{
                 fontSize: 14,
                 fontWeight: '600',
                 color: colors.textPrimary,
-                marginBottom: subtitle ? 1 : 0,
+                marginBottom: safeSubtitle ? 1 : 0,
                 letterSpacing: 0.4,
               }}>
                 {safeTitle}
               </Text>
-              {subtitle && (
+              {safeSubtitle ? (
                 <Text style={{
                   fontSize: 11,
                   fontWeight: '400',
@@ -788,15 +747,15 @@ export const SectionHeader = ({
                 }}>
                   {safeSubtitle}
                 </Text>
-              )}
+              ) : null}
             </View>
           </View>
           
-          {action && (
+          {action ? (
             <View style={{ marginLeft: Spacing.sm }}>
-              {React.isValidElement(action) ? action : <SafeText content={action} />}
+              {renderAction()}
             </View>
-          )}
+          ) : null}
         </View>
       </View>
     );
@@ -818,21 +777,21 @@ export const SectionHeader = ({
       {...props}
     >
       <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}>
-        {icon && (
+        {icon ? (
           <View style={{
             width: 28, // Reduced from 32
             height: 28, // Reduced from 32
             borderRadius: 14, // Reduced from 16
-            backgroundColor: getSafeColorWithAlpha(colors.primary, '15'), // More subtle background
-            alignItems: 'center',
-            justifyContent: 'center',
+            backgroundColor: '#60A5FA15', // Static color with alpha
+            alignItems: 'center' as const,
+            justifyContent: 'center' as const,
             marginRight: 10, // Reduced from 12
             borderWidth: 1,
-            borderColor: getSafeColorWithAlpha(colors.primary, '30'),
+            borderColor: '#60A5FA30', // Static color with alpha
           }}>
-            <Ionicons name={icon} size={14} color={getSafeColor(colors.primary)} /> {/* Reduced from 18 */}
+            <AppIcon name={icon} size={14} color={getSafeColor(safeColors.primary)} />
           </View>
-        )}
+        ) : null}
         <View style={{ flex: 1 }}>
           <Text style={[
             {
@@ -845,7 +804,7 @@ export const SectionHeader = ({
           ]}>
             {safeTitle}
           </Text>
-          {safeSubtitle && (
+          {safeSubtitle ? (
             <Text style={[
               {
                 fontSize: 12, // Smaller subtitle
@@ -857,15 +816,15 @@ export const SectionHeader = ({
             ]}>
               {safeSubtitle}
             </Text>
-          )}
+          ) : null}
         </View>
       </View>
       
-      {action && (
+      {action ? (
         <View style={{ marginLeft: Spacing.sm }}>
-          {React.isValidElement(action) ? action : <SafeText content={action} />}
+          {renderAction()}
         </View>
-      )}
+      ) : null}
     </View>
   );
 };
@@ -884,7 +843,7 @@ export const MetricCard = ({
   title: string;
   value: string | number;
   subtitle?: string;
-  icon?: keyof typeof Ionicons.glyphMap;
+  icon?: string;
   color?: string;
   onPress?: () => void;
   style?: any;
@@ -939,7 +898,7 @@ export const MetricCard = ({
             alignItems: 'center',
             justifyContent: 'center',
           }}>
-            <Ionicons name={icon} size={24} color={color} />
+            <AppIcon name={icon} size={24} color={color} />
           </View>
         )}
       </View>
@@ -966,7 +925,7 @@ export const ActionGrid = ({
 }: {
   actions: Array<{
     title: string;
-    icon: keyof typeof Ionicons.glyphMap;
+    icon: string;
     color: string;
     onPress: () => void;
   }>;
@@ -998,7 +957,7 @@ export const ActionGrid = ({
           }}
           activeOpacity={0.8}
         >
-          <Ionicons 
+          <AppIcon 
             name={action.icon} 
             size={32} 
             color={Colors.text.inverse} 
@@ -1074,9 +1033,23 @@ export const BoldCard: React.FC<{
   
   // Helper function to ensure all children are properly wrapped
   const renderChildren = () => {
+    // Handle string children
     if (typeof children === 'string') {
       return <Text style={{ color: colors.textPrimary }}>{children}</Text>;
     }
+    // Handle number children (they need to be wrapped in Text too)
+    if (typeof children === 'number') {
+      return <Text style={{ color: colors.textPrimary }}>{children}</Text>;
+    }
+    // Handle boolean - React Native doesn't render booleans, so return null
+    if (typeof children === 'boolean') {
+      return null;
+    }
+    // Handle null/undefined
+    if (children == null) {
+      return null;
+    }
+    // For valid React elements or arrays, return as-is
     return children;
   };
 
@@ -1128,11 +1101,12 @@ export const BoldMetricCard: React.FC<{
   subtitle?: string;
   trend?: 'up' | 'down' | 'neutral';
   trendValue?: string;
-  icon?: keyof typeof Ionicons.glyphMap;
+  icon?: string;
   color?: string;
   variant?: 'primary' | 'success' | 'warning' | 'error' | 'info';
   onPress?: () => void;
-}> = ({ title, value, subtitle, trend, trendValue, icon, color, variant = 'primary', onPress }) => {
+  style?: any;
+}> = ({ title, value, subtitle, trend, trendValue, icon, color, variant = 'primary', onPress, style }) => {
   const { colors } = useTheme();
 
   const getVariantColor = () => {
@@ -1160,24 +1134,27 @@ export const BoldMetricCard: React.FC<{
       variant={variant}
       color={cardColor}
       onPress={onPress}
-      style={{
-        height: 156,
-        justifyContent: 'space-between',
-        padding: 16,
-      }}
+      style={[
+        {
+          height: 110,
+          justifyContent: 'space-between',
+          padding: 12,
+        },
+        style,
+      ]}
     >
       {/* Header Section - Title and Icon */}
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-        <Text numberOfLines={2} style={{ flex: 1, fontSize: 14, fontWeight: '600', color: baseText, marginRight: 8, opacity: 0.9 }}>{typeof title === 'string' ? title : String(title || '')}</Text>
+        <Text numberOfLines={1} style={{ flex: 1, fontSize: 13, fontWeight: '600', color: baseText, marginRight: 8, opacity: 0.9 }}>{typeof title === 'string' ? title : String(title || '')}</Text>
         {icon && (
-          <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: chipBg, alignItems: 'center', justifyContent: 'center' }}>
-            <Ionicons name={icon} size={18} color={baseText} />
+          <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: chipBg, alignItems: 'center', justifyContent: 'center' }}>
+            <AppIcon name={icon} size={16} color={baseText} />
           </View>
         )}
       </View>
 
       {/* Main Value */}
-      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ fontSize: 28, fontWeight: '800', color: baseText, lineHeight: 32, marginTop: 6 }}>
+      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ fontSize: 24, fontWeight: '800', color: baseText, lineHeight: 28, marginTop: 4 }}>
         {typeof value === 'string' || typeof value === 'number' ? value : String(value || '')}
       </Text>
 
@@ -1188,7 +1165,7 @@ export const BoldMetricCard: React.FC<{
         ) : <View />}
         {trend && trendValue && (
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <Ionicons name={trend === 'up' ? 'trending-up' : trend === 'down' ? 'trending-down' : 'remove'} size={14} color={secondaryText} />
+            <AppIcon name={trend === 'up' ? 'trending-up' : trend === 'down' ? 'trending-down' : 'remove' as any} size={14} color={secondaryText} />
             <Text style={{ fontSize: 12, fontWeight: '600', color: secondaryText, marginLeft: 4 }}>{typeof trendValue === 'string' || typeof trendValue === 'number' ? trendValue : String(trendValue || '')}</Text>
           </View>
         )}
@@ -1197,11 +1174,111 @@ export const BoldMetricCard: React.FC<{
   );
 };
 
+// Compact Friend Request Card - Smaller, more elegant design
+export const CompactFriendRequestCard: React.FC<{
+  title: string;
+  value: string;
+  subtitle?: string;
+  icon?: string;
+  color?: string;
+  variant?: 'primary' | 'success' | 'warning' | 'error' | 'info' | 'accent';
+  onPress?: () => void;
+}> = ({ title, value, subtitle, icon, color, variant = 'primary', onPress }) => {
+  const { colors } = useTheme();
+
+  const getVariantColor = () => {
+    if (color) return color;
+    const variantColors = {
+      primary: colors.primary || '#60A5FA',
+      success: colors.success || '#10B981',
+      warning: colors.warning || '#F59E0B',
+      error: colors.error || '#EF4444',
+      info: colors.info || '#3B82F6',
+      accent: colors.accent || '#8B5CF6',
+    };
+    return variantColors[variant] || (colors.primary || '#60A5FA');
+  };
+
+  const cardColor = getVariantColor();
+  const luminance = getPerceivedLuminance(cardColor);
+  const useDarkText = luminance > 0.55;
+  const baseText = useDarkText ? colors.textPrimary : 'white';
+  const secondaryText = useDarkText ? colors.textSecondary : 'rgba(255,255,255,0.8)';
+  const iconBg = useDarkText ? 'rgba(0,0,0,0.1)' : 'rgba(255,255,255,0.2)';
+
+  return (
+    <TouchableOpacity
+      onPress={onPress}
+      activeOpacity={0.9}
+      style={{
+        backgroundColor: cardColor,
+        borderRadius: 12,
+        padding: 12,
+        flex: 1,
+        marginHorizontal: 4,
+        shadowColor: cardColor,
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.3,
+        shadowRadius: 4,
+        elevation: 3,
+      }}
+    >
+      {/* Header with Icon */}
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+        <Text style={{ 
+          fontSize: 12, 
+          fontWeight: '600', 
+          color: baseText, 
+          opacity: 0.9,
+          flex: 1 
+        }}>
+          {title}
+        </Text>
+        {icon && (
+          <View style={{ 
+            width: 24, 
+            height: 24, 
+            borderRadius: 12, 
+            backgroundColor: iconBg, 
+            alignItems: 'center', 
+            justifyContent: 'center' 
+          }}>
+            <AppIcon name={icon} size={12} color={baseText} />
+          </View>
+        )}
+      </View>
+
+      {/* Main Value */}
+      <Text style={{ 
+        fontSize: 20, 
+        fontWeight: '700', 
+        color: baseText, 
+        marginBottom: 4,
+        textAlign: 'center'
+      }}>
+        {value}
+      </Text>
+
+      {/* Subtitle */}
+      {subtitle && (
+        <Text style={{ 
+          fontSize: 10, 
+          color: secondaryText, 
+          textAlign: 'center',
+          lineHeight: 12
+        }}>
+          {subtitle}
+        </Text>
+      )}
+    </TouchableOpacity>
+  );
+};
+
 // Bold Action Button - High Impact Interactive Elements
 export const BoldActionButton: React.FC<{
   title: string;
   subtitle?: string;
-  icon?: keyof typeof Ionicons.glyphMap;
+  icon?: string;
   color?: string;
   variant?: 'primary' | 'success' | 'warning' | 'error' | 'accent' | 'secondary';
   size?: 'small' | 'medium' | 'large';
@@ -1275,11 +1352,11 @@ export const BoldActionButton: React.FC<{
     >
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 }}>
         {icon && (
-          <Ionicons 
-            name={icon} 
-            size={size === 'large' ? 20 : size === 'medium' ? 18 : 16} 
-            color={iconColor} 
-            style={{ marginRight: title ? 6 : 0 }} 
+          <AppIcon 
+            name={icon}
+            size={size === 'large' ? 20 : size === 'medium' ? 18 : 16}
+            color={iconColor}
+            style={{ marginRight: title ? 6 : 0 }}
           />
         )}
         {loading ? (
@@ -1314,7 +1391,7 @@ export const BoldActionButton: React.FC<{
 
 // Bold Quick Action Grid - Modern Action Layout
 export const BoldQuickActionGrid: React.FC<{
-  actions: Array<{ title: string; subtitle: string; icon: keyof typeof Ionicons.glyphMap; color: string; onPress: () => void; }>;
+  actions: Array<{ title: string; subtitle: string; icon: string; color: string; onPress: () => void; }>;
   columns?: number;
 }> = ({ actions, columns = 2 }) => {
   return (
@@ -1469,7 +1546,7 @@ export const BoldOwesYouCard: React.FC<{
   
   return (
     <BoldCard
-      color={Colors.accent.green} // Green for positive money flow
+      color={Colors.accent.emerald} // Green for positive money flow
       onPress={onPress}
       style={{
         marginVertical: 8,
@@ -1967,10 +2044,10 @@ export const Toast = ({
         },
         style,
       ]} {...props}>
-        <Ionicons 
-          name={typeIcons[type]} 
-          size={20} 
-          color={Colors.text.inverse} 
+        <AppIcon 
+          name={typeIcons[type] as any}
+          size={20}
+          color={Colors.text.inverse}
           style={{ marginRight: Spacing.sm }}
         />
         <Text style={[
@@ -2021,12 +2098,12 @@ export default {
   Input,
   SearchInput,
   TabBar,
-  EmptyState,
   SectionHeader,
   MetricCard,
   ActionGrid,
   BoldCard,
   BoldMetricCard,
+  CompactFriendRequestCard,
   BoldActionButton,
   BoldQuickActionGrid,
   BoldFinancialOverview,

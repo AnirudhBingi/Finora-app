@@ -41,13 +41,13 @@ export const UnifiedFormSection: React.FC<UnifiedFormSectionProps> = ({
           )}
           <View style={styles.titleContainer}>
             <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
-              {title}{isRequired && <Text style={{ color: colors.error }}> *</Text>}
+              {title}{isRequired ? <Text style={{ color: colors.error }}> *</Text> : null}
             </Text>
-            {subtitle && (
+            {subtitle ? (
               <Text style={[styles.sectionSubtitle, { color: colors.textSecondary }]}>
                 {subtitle}
               </Text>
-            )}
+            ) : null}
           </View>
         </View>
       </View>

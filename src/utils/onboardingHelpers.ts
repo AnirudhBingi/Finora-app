@@ -1,7 +1,8 @@
 import { collection, addDoc, serverTimestamp, query, where, getDocs, limit } from 'firebase/firestore';
-import { firestore as db } from '../lib/firebase';
+import { getFirestore } from '../lib/firebase';
 import { sanitizeForFirestore } from './firestoreSanitizer';
 
+const db = getFirestore();
 export interface OnboardingChecklistItem {
   id: string;
   title: string;

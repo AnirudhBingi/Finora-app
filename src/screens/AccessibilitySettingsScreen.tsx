@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { View, Text, Pressable, ScrollView, Switch } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import AppIcon from '../components/AppIcon';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
-import { useUserStore } from '../state/useUserStore';
+import { useProfileStore } from '../state/stores/useProfileStore';
 import Animated, { FadeInUp } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import TopBar from '../components/TopBar';
@@ -12,7 +13,7 @@ import { useNavigation } from '@react-navigation/native';
 
 export default function AccessibilitySettingsScreen() {
   const { colors, isDark } = useTheme();
-  const { settings, setSettings } = useUserStore();
+  const { settings, setSettings } = useProfileStore();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   
@@ -53,7 +54,7 @@ export default function AccessibilitySettingsScreen() {
   }: {
     title: string;
     subtitle: string;
-    icon: keyof typeof Ionicons.glyphMap;
+    icon: string;
     isExpanded: boolean;
     onToggle: () => void;
     color?: string;
@@ -80,7 +81,7 @@ export default function AccessibilitySettingsScreen() {
               justifyContent: 'center',
               marginRight: 12,
           }}>
-            <Ionicons name={icon} size={18} color="white" />
+            <AppIcon name={icon as any} size={18} color="white" />
           </View>
         <View style={{ flex: 1 }}>
           <Text style={{ 
@@ -99,8 +100,8 @@ export default function AccessibilitySettingsScreen() {
             </Text>
           </View>
         </View>
-        <Ionicons
-          name={isExpanded ? "chevron-up" : "chevron-down"}
+        <AppIcon
+          name={(isExpanded ? 'chevron-up' : 'chevron-down') as any}
           size={20}
           color="white"
         />
@@ -160,19 +161,15 @@ export default function AccessibilitySettingsScreen() {
         variant="screen"
         title="Accessibility"
         subtitle="Adjust visual and interaction preferences"
-        showBack={true}
-        showSettings={true}
-        showProfile={false}
-        showNotifications={false}
       />
 
       <ScrollView 
         style={{ flex: 1 }}
-        contentContainerStyle={{ paddingBottom: 100 }}
+        contentContainerStyle={{ paddingBottom: 100, paddingHorizontal: 16 }}
         showsVerticalScrollIndicator={false}
       >
         {/* Display Settings */}
-        <Animated.View entering={FadeInUp} style={{ marginTop: 32 }}>
+        <Animated.View entering={FadeInUp} style={{ marginTop: 24 }}>
           <CollapsibleSectionHeader
           title="Display"
             subtitle="Visual appearance and text settings"
@@ -225,7 +222,7 @@ export default function AccessibilitySettingsScreen() {
                       borderBottomColor: colors.border,
                     }
                   ]}
-                  onPress={item.onToggle}
+                  onPress={() => item.onToggle(!item.value)}
                 >
                   <View style={{
                     width: 40,
@@ -236,7 +233,7 @@ export default function AccessibilitySettingsScreen() {
                     justifyContent: 'center',
                     marginRight: 12,
                   }}>
-                    <Ionicons name={item.icon} size={18} color={item.color} />
+                    <AppIcon name={item.icon as any} size={18} color={item.color} />
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={{
@@ -269,7 +266,7 @@ export default function AccessibilitySettingsScreen() {
         </Animated.View>
 
         {/* Interaction Settings */}
-        <Animated.View entering={FadeInUp} style={{ marginTop: 32 }}>
+        <Animated.View entering={FadeInUp} style={{ marginTop: 24 }}>
           <CollapsibleSectionHeader
           title="Interaction"
             subtitle="Touch and feedback preferences"
@@ -309,7 +306,7 @@ export default function AccessibilitySettingsScreen() {
                   title: "Sound Effects",
                   subtitle: "Play sounds for important actions",
                   value: true,
-                  onToggle: () => {},
+                  onToggle: (_value: boolean) => {},
                   type: "switch" as const,
                   icon: "volume-high" as keyof typeof Ionicons.glyphMap,
                   color: "#10B981"
@@ -329,7 +326,7 @@ export default function AccessibilitySettingsScreen() {
                       borderBottomColor: colors.border,
                     }
                   ]}
-                  onPress={item.onToggle}
+                  onPress={() => item.onToggle(!item.value)}
                 >
                   <View style={{
                     width: 40,
@@ -340,7 +337,7 @@ export default function AccessibilitySettingsScreen() {
                     justifyContent: 'center',
                     marginRight: 12,
                   }}>
-                    <Ionicons name={item.icon} size={18} color={item.color} />
+                    <AppIcon name={item.icon as any} size={18} color={item.color} />
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={{
@@ -373,7 +370,7 @@ export default function AccessibilitySettingsScreen() {
         </Animated.View>
 
         {/* Reading & Navigation */}
-        <Animated.View entering={FadeInUp} style={{ marginTop: 32 }}>
+        <Animated.View entering={FadeInUp} style={{ marginTop: 24 }}>
           <CollapsibleSectionHeader
           title="Reading & Navigation"
             subtitle="Screen reader and navigation support"
@@ -395,7 +392,7 @@ export default function AccessibilitySettingsScreen() {
                   title: "Screen Reader Support",
                   subtitle: "Optimize for screen readers",
                   value: true,
-                  onToggle: () => {},
+                  onToggle: (_value: boolean) => {},
                   type: "switch" as const,
                   icon: "accessibility" as keyof typeof Ionicons.glyphMap,
                   color: "#F59E0B"
@@ -404,7 +401,7 @@ export default function AccessibilitySettingsScreen() {
                   title: "Large Touch Targets",
                   subtitle: "Increase size of interactive elements",
                   value: false,
-                  onToggle: () => {},
+                  onToggle: (_value: boolean) => {},
                   type: "switch" as const,
                   icon: "hand-left" as keyof typeof Ionicons.glyphMap,
                   color: "#F59E0B"
@@ -413,7 +410,7 @@ export default function AccessibilitySettingsScreen() {
                   title: "Auto-Play Prevention",
                   subtitle: "Prevent automatic media playback",
                   value: true,
-                  onToggle: () => {},
+                  onToggle: (_value: boolean) => {},
                   type: "switch" as const,
                   icon: "play-circle" as keyof typeof Ionicons.glyphMap,
                   color: "#F59E0B"
@@ -433,7 +430,7 @@ export default function AccessibilitySettingsScreen() {
                       borderBottomColor: colors.border,
                     }
                   ]}
-                  onPress={item.onToggle}
+                  onPress={() => item.onToggle(!item.value)}
                 >
                   <View style={{
                     width: 40,
@@ -444,7 +441,7 @@ export default function AccessibilitySettingsScreen() {
                     justifyContent: 'center',
                     marginRight: 12,
                   }}>
-                    <Ionicons name={item.icon} size={18} color={item.color} />
+                    <AppIcon name={item.icon as any} size={18} color={item.color} />
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={{
@@ -477,7 +474,7 @@ export default function AccessibilitySettingsScreen() {
         </Animated.View>
 
         {/* Color & Vision */}
-        <Animated.View entering={FadeInUp} style={{ marginTop: 32 }}>
+        <Animated.View entering={FadeInUp} style={{ marginTop: 24 }}>
           <CollapsibleSectionHeader
           title="Color & Vision"
             subtitle="Color accessibility and vision support"
@@ -499,7 +496,7 @@ export default function AccessibilitySettingsScreen() {
                   title: "Color Blind Support",
                   subtitle: "Optimize colors for color vision deficiency",
                   value: false,
-                  onToggle: () => {},
+                  onToggle: (_value: boolean) => {},
                   type: "switch" as const,
                   icon: "eye-outline" as keyof typeof Ionicons.glyphMap,
                   color: "#EF4444"
@@ -508,7 +505,7 @@ export default function AccessibilitySettingsScreen() {
                   title: "Custom Color Themes",
                   subtitle: "Choose your preferred color scheme",
                   value: false,
-                  onToggle: () => {},
+                  onToggle: (_value: boolean) => {},
                   type: "switch" as const,
                   icon: "brush" as keyof typeof Ionicons.glyphMap,
                   color: "#EF4444"
@@ -528,7 +525,7 @@ export default function AccessibilitySettingsScreen() {
                       borderBottomColor: colors.border,
                     }
                   ]}
-                  onPress={item.onToggle}
+                  onPress={() => item.onToggle(!item.value)}
                 >
                   <View style={{
                     width: 40,
@@ -539,7 +536,7 @@ export default function AccessibilitySettingsScreen() {
                     justifyContent: 'center',
                     marginRight: 12,
                   }}>
-                    <Ionicons name={item.icon} size={18} color={item.color} />
+                    <AppIcon name={item.icon as any} size={18} color={item.color} />
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={{

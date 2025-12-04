@@ -10,7 +10,9 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useTheme } from '../context/ThemeContext';
 import { OnboardingSuggestion } from '../hooks/useOnboardingSuggestions';
+import { useOnboarding } from '../hooks/useOnboarding';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { dismissSuggestion as dismissOnboardingSuggestion } from '../utils/onboardingState';
 
 interface OnboardingSuggestionBannerProps {
   suggestion: OnboardingSuggestion;
@@ -31,12 +33,23 @@ export default function OnboardingSuggestionBanner({
 
     setDismissed(true);
     
-    // Save dismissal to AsyncStorage
+    // Save dismissal to Firestore via onboardingStateService
     try {
-      const dismissedKey = `suggestion_dismissed_${suggestion.id}`;
-      await AsyncStorage.setItem(dismissedKey, Date.now().toString());
+      const { useProfileStore } = await import('../state/stores/useProfileStore');
+      const { currentUser } = useProfileStore.getState();
+      
+      if (currentUser?.id) {
+        await dismissOnboardingSuggestion(currentUser.id, suggestion.id);
+      }
     } catch (error) {
       console.warn('Failed to save dismissal state:', error);
+      // Fallback to AsyncStorage if Firestore fails
+      try {
+        const dismissedKey = `suggestion_dismissed_${suggestion.id}`;
+        await AsyncStorage.setItem(dismissedKey, Date.now().toString());
+      } catch (storageError) {
+        console.warn('Failed to save dismissal to AsyncStorage:', storageError);
+      }
     }
 
     if (onDismiss) {

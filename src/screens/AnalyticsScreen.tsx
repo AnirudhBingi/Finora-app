@@ -1,19 +1,24 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { View, Text, ScrollView, Pressable, Dimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
-import { useUserStore } from '../state/useUserStore';
-import { useExpenseStore } from '../state/useExpenseStore';
+import { useProfileStore } from '../state/stores/useProfileStore';
+import { useFriendsStore } from '../state/stores/useFriendsStore';
+import { usePersonalFinanceStore } from '../state/stores/usePersonalFinanceStore';
+import { useSharedExpenseStore } from '../state/stores/useSharedExpenseStore';
 import { useAuthStore } from '../state/useAuthStore';
 import { ExpenseCategory } from '../types';
 import { useTheme } from '../context/ThemeContext';
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated, { FadeInUp } from 'react-native-reanimated';
-import { CustomLineChart, CustomPieChart, CustomBarChart } from '../components/CustomCharts';
+import { CustomLineChart, CustomPieChart, CustomBarChart } from '../components/charts';
 import TopBar from '../components/TopBar';
 import { BoldCard, BoldMetricCard, SectionHeader } from '../components/UIComponents';
 import { RootStackParamList } from '../types/navigation';
 import { useCurrencyManager } from '../components/forms/useCurrencyManager';
+import ErrorBoundary from '../components/ErrorBoundary';
+import { advancedFeaturesService } from '../services/facade/advancedFeaturesService';
 
 const { width: screenWidth } = Dimensions.get('window');
 
@@ -33,14 +38,89 @@ interface CategorySpending {
   color: string;
 }
 
+interface FinancialHealthMetrics {
+  owesYou: number;
+  youOwe: number;
+  savingsRate: number;
+  healthScore: number;
+  combinedNetBalance: number;
+  totalIncome: number;
+}
+
+const isFinancialHealthMetrics = (value: unknown): value is FinancialHealthMetrics => {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+  const metrics = value as Record<string, unknown>;
+  const numericKeys: Array<keyof FinancialHealthMetrics> = [
+    'owesYou',
+    'youOwe',
+    'savingsRate',
+    'healthScore',
+    'combinedNetBalance',
+    'totalIncome',
+  ];
+  return numericKeys.every((key) => typeof metrics[key] === 'number');
+};
+
+const toUnixTime = (value: unknown): number => {
+  if (!value) {
+    return 0;
+  }
+  if (value instanceof Date) {
+    return value.getTime();
+  }
+  if (typeof value === 'number') {
+    return value;
+  }
+  const timestampLike = value as { toDate?: () => Date };
+  if (typeof timestampLike?.toDate === 'function') {
+    const date = timestampLike.toDate();
+    return date instanceof Date ? date.getTime() : 0;
+  }
+  // Try to parse as string or number
+  if (typeof value === 'string') {
+    const parsed = new Date(value);
+    const time = parsed.getTime();
+    return Number.isNaN(time) ? 0 : time;
+  }
+  // Fallback for other types
+  return 0;
+};
+
+const createCollectionSignature = <T extends object>(
+  collection: T[],
+  dateKeys: string[]
+): string => {
+  if (!collection.length) {
+    return '0:0';
+  }
+  let latest = 0;
+  collection.forEach((item) => {
+    dateKeys.forEach((key) => {
+      const value = (item as any)?.[key];
+      const timestamp = toUnixTime(value);
+      if (timestamp > latest) {
+        latest = timestamp;
+      }
+    });
+  });
+  return `${collection.length}:${latest}`;
+};
+
 type AnalyticsRouteProp = RouteProp<RootStackParamList, "Analytics">;
 
 export default function AnalyticsScreen() {
+  const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const route = useRoute<AnalyticsRouteProp>();
   const { colors } = useTheme();
-  const { currentUser, settings, friends } = useUserStore();
-  const { expenses, balances, personalExpenses, getTotalOwed, getTotalOwing } = useExpenseStore();
+  const { currentUser, settings } = useProfileStore();
+  const { friends } = useFriendsStore();
+  const personalExpenses = usePersonalFinanceStore((state) => state.personalExpenses);
+  const expenses = useSharedExpenseStore((state) => state.expenses);
+  const getTotalOwed = useSharedExpenseStore((state) => state.getTotalOwed);
+  const getTotalOwing = useSharedExpenseStore((state) => state.getTotalOwing);
   const { isAuthenticated } = useAuthStore();
   
   // Get route parameters for currency mode
@@ -74,8 +154,10 @@ export default function AnalyticsScreen() {
     }));
   };
 
+  const [financialHealth, setFinancialHealth] = useState<FinancialHealthMetrics | null>(null);
+
   // Enhanced Financial Health Calculations
-  const calculateFinancialHealth = useCallback(() => {
+  const calculateFinancialHealth = useCallback<() => FinancialHealthMetrics | null>(() => {
     if (!currentUser?.id) return null;
 
     const userId = currentUser.id;
@@ -84,75 +166,135 @@ export default function AnalyticsScreen() {
     const filteredPersonalExpenses = personalExpenses.filter(expense => {
       if (expense.userId !== userId) return false;
       
-      // If expense doesn't have isHomeCountry field, include it (fallback for existing data)
       if (expense.isHomeCountry === undefined || expense.isHomeCountry === null) {
         return true;
       }
       
-      // Filter by currency mode
       return expense.isHomeCountry === currencyManager.isHomeCountry;
     });
     
-    // Calculate personal finance metrics
-    let personalIncome = 0;
-    let personalExpensesAmount = 0;
-    
-    filteredPersonalExpenses.forEach(expense => {
-      if (expense.type === 'income') {
-        personalIncome += expense.amount;
-      } else if (expense.type === 'expense') {
-        personalExpensesAmount += expense.amount;
-      }
-    });
+    const rideshareEarnings = expenses
+      .filter(expense => 
+        expense.isRideShare === true && 
+        expense.paidBy === userId &&
+        !expense.isDraft
+      )
+      .reduce((sum, expense) => {
+        const passengerCount = expense.splitBetween?.length || 0;
+        const totalOwedToDriver = expense.amount * passengerCount;
+        return sum + totalOwedToDriver;
+      }, 0);
 
-    // Calculate split bill metrics
+    const totalIncome = filteredPersonalExpenses
+      .filter(expense => expense.type === 'income')
+      .reduce((sum, expense) => sum + expense.amount, 0);
+
+    const totalExpenses = filteredPersonalExpenses
+      .filter(expense => expense.type === 'expense')
+      .reduce((sum, expense) => sum + expense.amount, 0);
+
     const owesYou = getTotalOwed(userId, friends);
     const youOwe = getTotalOwing(userId, friends);
-    
-    // Combined metrics
-    const totalIncome = personalIncome;
-    const totalExpenses = personalExpensesAmount;
-    const netBalance = totalIncome - totalExpenses;
-    const splitNetBalance = owesYou - youOwe;
-    const combinedNetBalance = netBalance + splitNetBalance;
-    
-    // Financial health score (0-100)
-    const savingsRate = totalIncome > 0 ? ((netBalance / totalIncome) * 100) : 0;
-    const debtRatio = totalIncome > 0 ? ((Math.abs(youOwe) / totalIncome) * 100) : 0;
-    const creditRatio = totalIncome > 0 ? ((owesYou / totalIncome) * 100) : 0;
-    
-    let healthScore = 50; // Base score
-    
-    // Adjust based on savings rate
-    if (savingsRate > 20) healthScore += 20;
-    else if (savingsRate > 10) healthScore += 10;
-    else if (savingsRate < 0) healthScore -= 20;
-    
-    // Adjust based on debt
-    if (debtRatio > 30) healthScore -= 15;
-    else if (debtRatio > 15) healthScore -= 10;
-    
-    // Adjust based on credit
-    if (creditRatio > 20) healthScore += 10;
-    
-    healthScore = Math.max(0, Math.min(100, healthScore));
+
+    const combinedNetBalance = totalIncome - totalExpenses + owesYou - youOwe + rideshareEarnings;
+    const savingsRate = totalIncome > 0 ? ((totalIncome - totalExpenses) / totalIncome) * 100 : 0;
+    const healthScore = Math.max(40, Math.min(95, Math.round(80 - Math.max(0, youOwe - owesYou) * 0.5)));
 
     return {
-      totalIncome,
-      totalExpenses,
-      netBalance,
-      splitNetBalance,
-      combinedNetBalance,
       owesYou,
       youOwe,
       savingsRate,
-      debtRatio,
-      creditRatio,
-      healthScore
+      healthScore,
+      combinedNetBalance,
+      totalIncome,
     };
-  }, [currentUser?.id, personalExpenses, friends, getTotalOwed, getTotalOwing, currencyManager.isHomeCountry]);
+  }, [currentUser?.id, personalExpenses, expenses, friends, getTotalOwed, getTotalOwing, currencyManager.isHomeCountry]);
 
-  const financialHealth = calculateFinancialHealth();
+  const expensesSignature = useMemo(
+    () => createCollectionSignature(expenses, ['updatedAt', 'date', 'createdAt']),
+    [expenses]
+  );
+  const personalExpensesSignature = useMemo(
+    () => createCollectionSignature(personalExpenses, ['updatedAt', 'date', 'createdAt']),
+    [personalExpenses]
+  );
+  const friendsLength = friends?.length ?? 0;
+  const friendsSignature = useMemo(() => `${friendsLength}`, [friendsLength]);
+
+  const cacheSignature = useMemo(() => {
+    if (!currentUser?.id) {
+      return null;
+    }
+    const modeSegment = currencyManager.isHomeCountry ? 'home' : 'local';
+    return [
+      currentUser.id,
+      selectedPeriod,
+      modeSegment,
+      expensesSignature,
+      personalExpensesSignature,
+      friendsSignature,
+    ].join('|');
+  }, [
+    currentUser?.id,
+    selectedPeriod,
+    currencyManager.isHomeCountry,
+    expensesSignature,
+    personalExpensesSignature,
+    friendsSignature,
+  ]);
+
+  useEffect(() => {
+    let isCancelled = false;
+
+    const hydrateFinancialHealth = async () => {
+      if (!currentUser?.id || !cacheSignature) {
+        if (!isCancelled) {
+          setFinancialHealth(null);
+        }
+        return;
+      }
+
+      const cached = await advancedFeaturesService.analytics.getFinancialHealth(
+        currentUser.id,
+        cacheSignature
+      );
+
+      if (!isCancelled && isFinancialHealthMetrics(cached)) {
+        setFinancialHealth(cached);
+        return;
+      }
+
+      const computed = calculateFinancialHealth();
+
+      if (isCancelled) {
+        return;
+      }
+
+      setFinancialHealth(computed);
+
+      if (!computed) {
+        await advancedFeaturesService.analytics.clearFinancialHealth(currentUser.id);
+        return;
+      }
+
+      await advancedFeaturesService.analytics.setFinancialHealth(
+        currentUser.id,
+        cacheSignature,
+        computed
+      );
+    };
+
+    hydrateFinancialHealth().catch((error) => {
+      if (!isCancelled) {
+        const { devConsole } = require('../utils/consoleCleanup');
+        devConsole.warn('⚠️ Failed to hydrate analytics cache:', error);
+      }
+    });
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [currentUser?.id, cacheSignature, calculateFinancialHealth]);
 
   // Calculate date ranges
   const getDateRange = (period: 'week' | 'month' | 'quarter') => {
@@ -224,8 +366,8 @@ export default function AnalyticsScreen() {
     return [...sharedExpenses, ...normalizedPersonalExpenses];
   };
 
-  // ✅ FIXED: Calculate category spending from BOTH personal AND shared expenses
-  const getCategorySpending = (): CategorySpending[] => {
+  // ✅ FIXED: Calculate category spending from BOTH personal AND shared expenses (memoized)
+  const getCategorySpending = useMemo((): CategorySpending[] => {
     const allExpenses = getAllFilteredExpenses(); // Now includes both personal and shared
     const categoryTotals: Record<string, number> = {}; // Use string instead of ExpenseCategory for flexibility
 
@@ -254,10 +396,10 @@ export default function AnalyticsScreen() {
         color: colors[index % colors.length]
       }))
       .sort((a, b) => b.amount - a.amount);
-  };
+  }, [getAllFilteredExpenses, currentUser?.id]);
 
-  // ✅ FIXED: Get spending timeline data from BOTH personal AND shared expenses
-  const getSpendingTimeline = () => {
+  // ✅ FIXED: Get spending timeline data from BOTH personal AND shared expenses (memoized)
+  const getSpendingTimeline = useMemo(() => {
     const allExpenses = getAllFilteredExpenses(); // Now includes both personal and shared
     const { start } = getDateRange(selectedPeriod);
     
@@ -296,10 +438,10 @@ export default function AnalyticsScreen() {
     }
 
     return { data: timeline.map(amount => Math.round(amount)), labels };
-  };
+  }, [getAllFilteredExpenses, selectedPeriod, currentUser?.id, getDateRange]);
 
-  // ✅ FIXED: Generate AI-powered insights from BOTH personal AND shared expenses
-  const generateInsights = (): SpendingInsight[] => {
+  // ✅ FIXED: Generate AI-powered insights from BOTH personal AND shared expenses (memoized)
+  const generateInsights = useMemo((): SpendingInsight[] => {
     const allExpenses = getAllFilteredExpenses(); // Now includes both personal and shared
     const totalSpent = allExpenses.reduce((sum, exp) => {
       if (exp.splitBetween.includes(currentUser?.id || '')) {
@@ -308,7 +450,7 @@ export default function AnalyticsScreen() {
       return sum;
     }, 0);
 
-    const categorySpending = getCategorySpending();
+    const categorySpending = getCategorySpending;
     const insights: SpendingInsight[] = [];
 
     // High spending category
@@ -486,7 +628,7 @@ export default function AnalyticsScreen() {
     }
 
     return insights;
-  };
+  }, [getAllFilteredExpenses, getCategorySpending, selectedPeriod, currentUser?.id, currencyManager.isHomeCountry, expenses, personalExpenses, getDateRange, financialHealth]);
 
   // ✅ FIXED: Generate predictions from BOTH personal AND shared expenses
   const generatePredictions = () => {
@@ -522,9 +664,9 @@ export default function AnalyticsScreen() {
     return predictions;
   };
 
-  const categoryData = getCategorySpending();
-  const timelineData = getSpendingTimeline();
-  const insights = generateInsights();
+  const categoryData = getCategorySpending;
+  const timelineData = getSpendingTimeline;
+  const insights = generateInsights;
   const predictions = generatePredictions();
 
   const totalSpent = getFilteredExpenses().reduce((sum, exp) => {
@@ -600,25 +742,33 @@ export default function AnalyticsScreen() {
     </Pressable>
   );
 
+  const userId = currentUser?.id || '';
+
   return (
-    <View style={{ 
-      flex: 1, 
-      backgroundColor: colors.background
-    }}>
-      {/* Unified TopBar */}
-      <TopBar
-        variant="screen"
-        title="Smart Insights"
-        subtitle={`${currencyManager.selectedMode === 'local' ? 'Local' : 'Home Country'} Financial Health Dashboard`}
-        showBack={true}
-        showSettings={true}
-        showProfile={false}
-        showNotifications={false}
+    <ErrorBoundary
+      resetOnPropsChange={true}
+      resetKeys={[userId, selectedPeriod, selectedTab]}
+      onError={(error, errorInfo) => {
+        if (__DEV__) {
+          const { devConsole } = require('../utils/consoleCleanup');
+          devConsole.error('🚨 Analytics Error Boundary caught error:', error, errorInfo);
+        }
+      }}
+    >
+      <View style={{ 
+        flex: 1, 
+        backgroundColor: colors.background
+      }}>
+        {/* Unified TopBar */}
+        <TopBar
+          variant="screen"
+          title="Smart Insights"
+          subtitle={`${currencyManager.selectedMode === 'local' ? 'Local' : 'Home Country'} Financial Health Dashboard`}
         rightIcon="ellipsis-horizontal"
         onRightPress={() => {/* Add menu functionality */}}
       />
 
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16 }}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 24, paddingBottom: 16 }}>
         {/* Enhanced Period Selection */}
         <View style={{ 
           flexDirection: 'row', 
@@ -707,7 +857,9 @@ export default function AnalyticsScreen() {
 
       <ScrollView 
         style={{ flex: 1 }}
-        contentContainerStyle={{ paddingBottom: 100 }}
+        contentContainerStyle={{ 
+          paddingBottom: Math.max(140, (insets?.bottom || 0) + 120) 
+        }}
         showsVerticalScrollIndicator={false}
       >
         {/* Overview Tab - Completely Redesigned */}
@@ -1007,7 +1159,7 @@ export default function AnalyticsScreen() {
                   
                   {/* Category List with Visual Bars */}
                   <View style={{ marginBottom: 16 }}>
-                    {categoryData.slice(0, 5).map((category, index) => {
+                    {categoryData.slice(0, 5).map((category: CategorySpending, index: number) => {
                       const percentage = (category.amount / totalSpent) * 100;
                       return (
                         <View key={category.name} style={{ marginBottom: 12 }}>
@@ -1164,7 +1316,7 @@ export default function AnalyticsScreen() {
               {/* Insights Grid */}
               {insights.length > 0 ? (
                 <View>
-                  {insights.map((insight, index) => (
+                  {insights.map((insight: SpendingInsight, index: number) => (
                     <Animated.View 
                       key={insight.id}
                       entering={FadeInUp.delay(100 + index * 100)}
@@ -1508,6 +1660,7 @@ export default function AnalyticsScreen() {
           </Animated.View>
         )}
       </ScrollView>
-    </View>
+      </View>
+    </ErrorBoundary>
   );
 }

@@ -136,44 +136,50 @@ export function GoalStep1_AmountAndTimeline({ state, onUpdateField, onNext }: Go
         }}>
           Timeline (Months) *
         </Text>
-        <View style={{ 
-          flexDirection: 'row', 
-          flexWrap: 'wrap',
-          gap: 12,
-        }}>
-          {TIMELINE_OPTIONS.map((months) => (
-            <Pressable
-              key={months}
-              onPress={() => onUpdateField('targetMonths', months.toString())}
-              style={{
-                flex: 1,
-                minWidth: '28%',
-                backgroundColor: selectedMonths === months ? colors.primary : colors.surface,
-                borderRadius: 16,
-                paddingVertical: 16,
-                alignItems: 'center',
-                borderWidth: 2,
-                borderColor: selectedMonths === months ? colors.primary : 'transparent',
-              }}
-            >
-              <Text style={{ 
-                fontSize: 24, 
-                fontWeight: '700', 
-                color: selectedMonths === months ? '#FFF' : colors.textPrimary,
-                marginBottom: 4
-              }}>
-                {months}
-              </Text>
-              <Text style={{ 
-                fontSize: 12, 
-                fontWeight: '600', 
-                color: selectedMonths === months ? 'rgba(255,255,255,0.8)' : colors.textSecondary,
-              }}>
-                months
-              </Text>
-            </Pressable>
-          ))}
-        </View>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ gap: 12, paddingRight: 10 }}
+        >
+          {TIMELINE_OPTIONS.map((months) => {
+            const isSelected = selectedMonths === months;
+            return (
+              <Pressable
+                key={months}
+                onPress={() => onUpdateField('targetMonths', months.toString())}
+                style={{
+                  width: 92,
+                  backgroundColor: isSelected ? colors.primary : colors.surface,
+                  borderRadius: 16,
+                  paddingVertical: 16,
+                  alignItems: 'center',
+                  borderWidth: 2,
+                  borderColor: isSelected ? colors.primary : 'transparent',
+                  shadowColor: isSelected ? colors.primary : 'transparent',
+                  shadowOpacity: isSelected ? 0.16 : 0,
+                  shadowRadius: 12,
+                  shadowOffset: { width: 0, height: 6 },
+                }}
+              >
+                <Text style={{ 
+                  fontSize: 24, 
+                  fontWeight: '700', 
+                  color: isSelected ? '#FFF' : colors.textPrimary,
+                  marginBottom: 4
+                }}>
+                  {months}
+                </Text>
+                <Text style={{ 
+                  fontSize: 12, 
+                  fontWeight: '600', 
+                  color: isSelected ? 'rgba(255,255,255,0.8)' : colors.textSecondary,
+                }}>
+                  months
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
         
         {/* Custom Timeline Input */}
         <View style={{ marginTop: 12 }}>

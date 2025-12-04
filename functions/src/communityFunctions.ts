@@ -1,17 +1,6 @@
 import * as functions from 'firebase-functions';
 import * as admin from 'firebase-admin';
 
-// Type definitions
-interface ChangeEvent {
-  before: admin.firestore.DocumentSnapshot;
-  after: admin.firestore.DocumentSnapshot;
-}
-
-interface EventContext {
-  params: { [key: string]: string };
-  auth?: admin.auth.DecodedIdToken;
-}
-
 interface CallableData {
   userId: string;
   location?: string;
@@ -55,7 +44,7 @@ interface InsightsData {
 // ===== RELIABILITY SCORE CALCULATION =====
 export const calculateReliabilityScore = functions.firestore
   .document('expenses/{expenseId}')
-  .onWrite(async (change: ChangeEvent, context: EventContext) => {
+  .onWrite(async (change, context) => {
     const expenseData = change.after.data();
     if (!expenseData) return;
 
@@ -308,7 +297,10 @@ export const findCommunityMatches = functions.https.onCall(async (data: Callable
       throw new functions.https.HttpsError('not-found', 'User not found');
     }
 
-    const userData = userDoc.data();
+    const userData = userDoc.data() as UserData | undefined;
+    if (!userData) {
+      throw new functions.https.HttpsError('internal', 'User data is unavailable');
+    }
     const userLocation = location || userData?.location;
     const userUseCase = useCase || userData?.useCase;
 
@@ -325,10 +317,23 @@ export const findCommunityMatches = functions.https.onCall(async (data: Callable
       .limit(maxResults)
       .get();
 
-    const matches = [];
+    const matches: Array<{
+      userId: string;
+      name?: string;
+      email?: string;
+      location?: string;
+      useCase?: string;
+      reliabilityScore: number;
+      matchScore: number;
+      profilePicture?: string;
+      lastActiveAt?: admin.firestore.Timestamp;
+    }> = [];
     
     for (const doc of matchesQuery.docs) {
-      const matchData = doc.data();
+      const matchData = doc.data() as UserData | undefined;
+      if (!matchData) {
+        continue;
+      }
       if (doc.id === userId) continue; // Skip self
 
       // Calculate match score based on various factors
@@ -461,9 +466,9 @@ export const generateCommunityInsights = functions.pubsub.schedule('every 24 hou
 // ===== USER ACTIVITY TRACKING =====
 export const trackUserActivity = functions.firestore
   .document('users/{userId}')
-  .onUpdate(async (change: ChangeEvent, context: EventContext) => {
-    const newData = change.after.data();
-    const previousData = change.before.data();
+  .onUpdate(async (change, context) => {
+    const newData = change.after.data() as UserData | undefined;
+    const previousData = change.before.data() as UserData | undefined;
     
     if (!newData || !previousData) return;
 
@@ -529,7 +534,10 @@ export const suggestFriends = functions.pubsub.schedule('every 12 hours').onRun(
 
     for (const userDoc of usersSnapshot.docs) {
       const userId = userDoc.id;
-      const userData = userDoc.data();
+    const userData = userDoc.data() as UserData | undefined;
+    if (!userData) {
+      continue;
+    }
       
       // Skip if user already has many friends
       const friendsSnapshot = await admin.firestore()
@@ -568,7 +576,16 @@ export const suggestFriends = functions.pubsub.schedule('every 12 hours').onRun(
 // Find potential friends for a user
 async function findPotentialFriends(userId: string, userData: UserData) {
   try {
-    const suggestions = [];
+    const suggestions: Array<{
+      userId: string;
+      name?: string;
+      email?: string;
+      location?: string;
+      useCase?: string;
+      reliabilityScore: number;
+      compatibilityScore: number;
+      profilePicture?: string;
+    }> = [];
     
     // Find users with similar characteristics
     const potentialFriends = await admin.firestore()
@@ -581,7 +598,10 @@ async function findPotentialFriends(userId: string, userData: UserData) {
     for (const doc of potentialFriends.docs) {
       if (doc.id === userId) continue; // Skip self
       
-      const friendData = doc.data();
+      const friendData = doc.data() as UserData | undefined;
+      if (!friendData) {
+        continue;
+      }
       
       // Check if already friends or have pending requests
       const existingFriendship = await admin.firestore()

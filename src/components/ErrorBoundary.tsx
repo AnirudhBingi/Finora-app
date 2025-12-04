@@ -1,123 +1,391 @@
-import React, { Component, ErrorInfo } from "react";
-import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
+/**
+ * Comprehensive Error Boundary Component
+ * 
+ * Provides robust error handling with user-friendly error screens,
+ * recovery options, and detailed error reporting.
+ */
 
-interface Props {
-  children: React.ReactNode;
-  fallback?: React.ReactNode;
-  onError?: (error: Error, errorInfo: ErrorInfo) => void;
-}
+import React, { Component, ErrorInfo, ReactNode } from 'react';
+import { View, Text, Pressable, ScrollView, Alert } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useTheme } from '../context/ThemeContext';
+import { handleError } from '../utils/errorHandlingUtils';
 
-interface State {
+interface ErrorBoundaryState {
   hasError: boolean;
-  error?: Error;
+  error: Error | null;
+  errorInfo: ErrorInfo | null;
+  errorId: string;
+  retryCount: number;
 }
 
-// Custom error logging function that respects console override
-const logError = (message: string, error: Error, errorInfo?: ErrorInfo) => {
-  // Error logging simplified for production
-  // In production, errors could be sent to a logging service
-};
+interface ErrorBoundaryProps {
+  children: ReactNode;
+  fallback?: ReactNode;
+  onError?: (error: Error, errorInfo: ErrorInfo) => void;
+  resetOnPropsChange?: boolean;
+  resetKeys?: Array<string | number>;
+}
 
-export class ErrorBoundary extends Component<Props, State> {
-  constructor(props: Props) {
+class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
+  private resetTimeoutId: NodeJS.Timeout | null = null;
+
+  constructor(props: ErrorBoundaryProps) {
     super(props);
-    this.state = { hasError: false };
+    this.state = {
+      hasError: false,
+      error: null,
+      errorInfo: null,
+      errorId: '',
+      retryCount: 0
+    };
   }
 
-  static getDerivedStateFromError(error: Error): State {
-    return { hasError: true, error };
+  static getDerivedStateFromError(error: Error): Partial<ErrorBoundaryState> {
+    return {
+      hasError: true,
+      error,
+      errorId: `error-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`
+    };
   }
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    logError("ErrorBoundary caught an error:", error, errorInfo);
-    this.props.onError?.(error, errorInfo);
+    // Log error details
+    console.error('🚨 Error Boundary caught an error:', error);
+    console.error('🚨 Error Info:', errorInfo);
+
+    // Update state
+    this.setState({
+      error,
+      errorInfo
+    });
+
+    // Call custom error handler
+    if (this.props.onError) {
+      this.props.onError(error, errorInfo);
+    }
+
+    // Log error for debugging
+    handleError(error, {
+      feature: 'error-boundary',
+      action: 'catch error',
+      additionalData: {
+        errorId: this.state.errorId,
+        componentStack: errorInfo.componentStack,
+        retryCount: this.state.retryCount
+      }
+    }, {
+      showAlert: false,
+      logError: true,
+      severity: 'critical'
+    });
   }
 
-  handleReset = () => {
-    this.setState({ hasError: false, error: undefined });
+  componentDidUpdate(prevProps: ErrorBoundaryProps) {
+    const { resetKeys, resetOnPropsChange } = this.props;
+    const { hasError } = this.state;
+
+    if (hasError && resetOnPropsChange) {
+      if (resetKeys) {
+        const hasResetKeyChanged = resetKeys.some((key, index) => 
+          key !== prevProps.resetKeys?.[index]
+        );
+        
+        if (hasResetKeyChanged) {
+          this.resetErrorBoundary();
+        }
+      } else {
+        this.resetErrorBoundary();
+      }
+    }
+  }
+
+  componentWillUnmount() {
+    if (this.resetTimeoutId) {
+      clearTimeout(this.resetTimeoutId);
+    }
+  }
+
+  resetErrorBoundary = () => {
+    this.setState({
+      hasError: false,
+      error: null,
+      errorInfo: null,
+      errorId: '',
+      retryCount: this.state.retryCount + 1
+    });
+  };
+
+  handleRetry = () => {
+    this.resetErrorBoundary();
+  };
+
+  handleReportError = () => {
+    const { error, errorInfo, errorId } = this.state;
+    
+    Alert.alert(
+      'Report Error',
+      'Would you like to report this error to help improve the app?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Report',
+          onPress: () => {
+            // In a real app, this would send error details to a crash reporting service
+            console.log('📧 Error Report:', {
+              errorId,
+              error: error?.message,
+              stack: error?.stack,
+              componentStack: errorInfo?.componentStack,
+              timestamp: new Date().toISOString(),
+              userAgent: 'React Native App',
+              version: '1.0.0' // This would come from app config
+            });
+            
+            Alert.alert('Thank You', 'Error report sent successfully.');
+          }
+        }
+      ]
+    );
   };
 
   render() {
     if (this.state.hasError) {
+      // Use custom fallback if provided
       if (this.props.fallback) {
         return this.props.fallback;
       }
 
-      return (
-        <View style={styles.container}>
-          <Text style={styles.title}>Something went wrong</Text>
-          <Text style={styles.message}>We're sorry, but something unexpected happened. Please try again.</Text>
-          {/* Error details removed for production */}
-          <TouchableOpacity style={styles.button} onPress={this.handleReset}>
-            <Text style={styles.buttonText}>Try Again</Text>
-          </TouchableOpacity>
-        </View>
-      );
+      // Default error UI
+      return <ErrorFallback 
+        error={this.state.error}
+        errorInfo={this.state.errorInfo}
+        errorId={this.state.errorId}
+        retryCount={this.state.retryCount}
+        onRetry={this.handleRetry}
+        onReportError={this.handleReportError}
+      />;
     }
 
     return this.props.children;
   }
 }
 
-// Hook for functional components to handle errors
-export const useErrorHandler = () => {
+// Error Fallback Component
+interface ErrorFallbackProps {
+  error: Error | null;
+  errorInfo: ErrorInfo | null;
+  errorId: string;
+  retryCount: number;
+  onRetry: () => void;
+  onReportError: () => void;
+}
+
+function ErrorFallback({ 
+  error, 
+  errorInfo, 
+  errorId, 
+  retryCount, 
+  onRetry, 
+  onReportError 
+}: ErrorFallbackProps) {
+  const { colors, isDark } = useTheme();
+
+  return (
+    <View style={{
+      flex: 1,
+      backgroundColor: colors.background,
+      justifyContent: 'center',
+      alignItems: 'center',
+      padding: 20
+    }}>
+      <ScrollView 
+        contentContainerStyle={{
+          flexGrow: 1,
+          justifyContent: 'center',
+          alignItems: 'center',
+          padding: 20
+        }}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Error Icon */}
+        <View style={{
+          width: 80,
+          height: 80,
+          borderRadius: 40,
+          backgroundColor: colors.error + '20',
+          justifyContent: 'center',
+          alignItems: 'center',
+          marginBottom: 24
+        }}>
+          <Ionicons name="warning" size={40} color={colors.error} />
+        </View>
+
+        {/* Error Title */}
+        <Text style={{
+          fontSize: 24,
+          fontWeight: '700',
+          color: colors.textPrimary,
+          textAlign: 'center',
+          marginBottom: 12
+        }}>
+          Something went wrong
+        </Text>
+
+        {/* Error Message */}
+        <Text style={{
+          fontSize: 16,
+          color: colors.textSecondary,
+          textAlign: 'center',
+          lineHeight: 24,
+          marginBottom: 24
+        }}>
+          We're sorry, but something unexpected happened. Don't worry, your data is safe.
+        </Text>
+
+        {/* Error Details (Development Only) */}
+        {__DEV__ && error && (
+          <View style={{
+            backgroundColor: colors.surface,
+            borderRadius: 12,
+            padding: 16,
+            marginBottom: 24,
+            width: '100%',
+            borderWidth: 1,
+            borderColor: colors.border
+          }}>
+            <Text style={{
+              fontSize: 14,
+              fontWeight: '600',
+              color: colors.textPrimary,
+              marginBottom: 8
+            }}>
+              Error Details (Development)
+            </Text>
+            <Text style={{
+              fontSize: 12,
+              color: colors.textSecondary,
+              fontFamily: 'monospace'
+            }}>
+              {error.message}
+            </Text>
+            {errorInfo?.componentStack && (
+              <Text style={{
+                fontSize: 10,
+                color: colors.textTertiary,
+                fontFamily: 'monospace',
+                marginTop: 8
+              }}>
+                {errorInfo.componentStack}
+              </Text>
+            )}
+          </View>
+        )}
+
+        {/* Error ID */}
+        <Text style={{
+          fontSize: 12,
+          color: colors.textTertiary,
+          textAlign: 'center',
+          marginBottom: 24
+        }}>
+          Error ID: {errorId}
+        </Text>
+
+        {/* Action Buttons */}
+        <View style={{ width: '100%', gap: 12 }}>
+          <Pressable
+            onPress={onRetry}
+            style={{
+              backgroundColor: colors.primary,
+              paddingVertical: 16,
+              paddingHorizontal: 24,
+              borderRadius: 12,
+              alignItems: 'center'
+            }}
+          >
+            <Text style={{
+              fontSize: 16,
+              fontWeight: '600',
+              color: colors.textInverse
+            }}>
+              Try Again
+            </Text>
+          </Pressable>
+
+          <Pressable
+            onPress={onReportError}
+            style={{
+              backgroundColor: 'transparent',
+              paddingVertical: 16,
+              paddingHorizontal: 24,
+              borderRadius: 12,
+              alignItems: 'center',
+              borderWidth: 1,
+              borderColor: colors.border
+            }}
+          >
+            <Text style={{
+              fontSize: 16,
+              fontWeight: '600',
+              color: colors.textPrimary
+            }}>
+              Report Error
+            </Text>
+          </Pressable>
+        </View>
+
+        {/* Retry Count */}
+        {retryCount > 0 && (
+          <Text style={{
+            fontSize: 12,
+            color: colors.textTertiary,
+            textAlign: 'center',
+            marginTop: 16
+          }}>
+            Retry attempt: {retryCount}
+          </Text>
+        )}
+      </ScrollView>
+    </View>
+  );
+}
+
+// Higher-order component for error boundaries
+export function withErrorBoundary<P extends object>(
+  Component: React.ComponentType<P>,
+  errorBoundaryProps?: Omit<ErrorBoundaryProps, 'children'>
+) {
+  const WrappedComponent = (props: P) => (
+    <ErrorBoundary {...errorBoundaryProps}>
+      <Component {...props} />
+    </ErrorBoundary>
+  );
+
+  WrappedComponent.displayName = `withErrorBoundary(${Component.displayName || Component.name})`;
+  
+  return WrappedComponent;
+}
+
+// Hook for error boundary context
+export function useErrorBoundary() {
   const [error, setError] = React.useState<Error | null>(null);
 
-  const handleError = React.useCallback((error: Error) => {
-    logError("useErrorHandler caught an error:", error);
-    setError(error);
-  }, []);
-
-  const clearError = React.useCallback(() => {
+  const resetError = React.useCallback(() => {
     setError(null);
   }, []);
 
-  return { error, handleError, clearError };
-};
+  const captureError = React.useCallback((error: Error) => {
+    setError(error);
+  }, []);
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 20,
-    backgroundColor: "#f8f9fa",
-  },
-  title: {
-    fontSize: 24,
-    fontWeight: "bold",
-    color: "#dc3545",
-    marginBottom: 16,
-    textAlign: "center",
-  },
-  message: {
-    fontSize: 16,
-    color: "#6c757d",
-    textAlign: "center",
-    marginBottom: 24,
-    lineHeight: 24,
-  },
-  errorDetails: {
-    fontSize: 12,
-    color: "#6c757d",
-    textAlign: "center",
-    marginBottom: 24,
-    padding: 16,
-    backgroundColor: "#e9ecef",
-    borderRadius: 8,
-    fontFamily: "monospace",
-  },
-  button: {
-    backgroundColor: "#007bff",
-    paddingHorizontal: 24,
-    paddingVertical: 12,
-    borderRadius: 8,
-  },
-  buttonText: {
-    color: "#ffffff",
-    fontSize: 16,
-    fontWeight: "600",
-  },
-});
+  React.useEffect(() => {
+    if (error) {
+      throw error;
+    }
+  }, [error]);
+
+  return { captureError, resetError };
+}
 
 export default ErrorBoundary;

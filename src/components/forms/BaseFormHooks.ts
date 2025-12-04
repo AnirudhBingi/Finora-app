@@ -8,16 +8,69 @@ import {
   validateImageUri 
 } from "../../utils/imageUtils";
 import { Alert } from 'react-native';
+import { devConsole } from '../../utils/consoleCleanup';
+import { draftsService, type DraftType } from '../../services/draftsService';
 
-// Generic draft management hook
+// Generic draft management hook with Instagram-style multiple drafts support
 export const useDraftManager = <T extends Record<string, any>>(
-  storageKey: string,
+  draftType: DraftType,
   initialData: T,
-  dependencies: any[]
+  dependencies: any[],
+  existingDraftId?: string // If provided, loads/updates this specific draft
 ) => {
   const [data, setData] = useState<T>(initialData);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [showDraftSaved, setShowDraftSaved] = useState(false);
+  const [currentDraftId, setCurrentDraftId] = useState<string | undefined>(existingDraftId);
+  const [draftCount, setDraftCount] = useState(0);
+
+  // Load draft count
+  useEffect(() => {
+    draftsService.getDraftCount(draftType).then(setDraftCount);
+  }, [draftType]);
+
+  const saveDraft = useCallback(async () => {
+    try {
+      const savedId = await draftsService.saveDraft(draftType, data, currentDraftId);
+      setCurrentDraftId(savedId);
+      setHasUnsavedChanges(false);
+      setShowDraftSaved(true);
+      setTimeout(() => setShowDraftSaved(false), 2000);
+      
+      // Update draft count
+      const count = await draftsService.getDraftCount(draftType);
+      setDraftCount(count);
+    } catch (error) {
+      devConsole.error('Failed to save draft:', error);
+    }
+  }, [data, draftType, currentDraftId]);
+
+  const loadDraft = useCallback(async (draftId: string) => {
+    try {
+      const draft = await draftsService.getDraft<T>(draftId);
+      if (draft) {
+        setData(draft.data);
+        setCurrentDraftId(draft.id);
+        setHasUnsavedChanges(true);
+      }
+    } catch (error) {
+      devConsole.error('Failed to load draft:', error);
+    }
+  }, []);
+
+  const loadLatestDraft = useCallback(async () => {
+    try {
+      const drafts = await draftsService.getAllDrafts(draftType);
+      if (drafts.length > 0) {
+        const latest = drafts[0];
+        setData(latest.data as T);
+        setCurrentDraftId(latest.id);
+        setHasUnsavedChanges(true);
+      }
+    } catch (error) {
+      devConsole.error('Failed to load latest draft:', error);
+    }
+  }, [draftType]);
 
   // Auto-save draft every 5 seconds when data changes
   useEffect(() => {
@@ -29,51 +82,37 @@ export const useDraftManager = <T extends Record<string, any>>(
     }
   }, [hasUnsavedChanges, saveDraft]);
 
-  // Load draft on mount
+  // Load draft on mount (if draftId provided or auto-load latest)
   useEffect(() => {
-    loadDraft();
-  }, []);
-
-  const saveDraft = useCallback(async () => {
-    try {
-      const draft = { ...data, timestamp: Date.now() };
-      await AsyncStorage.setItem(storageKey, JSON.stringify(draft));
-      setHasUnsavedChanges(false);
-    } catch (error) {
-      console.error('Failed to save draft:', error);
+    if (existingDraftId) {
+      loadDraft(existingDraftId);
+    } else {
+      // Auto-load most recent draft of this type
+      loadLatestDraft();
     }
-  }, [data, storageKey]);
-
-  const loadDraft = useCallback(async () => {
-    try {
-      const draft = await AsyncStorage.getItem(storageKey);
-      if (draft) {
-        const parsedDraft = JSON.parse(draft);
-        // Only load draft if it's less than 24 hours old
-        if (Date.now() - parsedDraft.timestamp < 24 * 60 * 60 * 1000) {
-          setData(parsedDraft);
-          setHasUnsavedChanges(true);
-        }
-      }
-    } catch (error) {
-      console.error('Failed to load draft:', error);
-    }
-  }, [storageKey]);
+  }, [existingDraftId, loadDraft, loadLatestDraft]);
 
   const clearDraft = useCallback(async () => {
     try {
-      await AsyncStorage.removeItem(storageKey);
+      if (currentDraftId) {
+        await draftsService.deleteDraft(currentDraftId);
+      }
       setData(initialData);
       setHasUnsavedChanges(false);
+      setCurrentDraftId(undefined);
+      
+      // Update draft count
+      const count = await draftsService.getDraftCount(draftType);
+      setDraftCount(count);
     } catch (error) {
-      console.error('Failed to clear draft:', error);
+      devConsole.error('Failed to clear draft:', error);
     }
-  }, [storageKey, initialData]);
+  }, [currentDraftId, initialData, draftType]);
 
   const updateData = useCallback((updates: Partial<T>) => {
     setData(prev => ({ ...prev, ...updates }));
     setHasUnsavedChanges(true);
-  });
+  }, []);
 
   const showDraftSavedMessage = useCallback(() => {
     setShowDraftSaved(true);
@@ -90,6 +129,8 @@ export const useDraftManager = <T extends Record<string, any>>(
     clearDraft,
     updateData,
     showDraftSavedMessage,
+    currentDraftId,
+    draftCount,
   };
 };
 
@@ -107,9 +148,8 @@ export const useImageManager = (maxImages: number = 5) => {
       }
 
       const newImages = await safePickMultipleImagesFromLibrary({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
-        quality: 0.8,
-        aspect: [4, 3],
+        mediaTypes: ['images'],
+        // No forced editing or aspect ratio - use original photos like social media apps
       });
 
       if (newImages.length > 0) {
@@ -120,7 +160,7 @@ export const useImageManager = (maxImages: number = 5) => {
         setImages([...images, ...newImages]);
       }
     } catch (error) {
-      console.error('Error picking images:', error);
+      devConsole.error('Error picking images:', error);
       Alert.alert('Error', 'Failed to pick images. Please try again.');
     }
   }, [images, maxImages]);
@@ -202,3 +242,4 @@ export const useCharacterCount = (text: string, maxLength: number) => {
     maxLength,
   };
 };
+

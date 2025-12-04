@@ -1,14 +1,18 @@
 import React, { useMemo } from 'react';
 import { View, Text, Pressable } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import AppIcon from './AppIcon';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { RootStackParamList, FinancialGoal } from '../types';
-import { useExpenseStore } from '../state/useExpenseStore';
+// ✅ PHASE 3: Use direct type imports from domain-specific files
+import type { RootStackParamList } from '../types/navigation';
+import type { FinancialGoal } from '../types/expense';
+import { usePersonalFinanceStore } from '../state/stores/usePersonalFinanceStore';
+import { useSharedExpenseStore } from '../state/stores/useSharedExpenseStore';
+import { useTransactionStore } from '../state/stores/useTransactionStore';
 import { useTheme } from '../context/ThemeContext';
-import { BoldCard } from './UIComponents';
-import { budgetGoalTracker } from '../services/BudgetGoalTracker';
 import Animated, { FadeInUp } from 'react-native-reanimated';
+import { useFinancialInsightsService } from '../hooks/useFinancialInsightsService';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -23,11 +27,14 @@ export default function EnhancedDashboardGoalsCard({
 }: EnhancedDashboardGoalsCardProps) {
   const navigation = useNavigation<NavigationProp>();
   const { colors } = useTheme();
-  const { financialGoals, personalExpenses, expenses, transactions } = useExpenseStore();
+  const { financialGoals, personalExpenses } = usePersonalFinanceStore();
+  const { expenses } = useSharedExpenseStore();
+  const transactions = useTransactionStore((state) => state.transactions);
+  const financialInsightsService = useFinancialInsightsService();
 
   // Get smart goals with enhanced logic
   const smartGoals = useMemo(() => {
-    if (!userId) return [];
+    if (!userId || !financialInsightsService) return [];
 
     // Get user's actual goals from the store
     const userGoals = financialGoals.filter(goal => goal.userId === userId);
@@ -40,7 +47,7 @@ export default function EnhancedDashboardGoalsCard({
     const goalsWithProgress = userGoals
       .filter(goal => goal.isActive && goal.currentAmount < goal.targetAmount)
       .map(goal => {
-        const progress = budgetGoalTracker.calculateGoalProgress(
+        const progress = financialInsightsService.calculateGoalProgress(
           goal, 
           personalExpenses, 
           expenses, 
@@ -68,7 +75,7 @@ export default function EnhancedDashboardGoalsCard({
       .slice(0, maxGoals);
 
     return goalsWithProgress;
-  }, [financialGoals, personalExpenses, expenses, transactions, userId, maxGoals]);
+  }, [financialGoals, personalExpenses, expenses, transactions, userId, maxGoals, financialInsightsService]);
 
   const getGoalStatusColor = (progressPercentage: number) => {
     if (progressPercentage >= 100) return colors.success;
@@ -84,123 +91,141 @@ export default function EnhancedDashboardGoalsCard({
     return 'Getting started';
   };
 
+  const isDark = colors.background === '#111827' || colors.background === '#0F172A';
+
   if (smartGoals.length === 0) {
     return (
-      <Animated.View entering={FadeInUp.delay(300)}>
-        <BoldCard color={colors.surface}>
-          <Pressable
-            onPress={() => navigation.navigate('PersonalFinance', { selectedMode: 'local', initialType: 'expense' })}
-            style={{ padding: 20 }}
-          >
-            <View style={{ alignItems: 'center' }}>
-              <View style={{
-                width: 48,
-                height: 48,
-                borderRadius: 24,
-                backgroundColor: colors.success + '20',
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginBottom: 12,
-              }}>
-                <Ionicons name="flag-outline" size={24} color={colors.success} />
-              </View>
-              <Text style={{
-                fontSize: 16,
-                fontWeight: '600',
-                color: colors.textPrimary,
-                marginBottom: 4,
-              }}>
-                No Goals Set
-              </Text>
-              <Text style={{
-                fontSize: 14,
-                color: colors.textSecondary,
-                textAlign: 'center',
-                marginBottom: 12,
-              }}>
-                Set financial goals to track your progress
-              </Text>
-              <View style={{
-                paddingHorizontal: 16,
-                paddingVertical: 8,
-                backgroundColor: colors.success + '20',
-                borderRadius: 20,
-              }}>
-                <Text style={{
-                  fontSize: 14,
-                  fontWeight: '500',
-                  color: colors.success,
-                }}>
-                  Create Goal
-                </Text>
-              </View>
-            </View>
-          </Pressable>
-        </BoldCard>
-      </Animated.View>
-    );
-  }
-
-  return (
-    <Animated.View entering={FadeInUp.delay(300)}>
-      <BoldCard color={colors.surface}>
+      <Animated.View entering={FadeInUp.delay(300)} style={{ marginTop: 16, marginHorizontal: 8 }}>
         <Pressable
-          onPress={() => navigation.navigate('PersonalFinance', { selectedMode: 'local', initialType: 'expense' })}
-          style={{ padding: 20 }}
+          onPress={() => navigation.navigate('PersonalFinance', { initialTab: 'goals', selectedMode: 'local' })}
         >
-          {/* Header */}
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <LinearGradient
+            colors={isDark ? ['#1E1B4B', '#312E81'] : ['#8B5CF6', '#6366F1']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={{
+              borderRadius: 20,
+              padding: 18,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              shadowColor: '#8B5CF6',
+              shadowOffset: { width: 0, height: 4 },
+              shadowOpacity: 0.3,
+              shadowRadius: 8,
+              elevation: 4,
+            }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
               <View style={{
                 width: 40,
                 height: 40,
                 borderRadius: 20,
-                backgroundColor: colors.success + '20',
+                backgroundColor: 'rgba(255,255,255,0.2)',
                 alignItems: 'center',
                 justifyContent: 'center',
                 marginRight: 12,
               }}>
-                <Ionicons name="flag" size={20} color={colors.success} />
+                <AppIcon customName={'goal'} size={20} color="white" />
               </View>
-              <View>
+              <View style={{ flex: 1 }}>
                 <Text style={{
                   fontSize: 16,
-                  fontWeight: '600',
-                  color: colors.textPrimary,
+                  fontWeight: '700',
+                  color: 'white',
+                  marginBottom: 2,
                 }}>
-                  Financial Goals
+                  Goals
                 </Text>
                 <Text style={{
                   fontSize: 12,
-                  color: colors.textSecondary,
+                  color: 'rgba(255,255,255,0.8)',
                 }}>
-                  {smartGoals.length} active goal{smartGoals.length !== 1 ? 's' : ''}
+                  No goals set
                 </Text>
               </View>
             </View>
-            <Ionicons name="chevron-forward" size={20} color={colors.textSecondary} />
+            <Text style={{ color: 'rgba(255,255,255,0.9)', fontSize: 20, fontWeight: '600' }}>›</Text>
+          </LinearGradient>
+        </Pressable>
+      </Animated.View>
+    );
+  }
+
+  const gradientColors = (isDark ? ['#1E1B4B', '#312E81'] : ['#8B5CF6', '#6366F1']) as [string, string];
+
+  return (
+    <Animated.View entering={FadeInUp.delay(300)} style={{ marginTop: 16, marginHorizontal: 8 }}>
+      <Pressable
+        onPress={() => navigation.navigate('PersonalFinance', { initialTab: 'goals', selectedMode: 'local' })}
+      >
+        <LinearGradient
+          colors={gradientColors}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={{
+            borderRadius: 20,
+            padding: 18,
+            shadowColor: gradientColors[0],
+            shadowOffset: { width: 0, height: 4 },
+            shadowOpacity: 0.3,
+            shadowRadius: 8,
+            elevation: 4,
+          }}
+        >
+          {/* Header */}
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+              <View style={{
+                width: 40,
+                height: 40,
+                borderRadius: 20,
+                backgroundColor: 'rgba(255,255,255,0.2)',
+                alignItems: 'center',
+                justifyContent: 'center',
+                marginRight: 12,
+              }}>
+                <AppIcon customName={'goal'} size={20} color="white" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{
+                  fontSize: 16,
+                  fontWeight: '700',
+                  color: 'white',
+                  marginBottom: 2,
+                }}>
+                  Goals
+                </Text>
+                <Text style={{
+                  fontSize: 12,
+                  color: 'rgba(255,255,255,0.8)',
+                }}>
+                  {smartGoals.length} active
+                </Text>
+              </View>
+            </View>
+            <Text style={{ color: 'rgba(255,255,255,0.9)', fontSize: 20, fontWeight: '600' }}>›</Text>
           </View>
 
-          {/* Goals List */}
-          <View style={{ gap: 12 }}>
+          {/* Goals List - Compact */}
+          <View style={{ gap: 10 }}>
             {smartGoals.map((goal, index) => {
               const statusColor = getGoalStatusColor(goal.progress.progressPercentage);
-              const statusText = getGoalStatusText(goal.progress.progressPercentage);
               
               return (
                 <View key={goal.id} style={{
                   padding: 12,
-                  backgroundColor: colors.surfaceVariant,
+                  backgroundColor: 'rgba(255,255,255,0.15)',
                   borderRadius: 12,
                   borderLeftWidth: 3,
                   borderLeftColor: statusColor,
                 }}>
-                  {/* Goal Title and Amount */}
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8 }}>
+                  {/* Goal Title and Progress */}
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                     <Text style={{
                       fontSize: 14,
                       fontWeight: '600',
-                      color: colors.textPrimary,
+                      color: 'white',
                       flex: 1,
                       marginRight: 8,
                     }} numberOfLines={1}>
@@ -209,83 +234,32 @@ export default function EnhancedDashboardGoalsCard({
                     <Text style={{
                       fontSize: 14,
                       fontWeight: '700',
-                      color: statusColor,
+                      color: 'white',
                     }}>
                       ${goal.progress.totalSaved.toFixed(0)} / ${goal.targetAmount.toFixed(0)}
                     </Text>
                   </View>
 
                   {/* Progress Bar */}
-                  <View style={{ marginBottom: 6 }}>
+                  <View style={{
+                    height: 5,
+                    backgroundColor: 'rgba(255,255,255,0.2)',
+                    borderRadius: 3,
+                    overflow: 'hidden',
+                  }}>
                     <View style={{
-                      height: 6,
-                      backgroundColor: colors.surface,
+                      height: '100%',
+                      width: `${Math.min(goal.progress.progressPercentage, 100)}%`,
+                      backgroundColor: 'white',
                       borderRadius: 3,
-                      overflow: 'hidden',
-                    }}>
-                      <View style={{
-                        height: '100%',
-                        width: `${Math.min(goal.progress.progressPercentage, 100)}%`,
-                        backgroundColor: statusColor,
-                        borderRadius: 3,
-                      }} />
-                    </View>
-                  </View>
-
-                  {/* Progress Text */}
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <Text style={{
-                      fontSize: 12,
-                      color: colors.textSecondary,
-                    }}>
-                      {goal.progress.progressPercentage.toFixed(0)}% complete
-                    </Text>
-                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                      <View style={{
-                        width: 6,
-                        height: 6,
-                        borderRadius: 3,
-                        backgroundColor: statusColor,
-                        marginRight: 4,
-                      }} />
-                      <Text style={{
-                        fontSize: 11,
-                        fontWeight: '500',
-                        color: statusColor,
-                      }}>
-                        {statusText}
-                      </Text>
-                    </View>
+                    }} />
                   </View>
                 </View>
               );
             })}
           </View>
-
-          {/* View All Button */}
-          {smartGoals.length > 0 && (
-            <View style={{
-              marginTop: 16,
-              alignItems: 'center',
-            }}>
-              <View style={{
-                paddingHorizontal: 16,
-                paddingVertical: 8,
-                backgroundColor: colors.success + '10',
-                borderRadius: 20,
-              }}>
-                <Text style={{
-                  fontSize: 14,
-                  fontWeight: '500',
-                  color: colors.success,
-                }}>
-                  View All Goals
-                </Text>
-              </View>
-            </View>
-          )}
-        </Pressable>
-      </BoldCard>
+        </LinearGradient>
+      </Pressable>
     </Animated.View>
   );
 }

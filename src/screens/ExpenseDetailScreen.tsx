@@ -1,17 +1,21 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { View, Text, ScrollView, Alert, Pressable } from 'react-native';
 import { RouteProp, useRoute, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import TopBar from '../components/TopBar';
-import { format } from 'date-fns';
+import { formatSafe } from '../utils/dateSafe';
 import { RootStackParamList } from '../types';
-import { useExpenseStore } from '../state/useExpenseStore';
-import { useUserStore } from '../state/useUserStore';
+import { useSharedExpenseStore } from '../state/stores/useSharedExpenseStore';
+import { useProfileStore } from '../state/stores/useProfileStore';
+import { useFriendsStore } from '../state/stores/useFriendsStore';
+import { useGroupStore } from '../state/stores/useGroupStore';
 import { useTheme } from '../context/ThemeContext';
 // No flashy cards here; keep to simple containers
 import { Expense } from '../types';
+import { useNavigationChromeStore } from '../state/useNavigationChromeStore';
+import { calculateIndividualAmounts } from '../utils/balanceCalculator';
 
 type ExpenseDetailRouteProp = RouteProp<RootStackParamList, 'ExpenseDetail'>;
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
@@ -21,9 +25,12 @@ const ExpenseDetailScreen = () => {
   const navigation = useNavigation<NavigationProp>();
   const insets = useSafeAreaInsets();
   const { expenseId } = route.params;
-  const { expenses, deleteExpense } = useExpenseStore();
-  const { currentUser, friends, groups } = useUserStore();
+  const { expenses, deleteExpense } = useSharedExpenseStore();
+  const { currentUser } = useProfileStore();
+  const { friends } = useFriendsStore();
+  const { groups } = useGroupStore();
   const { colors, isDark } = useTheme();
+  const registerContextActions = useNavigationChromeStore((state) => state.registerContextActions);
   const [expense, setExpense] = useState<Expense | null>(null);
 
   // Safely convert Firestore Timestamp | string | number | Date to Date
@@ -43,19 +50,21 @@ const ExpenseDetailScreen = () => {
     setExpense(foundExpense || null);
   }, [expenseId, expenses]);
 
-  const handleEdit = () => {
-    if (expense) {
-      navigation.navigate('BillchopCreate', { editExpense: expense });
+  const handleEdit = useCallback(() => {
+    if (!expense) {
+      return;
     }
-  };
+    navigation.navigate('BillchopCreate', { editExpense: expense });
+  }, [expense, navigation]);
 
-  const handleDelete = () => {
-    if (!expense) return;
+  const handleDelete = useCallback(() => {
+    if (!expense) {
+      return;
+    }
 
     const amount = `$${expense.amount.toFixed(2)}`;
     const category = expense.category.charAt(0).toUpperCase() + expense.category.slice(1);
-    const d = toDateSafe(expense.date);
-    const date = d ? format(d, 'MMM dd, yyyy') : '—';
+    const date = formatSafe(expense.date, 'MMM dd, yyyy');
 
     Alert.alert(
       'Delete Expense',
@@ -76,7 +85,29 @@ const ExpenseDetailScreen = () => {
         },
       ]
     );
-  };
+  }, [deleteExpense, expense, navigation]);
+
+  useEffect(() => {
+    registerContextActions(route.name, [
+      {
+        key: 'edit-expense',
+        icon: 'create-outline',
+        label: 'Edit',
+        onPress: handleEdit,
+      },
+      {
+        key: 'delete-expense',
+        icon: 'trash-outline',
+        label: 'Delete',
+        destructive: true,
+        onPress: handleDelete,
+      },
+    ]);
+
+    return () => {
+      registerContextActions(route.name, []);
+    };
+  }, [handleDelete, handleEdit, registerContextActions, route.name]);
 
   const getCategoryIcon = (category: string) => {
     const categoryIcons: { [key: string]: keyof typeof Ionicons.glyphMap } = {
@@ -110,12 +141,27 @@ const ExpenseDetailScreen = () => {
     return categoryColors[category] || '#9CA3AF';
   };
 
-  const getSplitMethodLabel = (method: string) => {
-    switch (method) {
-      case 'equal': return 'Split Equally';
-      case 'percentage': return 'By Percentage';
-      case 'custom': return 'Custom Amounts';
-      default: return 'Split Equally';
+  const getSplitMethodLabel = (expense: Expense) => {
+    // For rideshare expenses, show appropriate label based on ride type
+    if (expense.isRideShare) {
+      const rideType = expense.rideDetails?.rideType;
+      if (rideType === 'split_ride') {
+        return 'Split Equally (All)';
+      } else if (rideType === 'give_ride' || rideType === 'community_post') {
+        return 'Charge Per Passenger';
+      }
+    }
+    
+    // For regular expenses, use split method
+    switch (expense.splitMethod) {
+      case 'equal':
+        return 'Split Equally';
+      case 'percentage':
+        return 'By Percentage';
+      case 'custom':
+        return 'Custom Amounts';
+      default:
+        return 'Split Equally';
     }
   };
 
@@ -147,14 +193,10 @@ const ExpenseDetailScreen = () => {
   const calculateUserAmount = (userId: string) => {
     if (!expense) return 0;
     
-    if (expense.splitMethod === 'custom' && expense.splitAmounts) {
-      return expense.splitAmounts[userId] || 0;
-    } else if (expense.splitMethod === 'percentage' && expense.splitPercentages) {
-      const percentage = expense.splitPercentages[userId] || 0;
-      return (expense.amount * percentage) / 100;
-    } else {
-      return expense.amount / expense.splitBetween.length;
-    }
+    // ✅ FIXED: Use calculateIndividualAmounts for all expenses, including rideshare
+    // This ensures rideshare expenses show correct amounts (full amount per passenger for give_ride)
+    const individualAmounts = calculateIndividualAmounts(expense);
+    return individualAmounts[userId] || 0;
   };
 
   if (!expense) {
@@ -203,15 +245,11 @@ const ExpenseDetailScreen = () => {
   return (
     <View style={{ flex: 1, backgroundColor: isDark ? '#111827' : '#F3F4F6' }}>
       <TopBar
-        variant="finance"
+        variant="screen"
         title="Expense Details"
-        showBack={true}
-        showSettings={false}
-        showProfile={false}
-        showNotifications={false}
       />
 
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16 }} showsVerticalScrollIndicator={false}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 24, paddingBottom: 16 }} showsVerticalScrollIndicator={false}>
         {/* Summary */}
         <View style={{
           backgroundColor: isDark ? '#1F2937' : '#FFFFFF',
@@ -228,7 +266,7 @@ const ExpenseDetailScreen = () => {
             </View>
             <View style={{ alignItems: 'flex-end' }}>
               <Text style={{ fontSize: 18, fontWeight: '700', color: isDark ? '#FFFFFF' : '#111827' }}>${expense.amount.toFixed(2)}</Text>
-              <Text style={{ fontSize: 12, color: isDark ? '#9CA3AF' : '#6B7280' }}>{(() => { const d2 = toDateSafe(expense.date); return d2 ? format(d2, 'MMM dd, yyyy') : '—'; })()}</Text>
+              <Text style={{ fontSize: 12, color: isDark ? '#9CA3AF' : '#6B7280' }}>{formatSafe(expense.date, 'MMM dd, yyyy')}</Text>
             </View>
           </View>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 12 }}>
@@ -238,8 +276,20 @@ const ExpenseDetailScreen = () => {
           {expense.groupId && (
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 8 }}>
               <Text style={{ fontSize: 12, color: isDark ? '#9CA3AF' : '#6B7280' }}>Group</Text>
-              <Pressable onPress={() => navigation.navigate('GroupDetail', { groupId: expense.groupId, initialTab: 'expenses' })}>
-                <Text style={{ fontSize: 14, fontWeight: '600', color: '#3B82F6' }}>{getGroupName(expense.groupId)}</Text>
+              <Pressable
+                onPress={() => {
+                  if (!expense.groupId) {
+                    return;
+                  }
+                  navigation.navigate('GroupDetail', {
+                    groupId: expense.groupId,
+                    initialTab: 'expenses',
+                  });
+                }}
+              >
+                <Text style={{ fontSize: 14, fontWeight: '600', color: '#3B82F6' }}>
+                  {getGroupName(expense.groupId)}
+                </Text>
               </Pressable>
             </View>
           )}
@@ -256,7 +306,7 @@ const ExpenseDetailScreen = () => {
         <View style={{ backgroundColor: isDark ? '#1F2937' : '#FFFFFF', borderRadius: 12, paddingVertical: 8, borderWidth: 1, borderColor: isDark ? '#374151' : '#E5E7EB' }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 8 }}>
             <Text style={{ fontSize: 12, color: isDark ? '#9CA3AF' : '#6B7280' }}>Split Between ({expense.splitBetween.length})</Text>
-            <Text style={{ fontSize: 12, color: isDark ? '#9CA3AF' : '#6B7280' }}>{getSplitMethodLabel(expense.splitMethod)}</Text>
+            <Text style={{ fontSize: 12, color: isDark ? '#9CA3AF' : '#6B7280' }}>{getSplitMethodLabel(expense)}</Text>
           </View>
           {expense.splitBetween.map((userId, index) => (
             <View key={userId} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 10, borderTopWidth: index === 0 ? 1 : 1, borderTopColor: isDark ? '#374151' : '#F3F4F6' }}>

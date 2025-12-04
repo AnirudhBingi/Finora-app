@@ -10,27 +10,34 @@
 import React, { useState, useEffect } from "react";
 import {
   View,
+  Text,
   KeyboardAvoidingView,
   Platform,
   Alert,
+  Pressable,
+  StyleSheet,
 } from "react-native";
-import { useNavigation, useRoute } from "@react-navigation/native";
+import { useNavigation, useRoute, useIsFocused } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Ionicons } from "@expo/vector-icons";
 
 // Types and state
 import { RootStackParamList, Expense } from "../types";
-import { useUserStore } from "../state/useUserStore";
-import { useExpenseStore } from "../state/useExpenseStore";
+import { useProfileStore } from "../state/stores/useProfileStore";
+import { useFriendsStore } from "../state/stores/useFriendsStore";
+import { useSharedExpenseStore } from "../state/stores/useSharedExpenseStore";
+import { useGroupStore } from "../state/stores/useGroupStore";
 import { useAuthStore } from "../state/useAuthStore";
 import { useUIStore } from "../state/useUIStore";
 import { useTheme } from "../context/ThemeContext";
+import { getCurrentUserId } from "../utils/authUtils";
 
 // Hooks and services
 import { useBillchopWizard } from "../hooks/useBillchopWizard";
-import billchopTemplateService from '../services/billchopTemplateService';
-import paymentReminderService from '../services/paymentReminderService';
-import { NotificationService } from '../services/notificationService';
+import { billchopService } from "../services/facade/billchopService";
+import { useNotificationService } from '../hooks/useNotificationService';
+import { devConsole } from '../utils/consoleCleanup';
 
 // Components
 import TopBar from "../components/TopBar";
@@ -45,13 +52,17 @@ type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 export default function BillchopCreateScreen() {
   const navigation = useNavigation<NavigationProp>();
   const route = useRoute();
-  const { currentUser, friends } = useUserStore();
-  const { groups, addExpense, updateExpense, expenses } = useExpenseStore();
+  const isFocused = useIsFocused();
+  const { currentUser } = useProfileStore();
+  const { friends, loadFriendsFromFirebase, subscribeToFriendRequests } = useFriendsStore();
+  const { addExpense, updateExpense, expenses } = useSharedExpenseStore();
+  const { groups } = useGroupStore();
   const { showBanner } = useUIStore();
   const { colors, isDark } = useTheme();
   const { currentUser: authUser } = useAuthStore();
-  const userId = authUser?.id || currentUser?.id || '';
-  const insets = useSafeAreaInsets();
+  const notificationService = useNotificationService();
+  // ✅ SECURITY: Use getCurrentUserId() helper for consistent, secure user ID retrieval
+  const userId = getCurrentUserId();
   
   // Wizard state management
   const [wizardState, wizardActions] = useBillchopWizard(1);
@@ -60,6 +71,7 @@ export default function BillchopCreateScreen() {
 
   // Check if we're editing an existing expense
   const editExpense = (route.params as any)?.editExpense;
+  const prefillParticipants = (route.params as any)?.prefillParticipants;
   const isEditing = !!editExpense;
 
   // Filter and validate friends
@@ -67,17 +79,58 @@ export default function BillchopCreateScreen() {
     f && f.id && f.name
   );
 
+  // Load friends and subscribe to updates
+  useEffect(() => {
+    if (!userId) return;
+    
+    loadFriendsFromFirebase();
+    const unsubscribe = subscribeToFriendRequests(userId);
+    
+    return unsubscribe;
+  }, [userId, loadFriendsFromFirebase, subscribeToFriendRequests]);
+
+  // Note: Back navigation warning is now handled in handleClose function
+
   // Load expense data if editing
   useEffect(() => {
     if (isEditing && editExpense) {
       wizardActions.loadFromExpense(editExpense);
-    } else {
-      // Apply smart defaults for new billchop
-      if (userId) {
-        wizardActions.applySmartDefaults(userId);
-      }
+      return;
     }
-  }, [editExpense, userId]);
+
+    if (!userId) {
+      return;
+    }
+
+    // Pre-populate participants if provided (e.g., from chat quick action)
+    if (prefillParticipants && Array.isArray(prefillParticipants) && prefillParticipants.length > 0) {
+      wizardActions.updateMultiple({
+        selectedFriends: prefillParticipants,
+        selectedPayer: userId, // Default to current user as payer
+      });
+    } else {
+      wizardActions.applySmartDefaults(userId);
+    }
+
+    (async () => {
+      try {
+        const templates = await billchopService.templates.list(userId);
+        if (Array.isArray(templates) && templates.length > 0) {
+          wizardActions.setAvailableTemplates(templates);
+        } else {
+          wizardActions.setAvailableTemplates([]);
+        }
+      } catch (error: any) {
+        const message = String(error?.code || error?.message || error);
+        if (message.includes('permission') || message.includes('insufficient')) {
+          devConsole.warn('⚠️ Billchop templates unavailable due to permissions. Continuing without templates.');
+        } else {
+          devConsole.error('❌ Failed to load Billchop templates:', error);
+        }
+        wizardActions.setAvailableTemplates([]);
+      }
+    })();
+  }, [editExpense, isEditing, userId]);
 
   // Handle step navigation with validation
   const handleNextStep = () => {
@@ -108,8 +161,20 @@ export default function BillchopCreateScreen() {
       }
 
       const totalAmount = parseFloat(wizardState.amount);
+      const creatorId = currentUser?.id || userId;
+
+      if (!creatorId) {
+        showBanner({
+          type: 'error',
+          message: 'Unable to determine the current user for this expense. Please sign in again.',
+        });
+        setIsSaving(false);
+        return;
+      }
+
       const expense: Expense = {
         id: isEditing && editExpense ? editExpense.id : Date.now().toString(),
+        createdBy: creatorId,
         title: wizardState.title.trim(),
         description: wizardState.description.trim(),
         amount: totalAmount,
@@ -139,8 +204,8 @@ export default function BillchopCreateScreen() {
             const userShare = totalAmount / wizardState.selectedFriends.length;
             const participant = validatedFriends.find(f => f.id === participantId);
             
-            if (participant && userShare > 0) {
-              await NotificationService.sendSplitRequestNotification(
+            if (participant && userShare > 0 && notificationService) {
+              await notificationService.sendSplitRequestNotification(
                 participantId,
                 currentUser?.name || 'Someone',
                 wizardState.title.trim(),
@@ -159,7 +224,7 @@ export default function BillchopCreateScreen() {
               const userShare = totalAmount / wizardState.selectedFriends.length;
               
               if (userShare > 0) {
-                await paymentReminderService.scheduleReminder({
+                await billchopService.reminders.schedule({
                   expenseId: expense.id,
                   userId: splitterId,
                   creditorId: wizardState.selectedPayer,
@@ -176,22 +241,31 @@ export default function BillchopCreateScreen() {
         }
         
         // Save as template if requested
-        if (wizardState.saveAsTemplate && wizardState.title) {
-          await billchopTemplateService.createTemplate(userId, {
-            name: wizardState.title,
-            description: wizardState.description || undefined,
-            splitMethod: wizardState.splitMethod as any,
-            participants: wizardState.selectedFriends,
-            participantNames: wizardState.selectedFriends.map(id => 
-              validatedFriends.find(f => f.id === id)?.name || 'Unknown'
-            ),
-            amounts: wizardState.splitMethod === 'custom' ? wizardState.splitAmounts : undefined,
-            percentages: wizardState.splitMethod === 'percentage' ? wizardState.splitPercentages : undefined,
-            category: wizardState.category,
-            frequency: 'once',
-            groupId: wizardState.splitType === 'group' ? wizardState.selectedGroup : undefined,
-            isDefault: false,
-          });
+        if (wizardState.saveAsTemplate && wizardState.title && userId) {
+          try {
+            await billchopService.templates.create(userId, {
+              name: wizardState.title,
+              description: wizardState.description || undefined,
+              splitMethod: wizardState.splitMethod as any,
+              participants: wizardState.selectedFriends,
+              participantNames: wizardState.selectedFriends.map(id => 
+                validatedFriends.find(f => f.id === id)?.name || 'Unknown'
+              ),
+              amounts: wizardState.splitMethod === 'custom' ? wizardState.splitAmounts : undefined,
+              percentages: wizardState.splitMethod === 'percentage' ? wizardState.splitPercentages : undefined,
+              category: wizardState.category,
+              frequency: 'once',
+              groupId: wizardState.splitType === 'group' ? wizardState.selectedGroup : undefined,
+              isDefault: false,
+            });
+          } catch (templateError: any) {
+            const errorMessage = String(templateError?.code || templateError?.message || templateError);
+            if (errorMessage.includes('permission') || errorMessage.includes('insufficient')) {
+              devConsole.warn('⚠️ Skipping Billchop template save due to permissions.');
+            } else {
+              devConsole.error('❌ Failed to save Billchop template:', templateError);
+            }
+          }
         }
         
         // Show success animation
@@ -210,20 +284,101 @@ export default function BillchopCreateScreen() {
     }
   };
 
+  const insets = useSafeAreaInsets();
+  const { top, bottom } = insets;
+  
+  // ✅ Use safe default padding to prevent empty flash
+  // Default to iPhone notch height (44) and home indicator (34) if insets not ready
+  const safeTop = top > 0 ? top : 44;
+  const safeBottom = bottom > 0 ? bottom : 34;
+
+  const handleClose = () => {
+    // Check for unsaved changes
+    const hasUnsavedChanges = 
+      wizardState.title.trim().length > 0 ||
+      wizardState.amount.trim().length > 0 ||
+      wizardState.description.trim().length > 0 ||
+      wizardState.selectedFriends.length > 0 ||
+      wizardState.selectedPayer.length > 0 ||
+      wizardState.imageUri !== null;
+
+    if (hasUnsavedChanges && !isSaving && !showSuccess) {
+      Alert.alert(
+        'Discard changes?',
+        'You have unsaved changes. Are you sure you want to leave?',
+        [
+          {
+            text: "Keep Editing",
+            style: 'cancel',
+            onPress: () => {},
+          },
+          {
+            text: 'Discard',
+            style: 'destructive',
+            onPress: () => {
+              wizardActions.reset();
+              navigation.goBack();
+            },
+          },
+        ]
+      );
+    } else {
+      wizardActions.reset();
+      navigation.goBack();
+    }
+  };
+
+  // Don't render anything until screen is focused
+  if (!isFocused) {
+    return null;
+  }
+
   return (
     <KeyboardAvoidingView
-      style={{ flex: 1 }}
-      behavior={Platform.OS === "ios" ? "padding" : "height"}
-      keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 20}
+      behavior={Platform.select({ ios: "padding", android: undefined })}
+      style={[styles.flex, { backgroundColor: isDark ? "#111827" : "#F3F4F6" }]}
     >
-      <View style={{ flex: 1, backgroundColor: isDark ? "#111827" : "#F3F4F6" }}>
-        {/* Header */}
-        <TopBar 
-          variant="screen"
-          title={isEditing ? "Edit Billchop" : "Create Billchop"}
-          showBack={true}
-          showSettings={false}
-        />
+      <View
+        style={[
+          styles.container,
+          {
+            paddingTop: safeTop + 16,
+            paddingBottom: safeBottom > 20 ? safeBottom : safeBottom + 16,
+            backgroundColor: isDark ? "#111827" : "#F3F4F6",
+          },
+        ]}
+      >
+          {/* Header */}
+          <View style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            paddingHorizontal: 16,
+            marginBottom: 8,
+          }}>
+            <Pressable
+              onPress={handleClose}
+              style={{
+                width: 40,
+                height: 40,
+                borderRadius: 20,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Ionicons name="arrow-back" size={24} color={isDark ? "#FFFFFF" : "#111827"} />
+            </Pressable>
+            <View style={{ flex: 1, alignItems: 'center' }}>
+              <Text style={{
+                fontSize: 22,
+                fontWeight: '700',
+                color: isDark ? "#FFFFFF" : "#111827",
+              }}>
+                {isEditing ? "Edit Billchop" : "Create Billchop"}
+              </Text>
+            </View>
+            <View style={{ width: 40 }} />
+          </View>
 
         {/* Progress Indicator */}
         <ProgressIndicator
@@ -240,7 +395,7 @@ export default function BillchopCreateScreen() {
         />
 
         {/* Step Content */}
-        {wizardState.currentStep === 1 && (
+        {wizardState.currentStep === 1 && !!userId && (
           <Step1_AmountAndTitle
             state={wizardState}
             onUpdateField={wizardActions.updateField}
@@ -290,4 +445,14 @@ export default function BillchopCreateScreen() {
     </KeyboardAvoidingView>
   );
 }
+
+const styles = StyleSheet.create({
+  flex: {
+    flex: 1,
+  },
+  container: {
+    flex: 1,
+    paddingHorizontal: 16,
+  },
+});
 

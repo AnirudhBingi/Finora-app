@@ -9,9 +9,10 @@
  * - Real-time preview
  */
 
-import React, { useState } from 'react';
-import { View, Text, Pressable, StyleSheet, ScrollView, Modal, FlatList, TextInput } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import React, { useState, useEffect } from 'react';
+import { View, Text, Pressable, StyleSheet, ScrollView, Modal, TextInput } from 'react-native';
+import OptimizedFlatList from '../OptimizedFlatList';
+import AppIcon from '../AppIcon';
 import { useTheme } from '../../context/ThemeContext';
 import { SPACING, ICON_SIZES, RADIUS, FONT_SIZES } from '../../constants/designTokens';
 import { BillchopWizardState } from '../../hooks/useBillchopWizard';
@@ -70,6 +71,40 @@ export const Step2_People: React.FC<Step2Props> = ({
 
   const canProceed = state.selectedFriends.length > 0 && state.selectedPayer;
 
+  // Auto-populate group members when group is selected
+  useEffect(() => {
+    if (state.splitType === 'group' && state.selectedGroup) {
+      const selectedGroupData = groups.find(g => g.id === state.selectedGroup);
+      if (selectedGroupData && selectedGroupData.members) {
+        // Get all group members (including current user if they're in the group)
+        const groupMemberIds: string[] = Array.isArray(selectedGroupData.members) 
+          ? selectedGroupData.members
+              .map((member: any) => String(member?.id ?? member ?? ''))
+              .filter((id: string) => Boolean(id))
+          : [];
+        
+        // Only update if the current selection doesn't match group members
+        const currentSelection = new Set(state.selectedFriends);
+        const groupMembersSet = new Set<string>(groupMemberIds);
+        const isDifferent = 
+          currentSelection.size !== groupMembersSet.size ||
+          !Array.from(groupMembersSet).every(id => currentSelection.has(id));
+        
+        if (isDifferent) {
+          onUpdateField('selectedFriends', groupMemberIds);
+          
+          // Auto-select current user as payer if they're in the group and no payer is selected
+          if (!state.selectedPayer && currentUser?.id && groupMemberIds.includes(currentUser.id)) {
+            onUpdateField('selectedPayer', currentUser.id);
+          }
+        }
+      }
+    } else if (state.splitType === 'friends' && state.selectedGroup) {
+      // Clear group selection when switching back to friends mode
+      onUpdateField('selectedGroup', '');
+    }
+  }, [state.splitType, state.selectedGroup, groups, currentUser?.id, state.selectedPayer, state.selectedFriends, onUpdateField]);
+
   return (
     <ScrollView 
       style={styles.container}
@@ -92,8 +127,8 @@ export const Step2_People: React.FC<Step2Props> = ({
               },
             ]}
           >
-            <Ionicons 
-              name="people-outline" 
+            <AppIcon 
+              name={'people-outline' as any} 
               size={20} 
               color={state.splitType === 'friends' ? 'white' : colors.textSecondary} 
             />
@@ -115,8 +150,8 @@ export const Step2_People: React.FC<Step2Props> = ({
               },
             ]}
           >
-            <Ionicons 
-              name="people-circle-outline" 
+            <AppIcon 
+              name={'people-circle-outline' as any} 
               size={20} 
               color={state.splitType === 'group' ? 'white' : colors.textSecondary} 
             />
@@ -147,7 +182,7 @@ export const Step2_People: React.FC<Step2Props> = ({
             <Text style={[styles.selectorText, { color: colors.textPrimary }]}>
               {state.selectedGroup && groups.find(g => g.id === state.selectedGroup)?.name || 'Select a group'}
             </Text>
-            <Ionicons name="chevron-down" size={20} color={colors.textSecondary} />
+            <AppIcon name={'chevron-down' as any} size={20} color={colors.textSecondary} />
           </Pressable>
         </View>
       )}
@@ -175,7 +210,7 @@ export const Step2_People: React.FC<Step2Props> = ({
             backgroundColor: colors.warning + '15',
             borderColor: colors.warning,
           }]}>
-            <Ionicons name="people-outline" size={48} color={colors.warning} />
+            <AppIcon name={'people-outline' as any} size={48} color={colors.warning} />
             <Text style={[styles.emptyText, { color: colors.textPrimary }]}>
               No friends added yet
             </Text>
@@ -233,7 +268,7 @@ export const Step2_People: React.FC<Step2Props> = ({
               {payerName}
             </Text>
           </View>
-          <Ionicons name="chevron-down" size={20} color={colors.textSecondary} />
+          <AppIcon name={'chevron-down' as any} size={20} color={colors.textSecondary} />
         </Pressable>
       </View>
 
@@ -255,7 +290,7 @@ export const Step2_People: React.FC<Step2Props> = ({
           <Text style={[styles.selectorText, { color: colors.textPrimary }]}>
             {getSplitMethodLabel(state.splitMethod)}
           </Text>
-          <Ionicons name="chevron-down" size={20} color={colors.textSecondary} />
+          <AppIcon name={'chevron-down' as any} size={20} color={colors.textSecondary} />
         </Pressable>
 
         {/* Custom Amount Inputs (if custom method selected) */}
@@ -432,7 +467,7 @@ export const Step2_People: React.FC<Step2Props> = ({
             <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>
               Who Paid?
             </Text>
-            <FlatList
+            <OptimizedFlatList
               data={getCurrentParticipants()}
               keyExtractor={(item) => item?.id || ''}
               renderItem={({ item }) => (
@@ -462,7 +497,7 @@ export const Step2_People: React.FC<Step2Props> = ({
                     {item.name}
                   </Text>
                   {state.selectedPayer === item.id && (
-                    <Ionicons name="checkmark-circle" size={24} color={colors.primary} />
+                    <AppIcon name={'checkmark-circle' as any} size={24} color={colors.primary} />
                   )}
                 </Pressable>
               )}
@@ -518,7 +553,7 @@ export const Step2_People: React.FC<Step2Props> = ({
                   {getSplitMethodLabel(method)}
                 </Text>
                 {state.splitMethod === method && (
-                  <Ionicons name="checkmark-circle" size={24} color={colors.primary} />
+                  <AppIcon name={'checkmark-circle' as any} size={24} color={colors.primary} />
                 )}
               </Pressable>
             ))}
@@ -551,7 +586,7 @@ export const Step2_People: React.FC<Step2Props> = ({
               Select Group
             </Text>
             {groups.length > 0 ? (
-              <FlatList
+              <OptimizedFlatList
                 data={groups}
                 keyExtractor={(item) => item.id}
                 renderItem={({ item }) => (
@@ -572,7 +607,7 @@ export const Step2_People: React.FC<Step2Props> = ({
                       },
                     ]}
                   >
-                    <Ionicons name="people" size={24} color={colors.primary} />
+                    <AppIcon name={'people' as any} size={24} color={colors.primary} />
                     <View style={{ flex: 1, marginLeft: SPACING.md }}>
                       <Text style={[styles.modalOptionText, { color: colors.textPrimary }]}>
                         {item.name}
@@ -582,7 +617,7 @@ export const Step2_People: React.FC<Step2Props> = ({
                       </Text>
                     </View>
                     {state.selectedGroup === item.id && (
-                      <Ionicons name="checkmark-circle" size={24} color={colors.primary} />
+                      <AppIcon name={'checkmark-circle' as any} size={24} color={colors.primary} />
                     )}
                   </Pressable>
                 )}

@@ -27,9 +27,10 @@ export interface PersonalFinanceWizardState {
   category: ExpenseCategory | IncomeCategory | string;
   description: string;
   isRecurring: boolean;
-  recurringFrequency: 'weekly' | 'monthly' | 'yearly';
+  recurringFrequency: 'daily' | 'weekly' | 'monthly' | 'yearly';
   recurringInterval: number;
   recurringEndDate: Date | null;
+  recurringStatus: 'active' | 'paused';
   
   // Step 3: Optional features
   selectedPhoto: string | null;
@@ -98,6 +99,7 @@ export function usePersonalFinanceWizard(
     recurringFrequency: 'monthly',
     recurringInterval: 1,
     recurringEndDate: null,
+    recurringStatus: 'active',
     
     // Step 3
     selectedPhoto: null,
@@ -205,6 +207,7 @@ export function usePersonalFinanceWizard(
       recurringFrequency: 'monthly',
       recurringInterval: 1,
       recurringEndDate: null,
+      recurringStatus: 'active',
       selectedPhoto: null,
       selectedMode,
       currency: selectedMode === 'local' ? 'USD' : 'INR',
@@ -227,6 +230,9 @@ export function usePersonalFinanceWizard(
       recurringFrequency: expense.recurringPattern?.frequency || 'monthly',
       recurringInterval: expense.recurringPattern?.interval || 1,
       recurringEndDate: expense.recurringPattern?.endDate ? new Date(expense.recurringPattern.endDate) : null,
+      recurringStatus: (expense.recurringStatus === 'active' || expense.recurringStatus === 'paused') 
+        ? expense.recurringStatus 
+        : 'active',
       selectedMode: expense.isHomeCountry ? 'home' : 'local',
       currency: expense.currency,
       isHomeCountry: expense.isHomeCountry,

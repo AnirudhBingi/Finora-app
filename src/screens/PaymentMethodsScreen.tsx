@@ -5,7 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../types';
-import { useUserStore } from '../state/useUserStore';
+import { useProfileStore } from '../state/stores/useProfileStore';
 import { useTheme } from '../context/ThemeContext';
 import Animated, { FadeInUp } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -41,7 +41,7 @@ const PAYMENT_TYPES: Array<{
 export default function PaymentMethodsScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<NavigationProp>();
-  const { settings } = useUserStore();
+  const { settings } = useProfileStore();
   const { colors } = useTheme();
   
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([
@@ -215,10 +215,6 @@ export default function PaymentMethodsScreen() {
       <TopBar
         variant="screen"
         title="Payment Methods"
-        showBack={true}
-        showSettings={true}
-        showProfile={false}
-        showNotifications={false}
         rightIcon="add"
         onRightPress={() => setShowAddModal(true)}
       />
@@ -229,7 +225,7 @@ export default function PaymentMethodsScreen() {
         showsVerticalScrollIndicator={false}
       >
         {/* Payment Methods Section */}
-        <Animated.View entering={FadeInUp} style={{ marginTop: 32 }}>
+        <Animated.View entering={FadeInUp} style={{ marginTop: 24 }}>
           <CollapsibleSectionHeader
             title="Your Payment Methods"
             subtitle={`${paymentMethods.length} payment method${paymentMethods.length !== 1 ? 's' : ''} configured`}
@@ -384,7 +380,7 @@ export default function PaymentMethodsScreen() {
         </Animated.View>
 
         {/* Security Information Section */}
-        <Animated.View entering={FadeInUp} style={{ marginTop: 32 }}>
+        <Animated.View entering={FadeInUp} style={{ marginTop: 24 }}>
           <CollapsibleSectionHeader
             title="Security & Privacy"
             subtitle="Learn about payment security and data protection"

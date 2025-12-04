@@ -14,8 +14,8 @@ import {
   FlatList,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useUserStore } from '../state/useUserStore';
-import { useExpenseStore } from '../state/useExpenseStore';
+import { useProfileStore } from '../state/stores/useProfileStore';
+import { usePersonalFinanceStore } from '../state/stores/usePersonalFinanceStore';
 import { Budget } from '../types';
 import { LinearGradient } from 'expo-linear-gradient';
 import TopBar from '../components/TopBar';
@@ -28,7 +28,17 @@ interface EditBudgetModalProps {
   selectedMode?: 'local' | 'home';
 }
 
-type CategoryType = 'food' | 'transportation' | 'utilities' | 'entertainment' | 'shopping' | 'healthcare' | 'education' | 'rent' | 'groceries' | 'other';
+type CategoryType =
+  | 'food'
+  | 'transportation'
+  | 'utilities'
+  | 'entertainment'
+  | 'shopping'
+  | 'healthcare'
+  | 'education'
+  | 'rent'
+  | 'groceries'
+  | 'other';
 
 const CATEGORY_KEYWORDS: Array<{
   value: CategoryType;
@@ -65,14 +75,20 @@ const EditBudgetModal: React.FC<EditBudgetModalProps> = ({
   budgetId,
   selectedMode = 'local'
 }) => {
-  const { currentUser, settings } = useUserStore();
-  const { budgets, updateBudget, deleteBudget } = useExpenseStore();
+  const { currentUser, settings } = useProfileStore();
+  const { budgets, updateBudget, deleteBudget } = usePersonalFinanceStore();
   const insets = useSafeAreaInsets();
   
   const budget = budgets.find(b => b.id === budgetId);
   const isDark = settings.theme === 'dark';
+
+  const normalizeBudgetCategory = (raw?: string | null): CategoryType => {
+    const value = raw ?? undefined;
+    const allowed = CATEGORY_KEYWORDS.map((c) => c.value);
+    return allowed.includes(value as CategoryType) ? (value as CategoryType) : 'food';
+  };
   
-  const [category, setCategory] = useState<CategoryType>(budget?.category || 'food');
+  const [category, setCategory] = useState<CategoryType>(normalizeBudgetCategory(budget?.category));
   const [limit, setLimit] = useState(budget?.limit?.toString() || '');
   const [period, setPeriod] = useState<PeriodType>(budget?.period || 'monthly');
   const [alertThreshold, setAlertThreshold] = useState(budget?.alertThreshold?.toString() || '80');
@@ -82,12 +98,62 @@ const EditBudgetModal: React.FC<EditBudgetModalProps> = ({
 
   useEffect(() => {
     if (budget) {
-      setCategory(budget.category);
+      setCategory(normalizeBudgetCategory(budget.category));
       setLimit(budget.limit?.toString() || '');
       setPeriod(budget.period);
       setAlertThreshold(budget.alertThreshold?.toString() || '80');
     }
   }, [budget]);
+
+  // ✅ Back navigation warning for unsaved changes
+  // Track initial values to detect changes
+  const [initialValues, setInitialValues] = useState({
+    category: normalizeBudgetCategory(budget?.category),
+    limit: budget?.limit?.toString() || '',
+    period: budget?.period || 'monthly',
+    alertThreshold: budget?.alertThreshold?.toString() || '80',
+  });
+
+  useEffect(() => {
+    if (budget) {
+      setInitialValues({
+        category: normalizeBudgetCategory(budget.category),
+        limit: budget.limit?.toString() || '',
+        period: budget.period,
+        alertThreshold: budget.alertThreshold?.toString() || '80',
+      });
+    }
+  }, [budget]);
+
+  // ✅ Handle close with unsaved changes warning
+  const handleClose = () => {
+    const hasUnsavedChanges = 
+      category !== initialValues.category ||
+      limit !== initialValues.limit ||
+      period !== initialValues.period ||
+      alertThreshold !== initialValues.alertThreshold;
+
+    if (hasUnsavedChanges && !loading) {
+      Alert.alert(
+        'Discard changes?',
+        'You have unsaved changes. Are you sure you want to leave?',
+        [
+          {
+            text: "Keep Editing",
+            style: 'cancel',
+            onPress: () => {},
+          },
+          {
+            text: 'Discard',
+            style: 'destructive',
+            onPress: () => onClose(),
+          },
+        ]
+      );
+    } else {
+      onClose();
+    }
+  };
 
   const handleSave = async () => {
     if (!limit.trim()) {
@@ -197,12 +263,7 @@ const EditBudgetModal: React.FC<EditBudgetModalProps> = ({
             <TopBar
               variant="modal"
               title="Edit Budget"
-              showBack={false}
-              showSettings={false}
-              showProfile={false}
-              showNotifications={false}
-              leftIcon="close"
-              onLeftPress={handleCancel}
+              onBackPress={handleClose}
               rightIcon="checkmark"
               onRightPress={!loading && limit.trim() ? handleSave : undefined}
             />

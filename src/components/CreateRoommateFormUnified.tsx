@@ -1,8 +1,9 @@
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, View, Text, TouchableOpacity } from 'react-native';
 import { useTheme } from '../context/ThemeContext';
-import { useUserStore } from '../state/useUserStore';
-import { UnifiedCommunityService } from '../services/UnifiedCommunityService';
+import { useProfileStore } from '../state/stores/useProfileStore';
+import { communityService } from '../services/facade/communityService';
+import { advancedFeaturesService } from '../services/facade/advancedFeaturesService';
 import { RoommateSearch } from '../types';
 import {
   useDraftManager,
@@ -16,22 +17,23 @@ import UnifiedFormInput from './forms/UnifiedFormInput';
 import UnifiedSelectionGrid from './forms/UnifiedSelectionGrid';
 import UnifiedImageGrid from './forms/UnifiedImageGrid';
 import UnifiedToggle from './forms/UnifiedToggle';
+import { devConsole } from '../utils/consoleCleanup';
 
 interface CreateRoommateFormUnifiedProps {
   onClose: () => void;
   onSuccess: (searchId: string) => void;
 }
 
-export default function CreateRoommateFormUnified({ onClose, onSuccess }: CreateRoommateFormUnifiedProps) {
+const CreateRoommateFormUnified = React.memo(function CreateRoommateFormUnified({ onClose, onSuccess }: CreateRoommateFormUnifiedProps) {
   const { colors } = useTheme();
-  const { currentUser } = useUserStore();
+  const { currentUser } = useProfileStore();
   
   // Safety check for colors
   if (!colors) {
     return null;
   }
   
-  const communityService = UnifiedCommunityService.getInstance();
+  const roomsApi = communityService.rooms;
 
   // Form data with draft management
   const initialData = {
@@ -39,8 +41,18 @@ export default function CreateRoommateFormUnified({ onClose, onSuccess }: Create
     description: '',
     budgetMin: '',
     budgetMax: '',
+    currency: 'USD',
     moveInDate: '',
     preferredCities: '',
+    leaseTerm: 'monthly' as 'monthly' | '6_months' | '12_months' | 'flexible',
+    roommateCount: '1',
+    genderPreference: 'any' as 'male' | 'female' | 'any',
+    petFriendly: false,
+    smokingAllowed: false,
+    lifestyleTags: [] as string[],
+    ageMin: '',
+    ageMax: '',
+    maxDistance: '50',
     images: [] as string[],
   };
 
@@ -49,7 +61,7 @@ export default function CreateRoommateFormUnified({ onClose, onSuccess }: Create
     hasUnsavedChanges,
     updateData,
     clearDraft,
-  } = useDraftManager('roommate_search_draft', initialData, []);
+  } = useDraftManager('roommate', initialData, []);
 
   // Image management
   const { images, pickImages, removeImage } = useImageManager(5);
@@ -83,19 +95,48 @@ export default function CreateRoommateFormUnified({ onClose, onSuccess }: Create
     { id: 'flexible', label: 'Flexible', icon: 'swap-horizontal', color: '#F59E0B', description: 'Negotiable' },
   ];
 
+  // ✅ FIXED: Business logic extracted to service
   const validateForm = (): boolean => {
-    if (!validateRequired(data.title, 'a title for your search')) return false;
-    if (!validateLength(data.title, 'Title', 10, 100)) return false;
-    if (!validateRequired(data.description, 'a description for your search')) return false;
-    if (!validateLength(data.description, 'Description', 50, 500)) return false;
-    if (!validateRequired(data.budgetMin, 'a minimum budget')) return false;
-    if (!validateNumber(data.budgetMin, 'Minimum Budget')) return false;
-    if (!validateRequired(data.budgetMax, 'a maximum budget')) return false;
-    if (!validateNumber(data.budgetMax, 'Maximum Budget')) return false;
-    if (Number(data.budgetMin) >= Number(data.budgetMax)) {
-      Alert.alert('Invalid Budget', 'Maximum budget must be greater than minimum budget.');
+    const validationRules = {
+      title: { required: true, minLength: 10, maxLength: 100 },
+      description: { required: true, minLength: 50, maxLength: 500 },
+      budgetMin: { required: true, min: 0 },
+      budgetMax: { required: true, min: 0 },
+      moveInDate: { required: true },
+      roommateCount: { required: false, min: 1 },
+      ageMin: { required: false, min: 0 },
+      ageMax: { required: false, min: 0 },
+    };
+
+    const result = advancedFeaturesService.utilities.formValidation.validateFields(data, validationRules);
+    
+    if (!result.isValid && result.firstError) {
+      Alert.alert('Validation Error', result.firstError);
       return false;
     }
+
+    // Validate budget range
+    const budgetRangeResult = advancedFeaturesService.utilities.formValidation.validateRange(
+      { min: Number(data.budgetMin), max: Number(data.budgetMax) },
+      'budget'
+    );
+    if (!budgetRangeResult.isValid && budgetRangeResult.error) {
+      Alert.alert('Invalid Budget', budgetRangeResult.error);
+      return false;
+    }
+
+    // Validate age range if provided
+    if (data.ageMin && data.ageMax) {
+      const ageRangeResult = advancedFeaturesService.utilities.formValidation.validateRange(
+        { min: Number(data.ageMin), max: Number(data.ageMax) },
+        'age'
+      );
+      if (!ageRangeResult.isValid && ageRangeResult.error) {
+        Alert.alert('Invalid Age Range', ageRangeResult.error);
+        return false;
+      }
+    }
+
     return true;
   };
 
@@ -103,33 +144,42 @@ export default function CreateRoommateFormUnified({ onClose, onSuccess }: Create
     if (!validateForm() || !currentUser) return;
 
     try {
-      const searchData: Omit<RoommateSearch, 'id' | 'createdAt' | 'updatedAt'> = {
+      const reliabilityScore =
+        currentUser?.communityStats?.reliabilityScore ??
+        currentUser?.communityStats?.dependencyScore ??
+        0;
+
+      const searchData: Omit<RoommateSearch, 'id'> = {
         userId: currentUser.id,
         userName: currentUser.name,
-        userReliabilityScore: currentUser.reliabilityScore || 0,
+        userReliabilityScore: reliabilityScore,
         title: data.title.trim(),
         description: data.description.trim(),
         budget: {
           min: Number(data.budgetMin),
           max: Number(data.budgetMax),
-          currency: 'USD',
+          currency: data.currency || 'USD',
         },
         moveInDate: data.moveInDate ? new Date(data.moveInDate) : new Date(),
         preferredCities: data.preferredCities.split(',').map(city => city.trim()).filter(Boolean),
-        maxDistance: 50,
-        lifestyleTags: [],
-        petFriendly: false,
-        smokingAllowed: false,
-        roommateCount: 1,
-        leaseTerm: 'monthly' as const,
+        maxDistance: data.maxDistance ? Number(data.maxDistance) : 50,
+        lifestyleTags: data.lifestyleTags || [],
+        petFriendly: data.petFriendly,
+        smokingAllowed: data.smokingAllowed,
+        roommateCount: data.roommateCount ? Number(data.roommateCount) : 1,
+        leaseTerm: data.leaseTerm,
+        genderPreference: data.genderPreference,
+        ageRange: (data.ageMin && data.ageMax) ? { min: Number(data.ageMin), max: Number(data.ageMax) } : undefined,
         status: 'active' as const,
+        createdAt: new Date(),
+        updatedAt: new Date(),
       };
 
-      const searchId = await communityService.createRoommateSearch(searchData);
+      const searchId = await roomsApi.createRoommateSearch(searchData);
       await clearDraft();
       onSuccess(searchId);
     } catch (error) {
-      console.error('Error creating roommate search:', error);
+      devConsole.error('Error creating roommate search:', error);
       Alert.alert('Error', 'Failed to create roommate search. Please try again.');
     }
   };
@@ -217,7 +267,61 @@ export default function CreateRoommateFormUnified({ onClose, onSuccess }: Create
           value={data.moveInDate}
           onChangeText={(moveInDate) => updateData({ moveInDate })}
           placeholder="e.g., September 1st, 2024"
+          required
           icon="calendar"
+        />
+
+        {/* Quick Picks */}
+        <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+          <TouchableOpacity onPress={() => updateData({ moveInDate: new Date().toISOString().slice(0,10) })}>
+            <Text style={{ color: colors.primary }}>Today</Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={() => {
+            const d = new Date();
+            d.setDate(d.getDate() + 1);
+            updateData({ moveInDate: d.toISOString().slice(0,10) });
+          }}>
+            <Text style={{ color: colors.primary }}>Tomorrow</Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={() => {
+            const d = new Date();
+            d.setDate(d.getDate() + 7);
+            updateData({ moveInDate: d.toISOString().slice(0,10) });
+          }}>
+            <Text style={{ color: colors.primary }}>+7 days</Text>
+          </TouchableOpacity>
+        </View>
+
+        <UnifiedFormInput
+          label="Currency"
+          value={data.currency}
+          onChangeText={(currency) => updateData({ currency })}
+          placeholder="USD"
+          icon="cash"
+        />
+      </UnifiedFormSection>
+
+      {/* Lease Terms */}
+      <UnifiedFormSection
+        title="Lease Terms"
+        subtitle="What lease term are you looking for?"
+        icon="calendar"
+        isRequired
+      >
+        <UnifiedSelectionGrid
+          options={leaseTerms}
+          selectedValue={data.leaseTerm}
+          onSelect={(leaseTerm) => updateData({ leaseTerm: leaseTerm as any })}
+          columns={2}
+        />
+
+        <UnifiedFormInput
+          label="Number of Roommates Needed"
+          value={data.roommateCount}
+          onChangeText={(roommateCount) => updateData({ roommateCount })}
+          placeholder="1"
+          keyboardType="numeric"
+          icon="people"
         />
       </UnifiedFormSection>
 
@@ -230,9 +334,60 @@ export default function CreateRoommateFormUnified({ onClose, onSuccess }: Create
         <UnifiedSelectionGrid
           title="Gender Preference"
           options={genderOptions}
-          selectedValue="any"
-          onSelect={() => {}}
+          selectedValue={data.genderPreference}
+          onSelect={(genderPreference) => updateData({ genderPreference: genderPreference as any })}
           columns={3}
+        />
+
+        <UnifiedToggle
+          label="Pet Friendly"
+          description="Open to roommates with pets"
+          value={data.petFriendly}
+          onToggle={(petFriendly) => updateData({ petFriendly })}
+          icon="paw"
+        />
+
+        <UnifiedToggle
+          label="Smoking Allowed"
+          description="Open to roommates who smoke"
+          value={data.smokingAllowed}
+          onToggle={(smokingAllowed) => updateData({ smokingAllowed })}
+          icon="flame"
+        />
+
+        <UnifiedFormInput
+          label="Lifestyle Tags (comma-separated)"
+          value={(data.lifestyleTags as string[]).join(', ')}
+          onChangeText={(text) => updateData({ lifestyleTags: text.split(',').map(t => t.trim()).filter(Boolean) })}
+          placeholder="e.g., tidy, quiet, early riser"
+          icon="pricetag"
+        />
+
+        <UnifiedFormInput
+          label="Max Distance (km)"
+          value={data.maxDistance}
+          onChangeText={(maxDistance) => updateData({ maxDistance })}
+          placeholder="50"
+          keyboardType="numeric"
+          icon="navigate"
+        />
+
+        <UnifiedFormInput
+          label="Minimum Age (Optional)"
+          value={data.ageMin}
+          onChangeText={(ageMin) => updateData({ ageMin })}
+          placeholder="18"
+          keyboardType="numeric"
+          icon="male-female"
+        />
+
+        <UnifiedFormInput
+          label="Maximum Age (Optional)"
+          value={data.ageMax}
+          onChangeText={(ageMax) => updateData({ ageMax })}
+          placeholder="40"
+          keyboardType="numeric"
+          icon="male-female"
         />
       </UnifiedFormSection>
 
@@ -252,4 +407,6 @@ export default function CreateRoommateFormUnified({ onClose, onSuccess }: Create
       </UnifiedFormSection>
     </UnifiedFormLayout>
   );
-}
+});
+
+export default CreateRoommateFormUnified;

@@ -1,8 +1,11 @@
 import { Alert } from 'react-native';
-import ContactService from '../services/ContactService';
-import ShareService from '../services/ShareService';
-import ReportService from '../services/ReportService';
-import ImageOptimizationService from '../services/ImageOptimizationService';
+import {
+  sendMessage,
+  makeCall,
+  sendEmail,
+  getContactInfo as fetchContactInfo,
+} from './contactActions';
+import { advancedFeaturesService } from '../services/facade/advancedFeaturesService';
 
 export interface ContactData {
   userId: string;
@@ -30,15 +33,13 @@ export const handleContactAction = async (
   currentUserName: string
 ): Promise<void> => {
   try {
-    const contactService = ContactService.getInstance();
-    
     Alert.alert(
       'Contact User',
       'How would you like to contact this user?',
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Message', onPress: async () => {
-          const success = await contactService.sendMessage({
+          const success = await sendMessage({
             recipientId: contactData.userId,
             recipientName: contactData.name,
             message: `Hi! I wanted to connect with you.`,
@@ -53,7 +54,7 @@ export const handleContactAction = async (
             Alert.alert('Error', 'Phone number not available');
             return;
           }
-          const success = await contactService.makeCall({
+          const success = await makeCall({
             recipientId: contactData.userId,
             recipientName: contactData.name,
             phoneNumber: contactData.phone
@@ -67,7 +68,7 @@ export const handleContactAction = async (
             Alert.alert('Error', 'Email address not available');
             return;
           }
-          const success = await contactService.sendEmail({
+          const success = await sendEmail({
             recipientId: contactData.userId,
             recipientName: contactData.name,
             email: contactData.email,
@@ -91,8 +92,7 @@ export const handleContactAction = async (
  */
 export const handleShareAction = async (shareData: ShareContentData): Promise<void> => {
   try {
-    const shareService = ShareService.getInstance();
-    await shareService.shareWithOptions(shareData);
+    await advancedFeaturesService.utilities.shareWithOptions(shareData);
   } catch (error) {
     console.error('Error sharing content:', error);
     Alert.alert('Error', 'Failed to share content');
@@ -110,8 +110,7 @@ export const handleReportAction = async (
   reporterName: string
 ): Promise<void> => {
   try {
-    const reportService = ReportService.getInstance();
-    const success = await reportService.showReportDialog(
+    const success = await advancedFeaturesService.utilities.media.reporting.showDialog(
       contentId,
       contentType,
       contentTitle,
@@ -137,8 +136,7 @@ export const getOptimizedImageUrl = async (
   height: number
 ): Promise<string> => {
   try {
-    const imageService = ImageOptimizationService.getInstance();
-    const optimized = await imageService.getOptimizedImage(imageUrl, width, height);
+    const optimized = await advancedFeaturesService.utilities.media.images.getOptimizedImage(imageUrl, width, height);
     return optimized.optimizedUrl;
   } catch (error) {
     console.error('Error optimizing image:', error);
@@ -151,8 +149,7 @@ export const getOptimizedImageUrl = async (
  */
 export const preloadImages = async (imageUrls: string[]): Promise<void> => {
   try {
-    const imageService = ImageOptimizationService.getInstance();
-    await imageService.preloadImages(imageUrls);
+    await advancedFeaturesService.utilities.media.images.preload(imageUrls);
   } catch (error) {
     console.error('Error preloading images:', error);
   }
@@ -163,8 +160,7 @@ export const preloadImages = async (imageUrls: string[]): Promise<void> => {
  */
 export const getContactInfo = async (userId: string): Promise<ContactData | null> => {
   try {
-    const contactService = ContactService.getInstance();
-    return await contactService.getContactInfo(userId);
+    return await fetchContactInfo(userId);
   } catch (error) {
     console.error('Error getting contact info:', error);
     return null;

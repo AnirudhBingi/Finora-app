@@ -10,16 +10,15 @@
 
 import React, { useState, useEffect } from 'react';
 import { View, Text, TextInput, Pressable, StyleSheet, ScrollView } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import AppIcon from '../AppIcon';
 import { useTheme } from '../../context/ThemeContext';
 import { SPACING, ICON_SIZES, RADIUS, FONT_SIZES } from '../../constants/designTokens';
 import { ICONS, getCategoryIcon } from '../../utils/iconHelpers';
 import { BillchopWizardState } from '../../hooks/useBillchopWizard';
 import { ExpenseCategory } from '../../types';
 import { BoldActionButton } from '../UIComponents';
-import billchopTemplateService, { BillchopTemplate } from '../../services/billchopTemplateService';
-import { voiceInputService } from '../../services/voiceInputService';
-import { smartSuggestionsService } from '../../services/smartSuggestionsService';
+import { billchopService, BillchopTemplate } from '../../services/facade/billchopService';
+import { smartSuggestionsService } from '../../utils/smartSuggestions';
 
 // Category detection
 const detectCategory = (text: string): ExpenseCategory => {
@@ -81,10 +80,10 @@ export const Step1_AmountAndTitle: React.FC<Step1Props> = ({
     if (!userId) return;
     
     try {
-      const suggestions = await billchopTemplateService.getTemplateSuggestions(
+      const suggestions = await billchopService.templates.suggestions({
         userId,
-        state.category
-      );
+        category: state.category,
+      });
       setTemplates(suggestions.slice(0, 3)); // Show top 3
     } catch (error) {
       console.error('Failed to load templates:', error);
@@ -120,53 +119,10 @@ export const Step1_AmountAndTitle: React.FC<Step1Props> = ({
       onUpdateField('description', template.description);
     }
     // Will pre-populate people in Step 2
-    onUpdateField('selectedFriends', template.participants);
+    onUpdateField('selectedFriends', template.participants ?? []);
     onUpdateField('splitMethod', template.splitMethod as any);
     
-    await billchopTemplateService.applyTemplate(template.id);
-  };
-
-  const handleVoiceInput = async () => {
-    try {
-      onUpdateField('isVoiceInputActive', true);
-      onUpdateField('voiceText', 'Listening...');
-      
-      // Simple fallback: Show prompt for manual text input
-      // TODO: Integrate with expo-speech-recognition when available
-      setTimeout(() => {
-        onUpdateField('voiceText', 'Voice input coming soon!');
-        onUpdateField('isVoiceInputActive', false);
-        
-        // For now, show a helpful message
-        setTimeout(() => {
-          onUpdateField('voiceText', '');
-        }, 2000);
-      }, 1000);
-      
-      /* 
-      // Future implementation with expo-speech-recognition:
-      const result = await voiceInputService.startVoiceInput(userId, {
-        language: 'en-US',
-        timeout: 10,
-        autoStop: true
-      });
-      
-      if (result.success && result.text) {
-        onUpdateField('voiceText', result.text);
-        onUpdateField('title', result.text);
-        
-        // Auto-detect category from voice
-        const detected = detectCategory(result.text);
-        onUpdateField('category', detected);
-      } else {
-        onUpdateField('voiceText', 'Voice input failed');
-      }
-      */
-    } catch (error) {
-      console.error('Voice input error:', error);
-      onUpdateField('voiceText', 'Voice error');
-      onUpdateField('isVoiceInputActive', false);
-    }
+    await billchopService.templates.apply(template.id);
   };
 
   const canProceed = state.title.trim() && state.amount && parseFloat(state.amount) > 0;
@@ -213,12 +169,12 @@ export const Step1_AmountAndTitle: React.FC<Step1Props> = ({
         </View>
       </View>
 
-      {/* Title Input with Voice */}
+      {/* Title Input */}
       <View style={styles.section}>
         <Text style={[styles.label, { color: colors.textPrimary }]}>
           📝 What for?
         </Text>
-        <View style={styles.inputWithButton}>
+        <View style={styles.titleInputWrapper}>
           <TextInput
             value={state.title}
             onChangeText={handleTitleChange}
@@ -231,40 +187,10 @@ export const Step1_AmountAndTitle: React.FC<Step1Props> = ({
                 borderColor: state.title ? colors.primary : colors.border,
                 borderWidth: state.title ? 2 : 1,
                 color: colors.textPrimary,
-                paddingRight: 56, // Make room for voice button
               },
             ]}
           />
-          
-          {/* Voice Input Button */}
-          <Pressable
-            onPress={handleVoiceInput}
-            disabled={state.isVoiceInputActive}
-            style={[
-              styles.voiceButton,
-              {
-                backgroundColor: state.isVoiceInputActive 
-                  ? colors.error 
-                  : '#8B5CF6', // Purple for AI
-              },
-            ]}
-          >
-            <Ionicons
-              name={state.isVoiceInputActive ? 'stop' : 'mic'}
-              size={18}
-              color="white"
-            />
-          </Pressable>
         </View>
-
-        {/* Voice Status */}
-        {state.voiceText && (
-          <View style={[styles.voiceStatus, { backgroundColor: colors.surfaceVariant }]}>
-            <Text style={[styles.voiceText, { color: colors.textSecondary }]}>
-              {state.voiceText}
-            </Text>
-          </View>
-        )}
       </View>
 
       {/* Category - Auto-detected Chip */}
@@ -282,8 +208,8 @@ export const Step1_AmountAndTitle: React.FC<Step1Props> = ({
             },
           ]}
         >
-          <Ionicons 
-            name={getCategoryIcon(state.category)} 
+          <AppIcon 
+            name={getCategoryIcon(state.category) as any} 
             size={20} 
             color={colors.primary} 
           />
@@ -321,8 +247,8 @@ export const Step1_AmountAndTitle: React.FC<Step1Props> = ({
                   },
                 ]}
               >
-                <Ionicons 
-                  name={getCategoryIcon(template.category)} 
+                <AppIcon 
+                  name={getCategoryIcon(template.category) as any} 
                   size={24} 
                   color={colors.primary} 
                 />
@@ -386,8 +312,8 @@ export const Step1_AmountAndTitle: React.FC<Step1Props> = ({
           <Text style={[styles.optionalLabel, { color: colors.textSecondary }]}>
             📄 Description (optional)
           </Text>
-          <Ionicons 
-            name={state.description ? 'chevron-up' : 'chevron-down'} 
+          <AppIcon 
+            name={(state.description ? 'chevron-up' : 'chevron-down') as any} 
             size={20} 
             color={colors.textSecondary} 
           />
@@ -463,8 +389,8 @@ export const Step1_AmountAndTitle: React.FC<Step1Props> = ({
                     },
                   ]}
                 >
-                  <Ionicons 
-                    name={getCategoryIcon(cat)} 
+                  <AppIcon 
+                    name={getCategoryIcon(cat) as any} 
                     size={24} 
                     color={state.category === cat ? colors.primary : colors.textSecondary} 
                   />
@@ -478,7 +404,7 @@ export const Step1_AmountAndTitle: React.FC<Step1Props> = ({
                     {cat.charAt(0).toUpperCase() + cat.slice(1)}
                   </Text>
                   {state.category === cat && (
-                    <Ionicons name="checkmark-circle" size={24} color={colors.primary} />
+                    <AppIcon name={'checkmark-circle' as any} size={24} color={colors.primary} />
                   )}
                 </Pressable>
               ))}
@@ -531,9 +457,9 @@ const styles = StyleSheet.create({
     fontSize: 40,
     fontWeight: '700',
   },
-  inputWithButton: {
-    position: 'relative',
+  titleInputWrapper: {
     width: '100%',
+    marginTop: SPACING.sm,
   },
   titleInput: {
     borderRadius: RADIUS.md,
@@ -542,31 +468,6 @@ const styles = StyleSheet.create({
     fontSize: FONT_SIZES.md,
     borderWidth: 2,
     width: '100%',
-  },
-  voiceButton: {
-    position: 'absolute',
-    right: 8,
-    top: '50%',
-    marginTop: -20, // Half of button height to center vertically
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  voiceStatus: {
-    marginTop: SPACING.sm,
-    padding: SPACING.md,
-    borderRadius: RADIUS.md,
-  },
-  voiceText: {
-    fontSize: FONT_SIZES.sm,
-    fontStyle: 'italic',
   },
   categoryChip: {
     flexDirection: 'row',

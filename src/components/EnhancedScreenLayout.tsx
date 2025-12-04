@@ -1,13 +1,17 @@
 import React from 'react';
-import { View, ScrollView, StatusBar, Platform } from 'react-native';
+import { View, ScrollView, StatusBar, Platform, NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useUserStore } from '../state/useUserStore';
+import { useRoute, RouteProp } from '@react-navigation/native';
+import { useProfileStore } from '../state/stores/useProfileStore';
 import { useUIStore } from '../state/useUIStore';
 import { cn } from '../utils/cn';
 import TopBar from './TopBar';
 import ConfirmModal from './ConfirmModal';
+import { QuickSettingsPanel } from './QuickSettingsPanel';
 import { Colors, Spacing, Shadows } from './DesignSystem';
 import { useTheme } from '../context/ThemeContext';
+import { useNavigationChromeStore, ScrollDirection } from '../state/useNavigationChromeStore';
+import * as Haptics from 'expo-haptics';
 
 interface EnhancedScreenLayoutProps {
   children: React.ReactNode;
@@ -46,10 +50,86 @@ export default function EnhancedScreenLayout({
   topBarType = 'default',
   customTopBar,
 }: EnhancedScreenLayoutProps) {
-  const { settings } = useUserStore();
+  const { settings } = useProfileStore();
   const isDark = settings.theme === 'dark';
   const { confirm, hideConfirm, setConfirmLoading } = useUIStore();
   const insets = useSafeAreaInsets();
+  const route = useRoute<RouteProp<Record<string, object | undefined>, string>>();
+  const updateRouteScroll = useNavigationChromeStore((state) => state.updateRouteScroll);
+  const setQuickSettingsVisible = useNavigationChromeStore((state) => state.setQuickSettingsVisible);
+  const resetRoute = useNavigationChromeStore((state) => state.resetRoute);
+  const routeName = route.name;
+
+  const lastOffsetRef = React.useRef(0);
+  const directionRef = React.useRef<ScrollDirection>('idle');
+  const overscrollTriggeredRef = React.useRef(false);
+
+  React.useEffect(() => {
+    updateRouteScroll(routeName, {
+      scrollY: 0,
+      direction: 'idle',
+      progress: 0,
+    });
+    return () => {
+      resetRoute(routeName);
+    };
+  }, [routeName, resetRoute, updateRouteScroll]);
+
+  const handleScroll = React.useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+      const y = contentOffset.y;
+      const contentHeight = contentSize.height;
+      const layoutHeight = layoutMeasurement.height;
+
+      let direction = directionRef.current;
+      const delta = y - lastOffsetRef.current;
+      if (Math.abs(delta) > 3) {
+        direction = delta > 0 ? 'down' : 'up';
+        directionRef.current = direction;
+        lastOffsetRef.current = y;
+      }
+
+      const maxScrollable = Math.max(1, contentHeight - layoutHeight);
+      const progress = contentHeight <= layoutHeight ? 0 : Math.min(1, Math.max(0, y / maxScrollable));
+
+      if (y < -48) {
+        overscrollTriggeredRef.current = true;
+      }
+
+      updateRouteScroll(routeName, {
+        scrollY: y,
+        direction,
+        progress,
+      });
+    },
+    [routeName, updateRouteScroll]
+  );
+
+  const handleScrollEndDrag = React.useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const y = event.nativeEvent.contentOffset.y;
+      if (overscrollTriggeredRef.current && y <= -40) {
+        Haptics.selectionAsync().catch(() => undefined);
+        setQuickSettingsVisible(routeName, true);
+      }
+      overscrollTriggeredRef.current = false;
+    },
+    [routeName, setQuickSettingsVisible]
+  );
+
+  const handleMomentumScrollEnd = React.useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const y = event.nativeEvent.contentOffset.y;
+      if (y > 12) {
+        setQuickSettingsVisible(routeName, false);
+      }
+      if (y > -8) {
+        overscrollTriggeredRef.current = false;
+      }
+    },
+    [routeName, setQuickSettingsVisible]
+  );
 
   // Enhanced background color system
   const defaultBgColor = isDark ? Colors.background.dark : Colors.background.primary;
@@ -76,10 +156,10 @@ export default function EnhancedScreenLayout({
     if (topBarType && topBarType !== 'default') {
       switch (topBarType) {
         case 'community':
-          mappedVariant = 'community';
+          mappedVariant = 'screen';
           break;
         case 'finance':
-          mappedVariant = 'finance';
+          mappedVariant = 'screen';
           break;
         case 'split':
           mappedVariant = 'screen';
@@ -111,7 +191,7 @@ export default function EnhancedScreenLayout({
   );
   
   // Use inline styles for guaranteed padding consistency
-  const contentPaddingStyle = contentPadding ? { paddingHorizontal: 16 } : {};
+  const contentPaddingStyle = contentPadding ? { paddingHorizontal: 8 } : {};
 
   return (
     <View 
@@ -135,6 +215,9 @@ export default function EnhancedScreenLayout({
       {/* Top Bar with proper safe area handling */}
       {renderTopBar()}
 
+      {/* Quick Settings Panel - Rendered at screen level to avoid clipping */}
+      <QuickSettingsPanel routeName={routeName} />
+
       {/* Banner removed - using SuccessAnimation instead */}
 
       {/* Main Content Area */}
@@ -144,7 +227,7 @@ export default function EnhancedScreenLayout({
           style={contentPaddingStyle}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{ 
-            paddingBottom: insets.bottom + Spacing.lg, // Proper bottom spacing
+            paddingBottom: Math.max(140, (insets?.bottom || 0) + 120), // Proper bottom spacing for tab bar
             // Removed conflicting top padding - let contentStyle handle horizontal padding
           }}
           // Enhanced scroll behavior
@@ -152,6 +235,10 @@ export default function EnhancedScreenLayout({
           alwaysBounceVertical={false}
           // Performance optimizations
           removeClippedSubviews={true}
+          onScroll={handleScroll}
+          onScrollEndDrag={handleScrollEndDrag}
+          onMomentumScrollEnd={handleMomentumScrollEnd}
+          scrollEventThrottle={16}
         >
           {children}
         </ScrollView>
@@ -159,7 +246,7 @@ export default function EnhancedScreenLayout({
         <View 
           className={contentStyle}
           style={{
-            paddingBottom: insets.bottom + Spacing.lg,
+            paddingBottom: Math.max(140, (insets?.bottom || 0) + 120),
             ...contentPaddingStyle,
             // Removed conflicting top padding - let contentStyle handle horizontal padding
           }}
@@ -235,13 +322,13 @@ export const DashboardLayout = ({ children, ...props }: Omit<EnhancedScreenLayou
   );
 };
 
-export const ListLayout = ({ children, ...props }: Omit<EnhancedScreenLayoutProps, 'variant'>) => {
+export const ListLayout = ({ children, variant, ...props }: EnhancedScreenLayoutProps) => {
   const { colors } = useTheme();
   
   return (
     <EnhancedScreenLayout 
       {...props} 
-      variant="screen"
+      variant={variant || "screen"}
       backgroundColor={colors.background}
       contentPadding={true}
     >

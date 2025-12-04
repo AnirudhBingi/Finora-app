@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo, useCallback } from 'react';
 import { View, Text, Pressable, StyleSheet, ScrollView } from 'react-native';
 import Animated, { FadeInUp } from 'react-native-reanimated';
 import { useTheme } from '../../context/ThemeContext';
@@ -10,17 +10,19 @@ interface Props {
   onBack: () => void;
   onCreate: () => void;
   members: Array<{ id: string; name: string }>;
+  groups?: Array<{ id: string; name: string }>;
 }
 
-export default function Step3_Review({ state, onBack, onCreate, members }: Props) {
+export default React.memo(function Step3_Review({ state, onBack, onCreate, members, groups = [] }: Props) {
   const { colors } = useTheme();
   const nameOf = (id?: string) => members.find(m => m.id === id)?.name || '—';
+  const groupName = state.groupId ? groups.find(g => g.id === state.groupId)?.name : null;
 
   return (
     <ScrollView contentContainerStyle={{ padding: SPACING.xl }}>
       <Animated.View entering={FadeInUp.duration(200)} style={[styles.card, { backgroundColor: colors.surface }]}>
         <Text style={[styles.title, { color: colors.textPrimary }]}>{state.title}</Text>
-        <Text style={{ color: colors.textSecondary, marginBottom: 8 }}>Group: {state.groupId || '—'}</Text>
+        <Text style={{ color: colors.textSecondary, marginBottom: 8 }}>Group: {groupName || (state.groupId ? state.groupId : 'Individual (no group)')}</Text>
         <Text style={{ color: colors.textSecondary, marginBottom: 8 }}>Category: {state.category}</Text>
         <Text style={{ color: colors.textSecondary, marginBottom: 8 }}>Points: {state.points}</Text>
         <Text style={{ color: colors.textSecondary, marginBottom: 8 }}>Due: {state.dueDate ? new Date(state.dueDate).toDateString() : '—'}</Text>
@@ -39,7 +41,7 @@ export default function Step3_Review({ state, onBack, onCreate, members }: Props
       </View>
     </ScrollView>
   );
-}
+});
 
 const styles = StyleSheet.create({
   card: { borderRadius: RADIUS.lg, padding: SPACING.lg },

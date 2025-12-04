@@ -20,17 +20,18 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 // Types and state
 import { RootStackParamList, Expense } from "../types";
-import { useUserStore } from "../state/useUserStore";
-import { useExpenseStore } from "../state/useExpenseStore";
+import { useProfileStore } from "../state/stores/useProfileStore";
+import { useFriendsStore } from "../state/stores/useFriendsStore";
+import { useSharedExpenseStore } from "../state/stores/useSharedExpenseStore";
+import { useGroupStore } from "../state/stores/useGroupStore";
 import { useAuthStore } from "../state/useAuthStore";
 import { useUIStore } from "../state/useUIStore";
 import { useTheme } from "../context/ThemeContext";
 
 // Hooks and services
 import { useBillchopWizard } from "../hooks/useBillchopWizard";
-import billchopTemplateService from '../services/billchopTemplateService';
-import paymentReminderService from '../services/paymentReminderService';
-import { NotificationService } from '../services/notificationService';
+import { billchopService } from "../services/facade/billchopService";
+import { useNotificationService } from '../hooks/useNotificationService';
 
 // Components
 import TopBar from "../components/TopBar";
@@ -45,9 +46,12 @@ type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 export default function BillchopCreateScreen() {
   const navigation = useNavigation<NavigationProp>();
   const route = useRoute();
-  const { currentUser, friends } = useUserStore();
-  const { groups, addExpense, updateExpense, expenses } = useExpenseStore();
+  const { currentUser } = useProfileStore();
+  const { friends } = useFriendsStore();
+  const { addExpense, updateExpense, expenses } = useSharedExpenseStore();
+  const { groups } = useGroupStore();
   const { showBanner } = useUIStore();
+  const notificationService = useNotificationService();
   const { colors, isDark } = useTheme();
   const { currentUser: authUser } = useAuthStore();
   const userId = authUser?.id || currentUser?.id || '';
@@ -67,6 +71,47 @@ export default function BillchopCreateScreen() {
   const validatedFriends = (Array.isArray(friends) ? friends : []).filter(f => 
     f && f.id && f.name
   );
+
+  // ✅ Back navigation warning for unsaved changes
+  useEffect(() => {
+    const hasUnsavedChanges = 
+      wizardState.title.trim().length > 0 ||
+      wizardState.amount.trim().length > 0 ||
+      wizardState.description.trim().length > 0 ||
+      wizardState.selectedFriends.length > 0 ||
+      wizardState.selectedPayer.length > 0 ||
+      wizardState.imageUri !== null;
+
+    const unsubscribe = navigation.addListener('beforeRemove', (e) => {
+      if (!hasUnsavedChanges || isSaving || showSuccess || showUpdateSuccess) {
+        // No unsaved changes, currently saving, or success shown - allow navigation
+        return;
+      }
+
+      // Prevent default behavior of leaving the screen
+      e.preventDefault();
+
+      // Show confirmation dialog
+      Alert.alert(
+        'Discard changes?',
+        'You have unsaved changes. Are you sure you want to leave?',
+        [
+          {
+            text: "Keep Editing",
+            style: 'cancel',
+            onPress: () => {},
+          },
+          {
+            text: 'Discard',
+            style: 'destructive',
+            onPress: () => navigation.dispatch(e.data.action),
+          },
+        ]
+      );
+    });
+
+    return unsubscribe;
+  }, [navigation, wizardState, isSaving, showSuccess, showUpdateSuccess]);
 
   // Load expense data if editing
   useEffect(() => {
@@ -111,6 +156,7 @@ export default function BillchopCreateScreen() {
       const totalAmount = parseFloat(wizardState.amount);
       const expense: Expense = {
         id: isEditing && editExpense ? editExpense.id : Date.now().toString(),
+        createdBy: userId,
         title: wizardState.title.trim(),
         description: wizardState.description.trim(),
         amount: totalAmount,
@@ -140,8 +186,8 @@ export default function BillchopCreateScreen() {
             const userShare = totalAmount / wizardState.selectedFriends.length;
             const participant = validatedFriends.find(f => f.id === participantId);
             
-            if (participant && userShare > 0) {
-              await NotificationService.sendSplitRequestNotification(
+            if (participant && userShare > 0 && notificationService) {
+              await notificationService.sendSplitRequestNotification(
                 participantId,
                 currentUser?.name || 'Someone',
                 wizardState.title.trim(),
@@ -160,7 +206,7 @@ export default function BillchopCreateScreen() {
               const userShare = totalAmount / wizardState.selectedFriends.length;
               
               if (userShare > 0) {
-                await paymentReminderService.scheduleReminder({
+                await billchopService.reminders.schedule({
                   expenseId: expense.id,
                   userId: splitterId,
                   creditorId: wizardState.selectedPayer,
@@ -178,7 +224,7 @@ export default function BillchopCreateScreen() {
         
         // Save as template if requested
         if (wizardState.saveAsTemplate && wizardState.title) {
-          await billchopTemplateService.createTemplate(userId, {
+          await billchopService.templates.create(userId, {
             name: wizardState.title,
             description: wizardState.description || undefined,
             splitMethod: wizardState.splitMethod as any,
@@ -222,8 +268,6 @@ export default function BillchopCreateScreen() {
         <TopBar 
           variant="screen"
           title={isEditing ? "Edit Billchop" : "Create Billchop"}
-          showBack={true}
-          showSettings={false}
         />
 
         {/* Progress Indicator */}

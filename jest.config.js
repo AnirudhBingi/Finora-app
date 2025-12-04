@@ -16,6 +16,25 @@ module.exports = {
       functions: 20,
       lines: 20,
       statements: 20
+    },
+    // Critical paths should have higher coverage
+    'src/utils/balanceCalculator.ts': {
+      branches: 80,
+      functions: 80,
+      lines: 80,
+      statements: 80
+    },
+    'src/utils/choreRotation.ts': {
+      branches: 80,
+      functions: 80,
+      lines: 80,
+      statements: 80
+    },
+    'src/services/facade/billchopService.ts': {
+      branches: 60,
+      functions: 60,
+      lines: 60,
+      statements: 60
     }
   },
   testEnvironment: 'node',

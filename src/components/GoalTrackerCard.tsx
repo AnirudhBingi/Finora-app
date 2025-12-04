@@ -1,17 +1,17 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
-import { View, Text, Pressable, Alert, FlatList, TextInput, Modal } from "react-native";
+import { View, Text, Pressable, FlatList, TextInput, Modal } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useNavigation } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { RootStackParamList } from "../types";
-import { useExpenseStore } from "../state/useExpenseStore";
-import { useUserStore } from "../state/useUserStore";
-import { budgetGoalTracker, GoalProgress } from "../services/BudgetGoalTracker";
+import { usePersonalFinanceStore } from "../state/stores/usePersonalFinanceStore";
+import { useProfileStore } from "../state/stores/useProfileStore";
 import GlassCard from "./GlassCard";
 import { useUIStore } from "../state/useUIStore";
 import { cn } from "../utils/cn";
 import Animated, { FadeInUp } from "react-native-reanimated";
 import { getPresetColor } from "../utils/darkModeColors";
+import type { FinancialGoal } from "../types/expense";
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -22,18 +22,24 @@ interface GoalTrackerCardProps {
 
 export default function GoalTrackerCard({ selectedMode, currentCurrency }: GoalTrackerCardProps) {
   const navigation = useNavigation<NavigationProp>();
-  const { currentUser, settings } = useUserStore();
+  const { currentUser, settings } = useProfileStore();
   const {
     financialGoals,
-    personalExpenses,
-    expenses: allExpenses,
-    transactions,
     updateGoal,
     deleteGoal,
     addPersonalExpense,
-  } = useExpenseStore();
+  } = usePersonalFinanceStore();
 
-  const [goalProgresses, setGoalProgresses] = useState<GoalProgress[]>([]);
+  interface GoalSummary {
+    goalId: string;
+    goal: FinancialGoal;
+    totalSaved: number;
+    remainingAmount: number;
+    progressPercentage: number;
+    isCompleted: boolean;
+  }
+
+  const [goalSummaries, setGoalSummaries] = useState<GoalSummary[]>([]);
   const { showBanner, showConfirm } = useUIStore();
   const [showAddMoneyModal, setShowAddMoneyModal] = useState(false);
   const [selectedGoalId, setSelectedGoalId] = useState<string>("");
@@ -49,30 +55,29 @@ export default function GoalTrackerCard({ selectedMode, currentCurrency }: GoalT
     [financialGoals, userId, isHomeCountry]
   );
 
-  const calculateGoalProgresses = useCallback(() => {
-    const progresses = userGoals.map((goal) =>
-      budgetGoalTracker.calculateGoalProgress(goal, personalExpenses, allExpenses, transactions, userId),
-    );
-    
-    // Ensure uniqueness by goalId to prevent duplicate keys
-    const uniqueProgresses = progresses.filter((progress, index, self) => 
-      index === self.findIndex(p => p.goalId === progress.goalId)
-    );
-    
-    setGoalProgresses(uniqueProgresses);
+  const calculateGoalSummaries = useCallback(() => {
+    const summaries = userGoals.map((goal) => {
+      const totalSaved = goal.currentAmount ?? 0;
+      const remainingAmount = Math.max(goal.targetAmount - totalSaved, 0);
+      const progressPercentage =
+        goal.targetAmount > 0 ? Math.min((totalSaved / goal.targetAmount) * 100, 100) : 0;
 
-    // Check for goal achievements
-    const alerts = budgetGoalTracker.generateGoalProgressAlerts(uniqueProgresses);
-    alerts.forEach((alert) => {
-      if (alert.type === "success") {
-        showBanner({ type: "success", message: alert.message });
-      }
+      return {
+        goalId: goal.id,
+        goal,
+        totalSaved,
+        remainingAmount,
+        progressPercentage,
+        isCompleted: goal.isCompleted || remainingAmount <= 0,
+      };
     });
-  }, [userGoals, personalExpenses, allExpenses, transactions, userId, showBanner]);
+
+    setGoalSummaries(summaries);
+  }, [userGoals]);
 
   useEffect(() => {
-    calculateGoalProgresses();
-  }, [calculateGoalProgresses]);
+    calculateGoalSummaries();
+  }, [calculateGoalSummaries]);
 
   const handleAddMoneyToGoal = (goalId: string) => {
     setSelectedGoalId(goalId);
@@ -135,7 +140,7 @@ export default function GoalTrackerCard({ selectedMode, currentCurrency }: GoalT
     });
   };
 
-  const renderGoalItem = ({ item: progress }: { item: GoalProgress }) => {
+  const renderGoalItem = ({ item: progress }: { item: GoalSummary }) => {
     const progressWidth = Math.min(progress.progressPercentage, 100);
     const isCompleted = progress.isCompleted;
     const isNearCompletion = progress.progressPercentage >= 80;
@@ -201,32 +206,13 @@ export default function GoalTrackerCard({ selectedMode, currentCurrency }: GoalT
           </View>
 
           {/* Time to Completion */}
-          {progress.monthsToCompletion > 0 && !progress.isCompleted && (
-            <Text className={cn("text-xs opacity-70", isDark ? "text-white" : "text-gray-900")}>
-              At current rate: {progress.monthsToCompletion} months to completion
+          {/* Remaining Amount */}
+          {progress.remainingAmount > 0 && (
+            <Text className={cn("text-xs opacity-70 mt-2", isDark ? "text-white" : "text-gray-900")}>
+              Remaining: {currentCurrency.symbol}
+              {progress.remainingAmount.toFixed(2)}
             </Text>
           )}
-
-          {/* Source Breakdown */}
-          <Pressable
-            onPress={() => {
-              Alert.alert(
-                "Goal Breakdown",
-                `Personal Contributions: ${currentCurrency.symbol}${progress.personalContributions.toFixed(2)}\n` +
-                  `Split Expense Refunds: ${currentCurrency.symbol}${progress.splitRefunds.toFixed(2)}\n` +
-                  `Settlement Received: ${currentCurrency.symbol}${progress.settlementReceived.toFixed(2)}\n` +
-                  `Current Goal Amount: ${currentCurrency.symbol}${progress.goal.currentAmount.toFixed(2)}\n` +
-                  `Total Saved: ${currentCurrency.symbol}${progress.totalSaved.toFixed(2)}`,
-              );
-            }}
-            className="mt-2 p-2 bg-gray-100 rounded-lg"
-          >
-            <Text className="text-xs text-gray-600 text-center">
-              Tap for breakdown • Direct: {currentCurrency.symbol}
-              {progress.personalContributions.toFixed(2)} | Refunds: {currentCurrency.symbol}
-              {progress.splitRefunds.toFixed(2)}
-            </Text>
-          </Pressable>
 
           {/* Add Money Button */}
           {!progress.isCompleted && (
@@ -258,9 +244,9 @@ export default function GoalTrackerCard({ selectedMode, currentCurrency }: GoalT
       </View>
 
       {/* Goals List */}
-      {goalProgresses.length > 0 ? (
+      {goalSummaries.length > 0 ? (
         <FlatList
-          data={goalProgresses}
+          data={goalSummaries}
           renderItem={renderGoalItem}
           keyExtractor={(item) => item.goalId}
           scrollEnabled={false}

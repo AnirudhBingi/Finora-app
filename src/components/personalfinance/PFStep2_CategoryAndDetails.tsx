@@ -7,8 +7,9 @@
  * - Recurring transaction settings
  */
 
-import React, { useState, useEffect } from 'react';
-import { View, Text, TextInput, Pressable, StyleSheet, ScrollView, Modal, FlatList } from 'react-native';
+import React, { useState, useEffect, useMemo } from 'react';
+import { View, Text, TextInput, Pressable, StyleSheet, ScrollView, Modal } from 'react-native';
+import OptimizedFlatList from '../../components/OptimizedFlatList';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../context/ThemeContext';
 import { SPACING, RADIUS, FONT_SIZES } from '../../constants/designTokens';
@@ -87,6 +88,31 @@ export const PFStep2_CategoryAndDetails: React.FC<PFStep2Props> = ({
 
   const isExpense = state.transactionType === 'expense';
   const categories = isExpense ? EXPENSE_CATEGORIES : INCOME_CATEGORIES;
+  const previewNextDate = useMemo(() => {
+    if (!state.isRecurring) return null;
+    const base = state.transactionDate instanceof Date ? new Date(state.transactionDate) : new Date();
+    const safeInterval = Math.max(1, state.recurringInterval || 1);
+    const next = new Date(base);
+    switch (state.recurringFrequency) {
+      case 'weekly':
+        next.setDate(next.getDate() + safeInterval * 7);
+        break;
+      case 'daily':
+        next.setDate(next.getDate() + safeInterval);
+        break;
+      case 'yearly':
+        next.setFullYear(next.getFullYear() + safeInterval);
+        break;
+      case 'monthly':
+      default:
+        next.setMonth(next.getMonth() + safeInterval);
+        break;
+    }
+    if (state.recurringEndDate && next > state.recurringEndDate) {
+      return state.recurringEndDate;
+    }
+    return next;
+  }, [state.isRecurring, state.transactionDate, state.recurringFrequency, state.recurringInterval, state.recurringEndDate]);
 
   // Auto-detect category when component mounts or title changes
   useEffect(() => {
@@ -259,6 +285,109 @@ export const PFStep2_CategoryAndDetails: React.FC<PFStep2Props> = ({
                   </Pressable>
                 </View>
               </View>
+              <View style={styles.settingRow}>
+                <Text style={[styles.settingLabel, { color: colors.textPrimary }]}>
+                  Status
+                </Text>
+                <View style={styles.statusPills}>
+                  {(['active', 'paused'] as const).map((status) => {
+                    const active = state.recurringStatus === status;
+                    return (
+                      <Pressable
+                        key={status}
+                        onPress={() => onUpdateField('recurringStatus', status)}
+                        style={[
+                          styles.statusPill,
+                          {
+                            backgroundColor: active ? colors.primary : colors.surface,
+                            borderColor: active ? colors.primary : colors.border,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={{
+                            color: active ? '#fff' : colors.textPrimary,
+                            fontSize: 12,
+                            fontWeight: '600',
+                            textTransform: 'capitalize',
+                          }}
+                        >
+                          {status}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+              <View style={styles.settingRow}>
+                <Text style={[styles.settingLabel, { color: colors.textPrimary }]}>
+                  Ends
+                </Text>
+                <View style={styles.endOptions}>
+                  {[
+                    { label: 'No end', months: null },
+                    { label: '+3 mo', months: 3 },
+                    { label: '+6 mo', months: 6 },
+                    { label: '+12 mo', months: 12 },
+                  ].map((option) => {
+                    const isSelected =
+                      (option.months === null && !state.recurringEndDate) ||
+                      (option.months !== null &&
+                        state.recurringEndDate &&
+                        Math.abs(
+                          new Date(state.transactionDate).setMonth(
+                            new Date(state.transactionDate).getMonth() + option.months
+                          ) - state.recurringEndDate.getTime()
+                        ) < 86_400_000);
+                    return (
+                      <Pressable
+                        key={option.label}
+                        onPress={() => {
+                          if (option.months === null) {
+                            onUpdateField('recurringEndDate', null);
+                            return;
+                          }
+                          const base = state.transactionDate instanceof Date ? new Date(state.transactionDate) : new Date();
+                          const date = new Date(base);
+                          date.setMonth(date.getMonth() + option.months);
+                          onUpdateField('recurringEndDate', date);
+                        }}
+                        style={[
+                          styles.endOption,
+                          {
+                            backgroundColor: isSelected ? colors.primary + '20' : 'transparent',
+                            borderColor: isSelected ? colors.primary : colors.border,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={{
+                            color: isSelected ? colors.primary : colors.textPrimary,
+                            fontSize: 11,
+                            fontWeight: '600',
+                          }}
+                        >
+                          {option.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+              <View style={styles.nextRunRow}>
+                <Ionicons name="calendar-outline" size={18} color={colors.textSecondary} style={{ marginRight: 6 }} />
+                <Text style={{ color: colors.textSecondary, fontSize: 12 }}>
+                  Next {isExpense ? 'charge' : 'deposit'}:{' '}
+                  <Text style={{ color: colors.textPrimary, fontWeight: '600' }}>
+                    {previewNextDate ? previewNextDate.toLocaleDateString() : 'pending schedule'}
+                  </Text>
+                  {state.recurringEndDate && (
+                    <>
+                      {'  '}• Ends {state.recurringEndDate.toLocaleDateString()}
+                    </>
+                  )}
+                </Text>
+              </View>
             </View>
           )}
         </Pressable>
@@ -310,7 +439,7 @@ export const PFStep2_CategoryAndDetails: React.FC<PFStep2Props> = ({
             <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>
               Select Category
             </Text>
-            <FlatList
+            <OptimizedFlatList
               data={categories}
               keyExtractor={(item) => item.id}
               renderItem={({ item }) => (
@@ -474,6 +603,33 @@ const styles = StyleSheet.create({
     fontSize: FONT_SIZES.md,
     fontWeight: '600',
     marginBottom: SPACING.sm,
+  },
+  statusPills: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: SPACING.sm,
+  },
+  statusPill: {
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.xs,
+  },
+  endOptions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: SPACING.sm,
+  },
+  endOption: {
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: SPACING.xs,
+  },
+  nextRunRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: SPACING.sm,
   },
   settingInputs: {
     flexDirection: 'row',

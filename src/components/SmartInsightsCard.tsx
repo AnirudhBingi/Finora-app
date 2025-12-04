@@ -6,14 +6,16 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
 // State Management
 import { useAuthStore } from '../state/useAuthStore';
-import { useUserStore } from '../state/useUserStore';
-import { useExpenseStore } from '../state/useExpenseStore';
+import { useFriendsStore } from '../state/stores/useFriendsStore';
+import { usePersonalFinanceStore } from '../state/stores/usePersonalFinanceStore';
+import { useSharedExpenseStore } from '../state/stores/useSharedExpenseStore';
 
 // Hooks and Services
 import { useComprehensiveBalance } from '../hooks/useComprehensiveBalance';
 import { useCashFlowAnalytics } from '../hooks/useCashFlowAnalytics';
-import { enhancedCurrencyService } from '../services/EnhancedCurrencyService';
-import { aiFinancialCoach } from '../services/AIFinancialCoach';
+import { useAIService } from '../hooks/useAIService';
+import { useFinancialInsightsService } from '../hooks/useFinancialInsightsService';
+import { useEnhancedCurrencyService } from '../hooks/useEnhancedCurrencyService';
 
 // Components
 import { BoldCard, SectionHeader } from './UIComponents';
@@ -41,20 +43,38 @@ interface FinancialHealthSummary {
   trendValue: number;
 }
 
+const defaultHealthSummary = (): FinancialHealthSummary => ({
+  score: 50,
+  rating: 'Fair',
+  trend: 'stable',
+  trendValue: 0
+});
+
+const mapScoreToRating = (score: number): FinancialHealthSummary['rating'] => {
+  if (score >= 80) return 'Excellent';
+  if (score >= 65) return 'Good';
+  if (score >= 50) return 'Fair';
+  return 'Poor';
+};
+
+const mapTrendDirection = (value: number): FinancialHealthSummary['trend'] => {
+  if (value > 2) return 'up';
+  if (value < -2) return 'down';
+  return 'stable';
+};
+
 export default function SmartInsightsCard() {
   const navigation = useNavigation<NavigationProp>();
   const { colors } = useTheme();
 
   // State Management
   const { currentUser } = useAuthStore();
-  const { friends } = useUserStore();
-  const { 
-    personalExpenses, 
-    budgets, 
-    financialGoals,
-    getTotalOwed, 
-    getTotalOwing 
-  } = useExpenseStore();
+  const { friends } = useFriendsStore();
+  const personalExpenses = usePersonalFinanceStore((state) => state.personalExpenses);
+  const budgets = usePersonalFinanceStore((state) => state.budgets);
+  const financialGoals = usePersonalFinanceStore((state) => state.financialGoals);
+  const getTotalOwed = useSharedExpenseStore((state) => state.getTotalOwed);
+  const getTotalOwing = useSharedExpenseStore((state) => state.getTotalOwing);
 
   // Hooks
   const { balance: comprehensiveBalance } = useComprehensiveBalance();
@@ -64,77 +84,75 @@ export default function SmartInsightsCard() {
   const [quickInsights, setQuickInsights] = useState<QuickInsight[]>([]);
   const [financialHealth, setFinancialHealth] = useState<FinancialHealthSummary | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const financialInsightsService = useFinancialInsightsService();
+  const enhancedCurrencyService = useEnhancedCurrencyService();
+  const aiService = useAIService();
 
   // Get user ID
   const userId = currentUser?.id || '';
 
-  // Calculate financial health summary
-  const calculateFinancialHealthSummary = useCallback((): FinancialHealthSummary => {
-    if (!userId || !comprehensiveBalance) {
-      return {
-        score: 50,
-        rating: 'Fair',
-        trend: 'stable',
-        trendValue: 0
-      };
+  // Calculate financial health summary - Now using centralized service
+  const calculateFinancialHealthSummary = useCallback(async (): Promise<FinancialHealthSummary> => {
+    if (!userId) {
+      return defaultHealthSummary();
     }
 
-    // Calculate savings rate
-    const totalIncome = comprehensiveBalance.localIncome + comprehensiveBalance.homeIncome;
-    const totalExpenses = comprehensiveBalance.localExpenses + comprehensiveBalance.homeExpenses;
-    const savingsRate = totalIncome > 0 ? ((totalIncome - totalExpenses) / totalIncome) * 100 : 0;
-
-    // Calculate debt ratio (split balances)
     const totalOwed = getTotalOwed(userId, friends);
     const totalOwing = getTotalOwing(userId, friends);
-    const netSplit = totalOwed - totalOwing;
-    const debtRatio = totalIncome > 0 ? Math.abs(netSplit) / totalIncome * 100 : 0;
 
-    // Calculate budget compliance
-    const userBudgets = budgets.filter(b => b.userId === userId);
-    const budgetCompliance = userBudgets.length > 0 ? 
-      userBudgets.reduce((sum, budget) => sum + (budget.currentAmount / budget.limit * 100), 0) / userBudgets.length : 100;
+    if (financialInsightsService?.generateOverview) {
+      try {
+        const overview = await financialInsightsService.generateOverview(
+          personalExpenses,
+          budgets,
+          financialGoals,
+          [],
+          'local',
+          currentUser ?? undefined
+        );
 
-    // Calculate goal progress
-    const userGoals = financialGoals.filter(g => g.userId === userId);
-    const goalProgress = userGoals.length > 0 ?
-      userGoals.reduce((sum, goal) => sum + (goal.currentAmount / goal.targetAmount * 100), 0) / userGoals.length : 100;
+        const cashFlowTrend =
+          overview.cashFlow.trend === 'positive'
+            ? 'up'
+            : overview.cashFlow.trend === 'negative'
+            ? 'down'
+            : 'stable';
 
-    // Calculate overall score (weighted)
-    const score = Math.round(
-      Math.min(savingsRate * 0.4, 40) + // Max 40 points for savings
-      Math.max(0, 20 - debtRatio * 0.2) + // Max 20 points for low debt
-      Math.min(budgetCompliance * 0.2, 20) + // Max 20 points for budget compliance
-      Math.min(goalProgress * 0.2, 20) // Max 20 points for goal progress
-    );
-
-    let rating: 'Poor' | 'Fair' | 'Good' | 'Excellent';
-    if (score >= 80) rating = 'Excellent';
-    else if (score >= 65) rating = 'Good';
-    else if (score >= 45) rating = 'Fair';
-    else rating = 'Poor';
-
-    // Determine trend based on cash flow data
-    let trend: 'up' | 'down' | 'stable' = 'stable';
-    let trendValue = 0;
-    
-    if (cashFlowData) {
-      if (cashFlowData.netFlow.trend > 5) {
-        trend = 'up';
-        trendValue = cashFlowData.netFlow.trend;
-      } else if (cashFlowData.netFlow.trend < -5) {
-        trend = 'down';
-        trendValue = Math.abs(cashFlowData.netFlow.trend);
+        return {
+          score: overview.healthScore.overall,
+          rating: mapScoreToRating(overview.healthScore.overall),
+          trend: cashFlowTrend,
+          trendValue: Number(overview.cashFlow.net.toFixed(1)),
+        };
+      } catch (error) {
+        console.warn('SmartInsightsCard: financial overview failed', error);
       }
     }
 
+    const manualScore = Math.max(
+      40,
+      Math.min(95, Math.round(80 - Math.max(0, totalOwing - totalOwed) * 0.5))
+    );
+    const manualTrend = cashFlowData?.netFlow.trend ?? 0;
+
     return {
-      score: Math.max(0, Math.min(100, score)),
-      rating,
-      trend,
-      trendValue
+      score: manualScore,
+      rating: mapScoreToRating(manualScore),
+      trend: mapTrendDirection(manualTrend),
+      trendValue: Number(manualTrend.toFixed(1)),
     };
-  }, [userId, comprehensiveBalance, friends, getTotalOwed, getTotalOwing, budgets, financialGoals, cashFlowData]);
+  }, [
+    userId,
+    friends,
+    financialInsightsService,
+    personalExpenses,
+    budgets,
+    financialGoals,
+    currentUser,
+    cashFlowData?.netFlow.trend,
+    getTotalOwed,
+    getTotalOwing,
+  ]);
 
   // Generate quick insights (works for any context - called by parent with filtered data)
   const generateQuickInsights = useCallback((): QuickInsight[] => {
@@ -218,7 +236,7 @@ export default function SmartInsightsCard() {
 
     // Budget insights
     const userBudgets = budgets.filter(b => b.userId === userId);
-    const exceededBudgets = userBudgets.filter(budget => budget.currentAmount > budget.limit);
+    const exceededBudgets = userBudgets.filter(budget => budget.spent > budget.limit);
     
     if (exceededBudgets.length > 0) {
       insights.push({
@@ -254,14 +272,35 @@ export default function SmartInsightsCard() {
 
   // Update insights when data changes
   useEffect(() => {
-    setFinancialHealth(calculateFinancialHealthSummary());
-    setQuickInsights(generateQuickInsights());
-    setIsLoading(false);
+    let mounted = true;
+
+    const hydrate = async () => {
+      setIsLoading(true);
+      const [healthSummary, insights] = await Promise.all([
+        calculateFinancialHealthSummary(),
+        Promise.resolve(generateQuickInsights()),
+      ]);
+
+      if (!mounted) {
+        return;
+      }
+
+      setFinancialHealth(healthSummary);
+      setQuickInsights(insights);
+      setIsLoading(false);
+    };
+
+    hydrate();
+
+    return () => {
+      mounted = false;
+    };
   }, [calculateFinancialHealthSummary, generateQuickInsights]);
 
   // Get currency symbol
-  const currencySymbol = comprehensiveBalance?.primaryCurrency ? 
-    enhancedCurrencyService.getCurrencySymbol(comprehensiveBalance.primaryCurrency) : '$';
+  const currencySymbol = comprehensiveBalance?.primaryCurrency && enhancedCurrencyService
+    ? enhancedCurrencyService.getCurrencySymbol(comprehensiveBalance.primaryCurrency)
+    : '$';
 
   // Get insight color
   const getInsightColor = (type: string) => {
@@ -275,14 +314,18 @@ export default function SmartInsightsCard() {
 
   // Generate high-priority actionable insights using AI Financial Coach
   const generateActionableInsights = useCallback(() => {
-    if (!userId || !comprehensiveBalance) return [];
+    if (!userId || !comprehensiveBalance || !aiService) return [];
 
-    const coachingInsights = aiFinancialCoach.generateCoachingInsights(
+    const balanceSummary = comprehensiveBalance
+      ? { net: comprehensiveBalance.convertedTotal }
+      : undefined;
+
+    const coachingInsights = aiService.generateCoachingInsights(
       personalExpenses,
       budgets,
       financialGoals,
-      comprehensiveBalance,
-      currentUser
+      balanceSummary,
+      currentUser ?? undefined
     );
 
     // Filter and prioritize the most actionable insights for dashboard
@@ -304,7 +347,7 @@ export default function SmartInsightsCard() {
       priority: insight.priority,
       bookReference: insight.bookReference
     }));
-  }, [userId, comprehensiveBalance, personalExpenses, budgets, financialGoals, currentUser]);
+  }, [userId, comprehensiveBalance, personalExpenses, budgets, financialGoals, currentUser, aiService]);
 
   if (isLoading) {
     return (
@@ -363,7 +406,7 @@ export default function SmartInsightsCard() {
       {generateActionableInsights().map((insight) => (
         <BoldCard
           key={insight.id}
-          variant="modern"
+          variant="info"
           style={{ 
             marginBottom: 12,
             borderLeftWidth: 4,
@@ -412,9 +455,9 @@ export default function SmartInsightsCard() {
                 <Pressable
                   onPress={() => {
                     if (insight.action === 'Create Savings Goal' || insight.action === 'Create Emergency Fund') {
-                      navigation.navigate('Personal');
+                      navigation.navigate('PersonalFinance');
                     } else if (insight.action === 'Review Budget') {
-                      navigation.navigate('Personal');
+                      navigation.navigate('PersonalFinance');
                     }
                   }}
                   style={{

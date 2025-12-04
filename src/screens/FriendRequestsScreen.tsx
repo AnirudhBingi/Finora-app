@@ -1,12 +1,14 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, Alert, FlatList, ActivityIndicator } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, Alert, ActivityIndicator, Pressable } from 'react-native';
+import OptimizedFlatList from '../components/OptimizedFlatList';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation, useRoute } from '@react-navigation/native';
-import { useUserStore } from '../state/useUserStore';
-import { useExpenseStore } from '../state/useExpenseStore';
+import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/native';
+import { useProfileStore } from '../state/stores/useProfileStore';
+import { useFriendsStore } from '../state/stores/useFriendsStore';
 import { FriendRequest, User, Group } from '../types';
 // Optimized import to avoid Metro resolver warnings
 import { format } from 'date-fns/format';
+import { formatSafe } from '../utils/dateSafe';
 import { useTheme } from '../context/ThemeContext';
 import { BoldCard, BoldActionButton, BoldMetricCard } from '../components/UIComponents';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -26,13 +28,36 @@ type NavigationProps = {
 export default function FriendRequestsScreen() {
   const navigation = useNavigation<NavigationProps>();
   const { colors } = useTheme();
-  const { 
-    friendRequests, 
-    currentUser,
-    acceptFriendRequest, 
+  const { currentUser } = useProfileStore();
+  
+  // Use dedicated friends store for better syncing
+  const {
+    friendRequests,
+    acceptFriendRequest,
     declineFriendRequest,
-    cancelFriendRequest 
-  } = useUserStore();
+    cancelFriendRequest,
+    subscribeToFriendRequests
+  } = useFriendsStore();
+
+  // Subscribe to real-time friend request updates
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    
+    const unsubscribe = subscribeToFriendRequests(currentUser.id);
+    return unsubscribe;
+  }, [currentUser?.id, subscribeToFriendRequests]);
+  
+  // Ensure subscription is active when screen is focused
+  useFocusEffect(
+    React.useCallback(() => {
+      if (currentUser?.id) {
+        // Re-subscribe when screen is focused to ensure data is fresh
+        // The subscribeToFriendRequests function will reuse existing listener if active
+        const unsubscribe = subscribeToFriendRequests(currentUser.id);
+        return unsubscribe;
+      }
+    }, [currentUser?.id, subscribeToFriendRequests])
+  );
 
   const pendingReceived = friendRequests.filter(r => 
     r.toUserId === currentUser?.id && r.status === 'pending'
@@ -94,168 +119,174 @@ export default function FriendRequestsScreen() {
   };
 
   const renderReceivedRequest = ({ item }: { item: FriendRequest }) => (
-    <BoldCard
+    <View
       key={item.id}
-      color={colors.surface}
-      style={{ marginBottom: 16 }}
+      style={{
+        backgroundColor: colors.surface,
+        borderRadius: 8,
+        marginBottom: 8,
+        padding: 8,
+        borderWidth: 1,
+        borderColor: colors.border,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 1 },
+        shadowOpacity: 0.1,
+        shadowRadius: 2,
+        elevation: 2,
+      }}
     >
-      <View style={{ padding: 16 }}>
-        {/* User Info Row */}
-        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
-          <View style={{
-            width: 48,
-            height: 48,
-            borderRadius: 24,
+      {/* Compact User Info Row */}
+      <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 6 }}>
+        <Pressable
+          onPress={() => navigation.navigate('MySpace', { userId: item.fromUserId })}
+          style={{
+            width: 32,
+            height: 32,
+            borderRadius: 16,
             backgroundColor: colors.success,
             alignItems: 'center',
             justifyContent: 'center',
-            marginRight: 12
-          }}>
-            <Text style={{ color: '#FFFFFF', fontWeight: 'bold', fontSize: 18 }}>
-              {item.fromUserName.charAt(0).toUpperCase()}
-            </Text>
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={{
-              fontSize: 16,
-              fontWeight: '600',
-              color: colors.textPrimary,
-              marginBottom: 4
-            }}>
-              {item.fromUserName}
-            </Text>
-            <Text style={{
-              fontSize: 14,
-              color: colors.textSecondary,
-              marginBottom: 2
-            }}>
-              {item.fromUserEmail}
-            </Text>
-            <Text style={{
-              fontSize: 12,
-              color: colors.textTertiary
-            }}>
-              {format(new Date(item.createdAt), 'MMM d, yyyy')}
-            </Text>
-          </View>
-        </View>
-
-        {/* Message */}
-        <View style={{
-          backgroundColor: colors.surfaceVariant,
-          padding: 12,
-          borderRadius: 8,
-          marginBottom: 16
-        }}>
+            marginRight: 8
+          }}
+        >
+          <Text style={{ color: '#FFFFFF', fontWeight: 'bold', fontSize: 14 }}>
+            {item.fromUserName.charAt(0).toUpperCase()}
+          </Text>
+        </Pressable>
+        <View style={{ flex: 1 }}>
           <Text style={{
             fontSize: 14,
-            color: colors.textSecondary,
-            lineHeight: 20
+            fontWeight: '600',
+            color: colors.textPrimary,
+            marginBottom: 2
           }}>
-            {item.message || "Hi! I'd like to add you as a friend on BillChop."}
+            {item.fromUserName}
+          </Text>
+          <Text style={{
+            fontSize: 11,
+            color: colors.textTertiary
+          }}>
+            {formatSafe(item.createdAt, 'MMM d')}
           </Text>
         </View>
-
-        {/* Action Buttons */}
-        <View style={{ flexDirection: 'row', gap: 8 }}>
-          <View style={{ flex: 1 }}>
-            <BoldActionButton
-              title="Accept"
-              icon="checkmark"
-              color={colors.success}
-              size="small"
-              fullWidth
-              onPress={() => handleAcceptRequest(item.id)}
-            />
-          </View>
-          <View style={{ flex: 1 }}>
-            <BoldActionButton
-              title="Decline"
-              icon="close"
-              color={colors.error}
-              size="small"
-              fullWidth
-              onPress={() => handleDeclineRequest(item.id)}
-            />
-          </View>
+        <View style={{ flexDirection: 'row', gap: 4 }}>
+          <TouchableOpacity
+            onPress={() => handleAcceptRequest(item.id)}
+            style={{
+              backgroundColor: colors.success,
+              paddingHorizontal: 8,
+              paddingVertical: 4,
+              borderRadius: 6,
+              alignItems: 'center',
+              justifyContent: 'center'
+            }}
+          >
+            <Ionicons name="checkmark" size={12} color="white" />
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => handleDeclineRequest(item.id)}
+            style={{
+              backgroundColor: colors.error,
+              paddingHorizontal: 8,
+              paddingVertical: 4,
+              borderRadius: 6,
+              alignItems: 'center',
+              justifyContent: 'center'
+            }}
+          >
+            <Ionicons name="close" size={12} color="white" />
+          </TouchableOpacity>
         </View>
       </View>
-    </BoldCard>
+
+      {/* Compact Message */}
+      <Text style={{
+        fontSize: 12,
+        color: colors.textSecondary,
+        lineHeight: 16,
+        paddingLeft: 40
+      }}>
+        {item.message || "Hi! I'd like to add you as a friend on BillChop."}
+      </Text>
+    </View>
   );
 
   const renderSentRequest = ({ item }: { item: FriendRequest }) => (
-    <BoldCard
+    <View
       key={item.id}
-      color={colors.surface}
-      style={{ marginBottom: 16 }}
+      style={{
+        backgroundColor: colors.surface,
+        borderRadius: 8,
+        marginBottom: 8,
+        padding: 8,
+        borderWidth: 1,
+        borderColor: colors.border,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 1 },
+        shadowOpacity: 0.1,
+        shadowRadius: 2,
+        elevation: 2,
+      }}
     >
-      <View style={{ padding: 16 }}>
-        {/* User Info Row */}
-        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
-          <View style={{
-            width: 48,
-            height: 48,
-            borderRadius: 24,
+      {/* Compact User Info Row */}
+      <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 6 }}>
+        <Pressable
+          onPress={() => navigation.navigate('MySpace', { userId: item.toUserId })}
+          style={{
+            width: 32,
+            height: 32,
+            borderRadius: 16,
             backgroundColor: colors.warning,
             alignItems: 'center',
             justifyContent: 'center',
-            marginRight: 12
-          }}>
-            <Text style={{ color: '#FFFFFF', fontWeight: 'bold', fontSize: 18 }}>
-              {item.toUserName.charAt(0).toUpperCase()}
-            </Text>
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={{
-              fontSize: 16,
-              fontWeight: '600',
-              color: colors.textPrimary,
-              marginBottom: 4
-            }}>
-              {item.toUserName}
-            </Text>
-            <Text style={{
-              fontSize: 14,
-              color: colors.textSecondary,
-              marginBottom: 2
-            }}>
-              {item.toUserEmail}
-            </Text>
-            <Text style={{
-              fontSize: 12,
-              color: colors.textTertiary
-            }}>
-              Sent {format(new Date(item.createdAt), 'MMM d, yyyy')}
-            </Text>
-          </View>
-        </View>
-
-        {/* Message */}
-        <View style={{
-          backgroundColor: colors.surfaceVariant,
-          padding: 12,
-          borderRadius: 8,
-          marginBottom: 16
-        }}>
+            marginRight: 8
+          }}
+        >
+          <Text style={{ color: '#FFFFFF', fontWeight: 'bold', fontSize: 14 }}>
+            {item.toUserName.charAt(0).toUpperCase()}
+          </Text>
+        </Pressable>
+        <View style={{ flex: 1 }}>
           <Text style={{
             fontSize: 14,
-            color: colors.textSecondary,
-            lineHeight: 20
+            fontWeight: '600',
+            color: colors.textPrimary,
+            marginBottom: 2
           }}>
-            {item.message || "Hi! I'd like to add you as a friend on BillChop."}
+            {item.toUserName}
+          </Text>
+          <Text style={{
+            fontSize: 11,
+            color: colors.textTertiary
+          }}>
+            Sent {formatSafe(item.createdAt, 'MMM d')}
           </Text>
         </View>
-
-        {/* Action Button */}
-        <BoldActionButton
-          title="Cancel Request"
-          icon="close-circle"
-          color={colors.error}
-          size="small"
+        <TouchableOpacity
           onPress={() => handleCancelRequest(item.id)}
-        />
+          style={{
+            backgroundColor: colors.error,
+            paddingHorizontal: 8,
+            paddingVertical: 4,
+            borderRadius: 6,
+            alignItems: 'center',
+            justifyContent: 'center'
+          }}
+        >
+          <Ionicons name="close" size={12} color="white" />
+        </TouchableOpacity>
       </View>
-    </BoldCard>
+
+      {/* Compact Message */}
+      <Text style={{
+        fontSize: 12,
+        color: colors.textSecondary,
+        lineHeight: 16,
+        paddingLeft: 40
+      }}>
+        {item.message || "Hi! I'd like to add you as a friend on BillChop."}
+      </Text>
+    </View>
   );
 
   return (
@@ -264,33 +295,76 @@ export default function FriendRequestsScreen() {
       <TopBar
         variant="screen"
         title="Friend Requests"
-        showBack={true}
-        showSettings={true}
-        showProfile={false}
-        showNotifications={false}
       />
 
-      {/* Summary Metrics */}
-      <View style={{ paddingHorizontal: 16, paddingTop: 16, flexDirection: 'row', gap: 16 }}>
-        {pendingReceived.length > 0 && (
-          <BoldMetricCard
-            title="Received"
-            value={pendingReceived.length.toString()}
-            subtitle="Pending requests"
-            color={colors.accent}
-            icon="mail"
-          />
-        )}
-        {pendingSent.length > 0 && (
-          <BoldMetricCard
-            title="Sent"
-            value={pendingSent.length.toString()}
-            subtitle="Waiting for response"
-            color={colors.warning}
-            icon="time"
-          />
-        )}
-      </View>
+      {/* Ultra Compact Summary - Much Smaller */}
+      {(pendingReceived.length > 0 || pendingSent.length > 0) && (
+        <View style={{ 
+          paddingHorizontal: 16, 
+          paddingTop: 8, 
+          paddingBottom: 8,
+          backgroundColor: colors.surface,
+          marginHorizontal: 16,
+          marginTop: 8,
+          borderRadius: 8,
+          borderWidth: 1,
+          borderColor: colors.border
+        }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <Text style={{
+                fontSize: 14,
+                fontWeight: '600',
+                color: colors.textPrimary
+              }}>
+                Quick Summary
+              </Text>
+              <View style={{
+                backgroundColor: '#FF6B6B',
+                paddingHorizontal: 6,
+                paddingVertical: 2,
+                borderRadius: 8,
+                marginLeft: 8
+              }}>
+                <Text style={{ color: 'white', fontSize: 8, fontWeight: 'bold' }}>NEW</Text>
+              </View>
+            </View>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              {pendingReceived.length > 0 && (
+                <View style={{ 
+                  flexDirection: 'row', 
+                  alignItems: 'center', 
+                  backgroundColor: colors.accent,
+                  paddingHorizontal: 8,
+                  paddingVertical: 4,
+                  borderRadius: 12,
+                }}>
+                  <Ionicons name="mail" size={12} color="white" style={{ marginRight: 4 }} />
+                  <Text style={{ color: 'white', fontWeight: '600', fontSize: 12 }}>
+                    {pendingReceived.length} Received
+                  </Text>
+                </View>
+              )}
+              
+              {pendingSent.length > 0 && (
+                <View style={{ 
+                  flexDirection: 'row', 
+                  alignItems: 'center', 
+                  backgroundColor: colors.warning,
+                  paddingHorizontal: 8,
+                  paddingVertical: 4,
+                  borderRadius: 12,
+                }}>
+                  <Ionicons name="time" size={12} color="white" style={{ marginRight: 4 }} />
+                  <Text style={{ color: 'white', fontWeight: '600', fontSize: 12 }}>
+                    {pendingSent.length} Sent
+                  </Text>
+                </View>
+              )}
+            </View>
+          </View>
+        </View>
+      )}
 
       {/* Content */}
       <ScrollView 
@@ -300,16 +374,16 @@ export default function FriendRequestsScreen() {
       >
         {/* Received Requests */}
         {pendingReceived.length > 0 && (
-          <View style={{ marginBottom: 24 }}>
+          <View style={{ marginBottom: 16 }}>
             <Text style={{
-              fontSize: 18,
+              fontSize: 16,
               fontWeight: '600',
               color: colors.textPrimary,
-              marginBottom: 16
+              marginBottom: 8
             }}>
               Received ({pendingReceived.length})
             </Text>
-            <FlatList
+            <OptimizedFlatList
               data={pendingReceived}
               renderItem={renderReceivedRequest}
               keyExtractor={(item) => item.id}
@@ -321,16 +395,16 @@ export default function FriendRequestsScreen() {
 
         {/* Sent Requests */}
         {pendingSent.length > 0 && (
-          <View style={{ marginBottom: 24 }}>
+          <View style={{ marginBottom: 16 }}>
             <Text style={{
-              fontSize: 18,
+              fontSize: 16,
               fontWeight: '600',
               color: colors.textPrimary,
-              marginBottom: 16
+              marginBottom: 8
             }}>
               Sent ({pendingSent.length})
             </Text>
-            <FlatList
+            <OptimizedFlatList
               data={pendingSent}
               renderItem={renderSentRequest}
               keyExtractor={(item) => item.id}

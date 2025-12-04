@@ -33,22 +33,30 @@ export default function ConfirmModal({
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <View style={{
-        flex: 1,
-        backgroundColor: 'rgba(0,0,0,0.5)',
-        justifyContent: 'center',
-        alignItems: 'center',
-        padding: 20,
-      }}>
-        <View style={{
-          backgroundColor: colors.surface,
-          borderRadius: 16,
-          width: '100%',
-          maxWidth: 400,
-          borderWidth: 1,
-          borderColor: colors.border,
-          overflow: 'hidden',
-        }}>
+      {/* ✅ FIXED: Tappable backdrop to dismiss modal */}
+      <Pressable 
+        style={{
+          flex: 1,
+          backgroundColor: 'rgba(0,0,0,0.5)',
+          justifyContent: 'center',
+          alignItems: 'center',
+          padding: 20,
+        }}
+        onPress={onClose}
+      >
+        {/* ✅ FIXED: Prevent tap propagation to backdrop */}
+        <Pressable 
+          onPress={(e) => e.stopPropagation()}
+          style={{
+            backgroundColor: colors.surface,
+            borderRadius: 16,
+            width: '100%',
+            maxWidth: 400,
+            borderWidth: 1,
+            borderColor: colors.border,
+            overflow: 'hidden',
+          }}
+        >
           {/* Header */}
           <LinearGradient
             colors={variant === 'destructive' ? ['#EF4444', '#DC2626'] : ['#60A5FA', '#A78BFA']}
@@ -168,8 +176,8 @@ export default function ConfirmModal({
               </Pressable>
             </View>
           </View>
-        </View>
-      </View>
+        </Pressable>
+      </Pressable>
     </Modal>
   );
 }

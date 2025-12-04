@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -7,12 +7,12 @@ import {
   Alert,
   RefreshControl
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import AppIcon from '../components/AppIcon';
 import { useTheme } from '../context/ThemeContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
-import { useUserStore } from '../state/useUserStore';
-import { NotificationService, NotificationData } from '../services/notificationService';
+import { useProfileStore } from '../state/stores/useProfileStore';
+import { useNotificationStore, type Notification as NotificationData } from '../state/useNotificationStore';
 import { LinearGradient } from 'expo-linear-gradient';
 import TopBar from '../components/TopBar';
 import { BoldCard, BoldActionButton, BoldMetricCard } from '../components/UIComponents';
@@ -25,10 +25,15 @@ type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 export default function NotificationCenterScreen() {
   const navigation = useNavigation<NavigationProp>();
   const insets = useSafeAreaInsets();
-  const { currentUser, settings } = useUserStore();
+  const { currentUser, settings } = useProfileStore();
   const { colors, isDark } = useTheme();
+  const {
+    notifications,
+    markAsRead: markNotificationAsRead,
+    markAllAsRead: markAllNotificationsAsRead,
+    deleteNotification: deleteNotificationFromStore,
+  } = useNotificationStore();
   
-  const [notifications, setNotifications] = useState<NotificationData[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   type FilterType = 'all' | 'unread' | 'messages' | 'payments' | 'community';
   
@@ -47,32 +52,17 @@ export default function NotificationCenterScreen() {
     }));
   };
 
-  useEffect(() => {
-    loadNotifications();
-    
-    // Set up real-time subscription
-    if (currentUser?.id) {
-      const unsubscribe = NotificationService.subscribeToUserNotifications(
-        currentUser.id,
-        (items) => {
-          setNotifications(items);
-        }
-      );
-      
-      return () => unsubscribe();
-    }
+  const loadNotifications = useCallback(async () => {
+    // Notifications are driven by the local notification store which already
+    // syncs with Firebase when events occur. For now we only refresh the UI
+    // state (no remote fetch needed here).
+    if (!currentUser?.id) return;
+    // No-op: hook exists to support pull-to-refresh UX.
   }, [currentUser?.id]);
 
-  const loadNotifications = async () => {
-    if (!currentUser?.id) return;
-    
-    try {
-      const notificationHistory = await NotificationService.getNotificationHistory(currentUser.id);
-      setNotifications(notificationHistory);
-    } catch (error) {
-      console.error('Failed to load notifications:', error);
-    }
-  };
+  useEffect(() => {
+    loadNotifications();
+  }, [currentUser?.id, loadNotifications]);
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -82,12 +72,7 @@ export default function NotificationCenterScreen() {
 
   const handleMarkAsRead = async (notificationId: string) => {
     try {
-      await NotificationService.markAsRead(notificationId);
-      setNotifications(prev => 
-        prev.map(n => 
-          n.id === notificationId ? { ...n, isRead: true } : n
-        )
-      );
+      markNotificationAsRead(notificationId);
     } catch (error) {
       console.error('Failed to mark notification as read:', error);
     }
@@ -97,8 +82,7 @@ export default function NotificationCenterScreen() {
     if (!currentUser?.id) return;
     
     try {
-      await NotificationService.markAllAsRead(currentUser.id);
-      setNotifications(prev => prev.map(n => ({ ...n, isRead: true })));
+      markAllNotificationsAsRead(currentUser.id);
     } catch (error) {
       console.error('Failed to mark all notifications as read:', error);
     }
@@ -115,8 +99,7 @@ export default function NotificationCenterScreen() {
           style: 'destructive',
           onPress: async () => {
             try {
-              await NotificationService.deleteNotification(notificationId);
-              setNotifications(prev => prev.filter(n => n.id !== notificationId));
+              await deleteNotificationFromStore(notificationId);
             } catch (error) {
               console.error('Failed to delete notification:', error);
             }
@@ -175,12 +158,25 @@ export default function NotificationCenterScreen() {
         break;
         
       case 'community':
-        if (notifData.communityType === 'badge') {
-          navigation.navigate('UserProfile', { userId: currentUser?.id });
+        // ✅ ENHANCED: Handle community message notifications
+        if (notifData.communityType === 'message' && notifData.senderId) {
+          navigation.navigate('Chat', {
+            otherUserId: notifData.senderId,
+            chatType: 'community',
+            communityContext: notifData.listingContext ? {
+              listingId: notifData.listingContext.listingId,
+              listingType: notifData.listingContext.listingType,
+              listingTitle: notifData.listingContext.listingTitle,
+              listingPrice: notifData.listingContext.listingPrice,
+              listingImage: notifData.listingContext.listingImage,
+            } : undefined,
+          });
+        } else if (notifData.communityType === 'badge') {
+          navigation.navigate('MySpace', { userId: currentUser?.id });
         } else if (notifData.communityType === 'friend_request') {
           navigation.navigate('FriendRequests');
         } else if (notifData.postId) {
-          navigation.navigate('PostDetail', { postId: notifData.postId });
+          navigation.navigate('UnifiedCommunityDetail', { contentId: notifData.postId, contentType: 'post' });
         } else {
           navigation.navigate('Community');
         }
@@ -199,7 +195,7 @@ export default function NotificationCenterScreen() {
     }
   };
 
-  const getNotificationIcon = (type: NotificationData['type']): keyof typeof Ionicons.glyphMap => {
+  const getNotificationIcon = (type: NotificationData['type']): string => {
     switch (type) {
       case 'message':
         return 'chatbubble';
@@ -256,6 +252,13 @@ export default function NotificationCenterScreen() {
   });
 
   const unreadCount = notifications.filter(n => !n.isRead).length;
+  
+  // ✅ NEW: Community inbox metrics
+  const communityNotifications = notifications.filter(n => n.type === 'community');
+  const communityUnreadCount = communityNotifications.filter(n => !n.isRead).length;
+  const communityMessageCount = communityNotifications.filter(
+    (n) => (n as any).communityType === 'message',
+  ).length;
 
   const CollapsibleSectionHeader = ({
     title,
@@ -268,7 +271,7 @@ export default function NotificationCenterScreen() {
   }: {
     title: string;
     subtitle: string;
-    icon: keyof typeof Ionicons.glyphMap;
+    icon: string;
     isExpanded: boolean;
     onToggle: () => void;
     color?: string;
@@ -304,7 +307,7 @@ export default function NotificationCenterScreen() {
         borderWidth: 0,
       }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
-          <View style={{
+          <View style={{ 
             width: 40,
             height: 40,
             borderRadius: 20,
@@ -321,7 +324,7 @@ export default function NotificationCenterScreen() {
             shadowRadius: 4,
             elevation: 2,
           }}>
-            <Ionicons name={icon} size={20} color="white" />
+            <AppIcon name={icon as any} size={20} color="white" />
           </View>
           <View style={{ flex: 1 }}>
             <Text style={{
@@ -350,8 +353,8 @@ export default function NotificationCenterScreen() {
           alignItems: 'center',
           justifyContent: 'center',
         }}>
-          <Ionicons
-            name={isExpanded ? "chevron-down" : "chevron-forward"}
+          <AppIcon
+            name={(isExpanded ? 'chevron-down' : 'chevron-forward') as any}
             size={18}
             color="white"
           />
@@ -363,12 +366,13 @@ export default function NotificationCenterScreen() {
   const filters: Array<{
     key: FilterType;
     label: string;
+    count?: number;
   }> = [
-    { key: 'all', label: 'All' },
-    { key: 'unread', label: 'Unread' },
-    { key: 'messages', label: 'Messages' },
-    { key: 'payments', label: 'Payments' },
-    { key: 'community', label: 'Community' },
+    { key: 'all', label: 'All', count: notifications.length },
+    { key: 'unread', label: 'Unread', count: unreadCount },
+    { key: 'messages', label: 'Messages', count: notifications.filter(n => n.type === 'message').length },
+    { key: 'payments', label: 'Payments', count: notifications.filter(n => n.type === 'payment').length },
+    { key: 'community', label: 'Community', count: communityMessageCount }, // ✅ Show community message count
   ];
 
   return (
@@ -378,10 +382,6 @@ export default function NotificationCenterScreen() {
         variant="screen"
         title="Notifications"
         subtitle={unreadCount > 0 ? `${unreadCount} unread` : undefined}
-        showBack={true}
-        showSettings={true}
-        showProfile={false}
-        showNotifications={false}
         rightIcon={unreadCount > 0 ? "checkmark-done" : undefined}
         onRightPress={unreadCount > 0 ? handleMarkAllAsRead : undefined}
       />
@@ -390,7 +390,11 @@ export default function NotificationCenterScreen() {
 
       <ScrollView 
         style={{ flex: 1 }}
-        contentContainerStyle={{ paddingBottom: 100 }}
+        contentContainerStyle={{ 
+          paddingBottom: Math.max(140, (insets?.bottom || 0) + 120),
+          paddingHorizontal: 16,
+          paddingTop: 24
+        }}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -401,11 +405,10 @@ export default function NotificationCenterScreen() {
         showsVerticalScrollIndicator={false}
       >
       {/* Modern Filter Tabs */}
-        <Animated.View entering={FadeInUp} style={{ marginTop: 16 }}>
+        <Animated.View entering={FadeInUp}>
           <View style={{
             backgroundColor: colors.surface,
             borderRadius: 16,
-            marginHorizontal: 16,
             padding: 16,
             shadowColor: '#000',
             shadowOffset: { width: 0, height: 2 },
@@ -454,14 +457,35 @@ export default function NotificationCenterScreen() {
                       }
                     ]}
                   >
-                    <Text style={{ 
-                      color: selectedFilter === filter.key ? 'white' : colors.textSecondary, 
-                      fontWeight: selectedFilter === filter.key ? '600' : '500', 
-                      fontSize: 14,
-                      letterSpacing: 0.2,
-                    }}>
-                      {filter.label}
-                    </Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <Text style={{ 
+                        color: selectedFilter === filter.key ? 'white' : colors.textSecondary, 
+                        fontWeight: selectedFilter === filter.key ? '600' : '500', 
+                        fontSize: 14,
+                        letterSpacing: 0.2,
+                      }}>
+                        {filter.label}
+                      </Text>
+                      {/* ✅ NEW: Show count badge */}
+                      {filter.count !== undefined && filter.count > 0 && (
+                        <View style={{
+                          backgroundColor: selectedFilter === filter.key ? 'rgba(255,255,255,0.3)' : colors.primary + '20',
+                          paddingHorizontal: 6,
+                          paddingVertical: 2,
+                          borderRadius: 10,
+                          minWidth: 20,
+                          alignItems: 'center',
+                        }}>
+                          <Text style={{
+                            color: selectedFilter === filter.key ? 'white' : colors.primary,
+                            fontSize: 11,
+                            fontWeight: '700',
+                          }}>
+                            {filter.count}
+                          </Text>
+                        </View>
+                      )}
+                    </View>
                   </Pressable>
                 ))}
               </View>
@@ -510,11 +534,11 @@ export default function NotificationCenterScreen() {
                     shadowRadius: 4,
                     elevation: 2,
                   }}>
-            <Ionicons 
-              name="notifications-off" 
-                      size={28} 
-              color={colors.textTertiary} 
-            />
+                      <AppIcon 
+                        name={'notifications-off' as any} 
+                        size={28} 
+                        color={colors.textTertiary} 
+                      />
                   </View>
             <Text style={{
               fontSize: 18,
@@ -576,8 +600,8 @@ export default function NotificationCenterScreen() {
                         shadowRadius: 4,
                         elevation: 3,
                       }}>
-                        <Ionicons 
-                          name={getNotificationIcon(notification.type)} 
+                        <AppIcon 
+                          name={getNotificationIcon(notification.type) as any} 
                           size={18} 
                           color={getNotificationColor(notification.type)} 
                         />
@@ -642,8 +666,8 @@ export default function NotificationCenterScreen() {
                           ]}
                           onPress={() => handleDeleteNotification(notification.id)}
                         >
-                          <Ionicons 
-                            name="close" 
+                          <AppIcon 
+                            name={'close' as any} 
                             size={16} 
                             color={colors.textSecondary} 
                           />

@@ -11,7 +11,8 @@
  */
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { View, Text, FlatList, Pressable, Alert } from 'react-native';
+import { View, Text, Pressable, Alert } from 'react-native';
+import OptimizedFlatList from '../components/OptimizedFlatList';
 import { RouteProp, useRoute, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
@@ -21,10 +22,12 @@ import { format } from 'date-fns';
 
 // Types and State
 import { RootStackParamList, Expense, Group } from '../types';
-import { useExpenseStore } from '../state/useExpenseStore';
-import { useUserStore } from '../state/useUserStore';
+import { useGroupStore } from '../state/stores/useGroupStore';
+import { useSharedExpenseStore } from '../state/stores/useSharedExpenseStore';
+import { useProfileStore } from '../state/stores/useProfileStore';
 import { useChoreStore } from '../state/useChoreStore';
 import { useTheme } from '../context/ThemeContext';
+import { useNavigationChromeStore } from '../state/useNavigationChromeStore';
 
 // Components
 import TopBar from '../components/TopBar';
@@ -58,11 +61,13 @@ export default function GroupDetailScreen() {
   const route = useRoute<GroupDetailRouteProp>();
   const navigation = useNavigation<NavigationProp>();
   const { groupId } = route.params;
-  const { groups, expenses, deleteExpense } = useExpenseStore();
-  const { users, currentUser } = useUserStore();
+  const { groups } = useGroupStore();
+  const { expenses, deleteExpense } = useSharedExpenseStore();
+  const { users, currentUser } = useProfileStore();
   const { chores } = useChoreStore();
   const { colors, isDark } = useTheme();
   const insets = useSafeAreaInsets();
+  const registerContextActions = useNavigationChromeStore((state) => state.registerContextActions);
 
   // State
   const [selectedTab, setSelectedTab] = useState<'overview' | 'expenses' | 'members'>('overview');
@@ -99,6 +104,9 @@ export default function GroupDetailScreen() {
 
   // Get group tasks
   const groupTasks = useMemo(() => {
+    if (!Array.isArray(chores)) {
+      return []; // Return an empty array if chores is not an array
+    }
     return chores.filter(chore => chore.groupId === groupId && chore.status !== 'completed').slice(0, 3);
   }, [chores, groupId]);
 
@@ -139,6 +147,34 @@ export default function GroupDetailScreen() {
     );
   };
 
+  const handleAddExpensePress = useCallback(() => {
+    navigation.navigate('BillchopCreate', { editExpense: undefined });
+  }, [navigation]);
+
+  const handleShowMembers = useCallback(() => {
+    setSelectedTab('members');
+  }, []);
+
+  useEffect(() => {
+    registerContextActions(route.name, [
+      {
+        key: 'add-group-expense',
+        icon: 'add-circle-outline',
+        label: 'Add',
+        onPress: handleAddExpensePress,
+      },
+      {
+        key: 'group-members',
+        icon: 'people-outline',
+        label: 'Members',
+        onPress: handleShowMembers,
+      },
+    ]);
+
+    return () => {
+      registerContextActions(route.name, []);
+    };
+  }, [handleAddExpensePress, handleShowMembers, registerContextActions, route.name]);
   // Render expense card
   const renderExpenseCard = useCallback(({ item, index }: { item: Expense; index: number }) => {
     const payerName = getUserName(item.paidBy, users);
@@ -299,16 +335,13 @@ export default function GroupDetailScreen() {
       <TopBar
         variant="screen"
         title={group.name}
-        showBack={true}
-        leftIcon="arrow-back"
-        onLeftPress={() => navigation.goBack()}
-        showSettings={false}
-        showProfile={false}
-        showNotifications={false}
+        subtitle={`${group.members.length} members • shared expenses`}
+        rightIcon="ellipsis-horizontal"
+        onRightPress={() => Alert.alert('Group Options', 'More options coming soon!')}
       />
 
       {/* Tab Selector */}
-      <View style={{ padding: 16, paddingBottom: 0, paddingTop: 16 }}>
+      <View style={{ paddingHorizontal: 16, paddingTop: 24, paddingBottom: 0 }}>
         <View style={{ flexDirection: 'row', backgroundColor: colors.surfaceVariant, borderRadius: 12, padding: 4 }}>
           {(['overview', 'expenses', 'members'] as const).map((tab) => (
             <Pressable
@@ -482,7 +515,7 @@ export default function GroupDetailScreen() {
                     <Text style={{ fontSize: 16, fontWeight: '600', color: colors.textPrimary }}>
                       Pending Tasks ({groupTasks.length})
                     </Text>
-                    <Pressable onPress={() => navigation.navigate('Chores')}>
+                    <Pressable onPress={() => navigation.navigate('Chores', { openAdd: false })}>
                       <Text style={{ fontSize: 14, fontWeight: '600', color: colors.primary }}>
                         View All →
                       </Text>
@@ -548,7 +581,7 @@ export default function GroupDetailScreen() {
           </View>
 
           {/* Expense List */}
-          <FlatList
+          <OptimizedFlatList
             data={groupExpenses}
             renderItem={renderExpenseCard}
             keyExtractor={item => item.id}

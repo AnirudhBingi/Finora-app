@@ -1,14 +1,17 @@
 import React, { useMemo } from 'react';
 import { View, Text, Pressable } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import AppIcon from './AppIcon';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { RootStackParamList } from '../types';
-import { useExpenseStore } from '../state/useExpenseStore';
+// ✅ FIXED: Use direct type imports to avoid barrel export explosion
+import type { RootStackParamList } from '../types/navigation';
+import { usePersonalFinanceStore } from '../state/stores/usePersonalFinanceStore';
+import { useSharedExpenseStore } from '../state/stores/useSharedExpenseStore';
+import { useTransactionStore } from '../state/stores/useTransactionStore';
 import { useTheme } from '../context/ThemeContext';
-import { BoldCard } from './UIComponents';
-import { budgetGoalTracker } from '../services/BudgetGoalTracker';
 import Animated, { FadeInUp } from 'react-native-reanimated';
+import { useFinancialInsightsService } from '../hooks/useFinancialInsightsService';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -21,30 +24,71 @@ export default function EnhancedDashboardBudgetCard({
 }: EnhancedDashboardBudgetCardProps) {
   const navigation = useNavigation<NavigationProp>();
   const { colors } = useTheme();
-  const { budgets, personalExpenses, expenses, transactions } = useExpenseStore();
+  const { budgets, personalExpenses } = usePersonalFinanceStore();
+  const { expenses } = useSharedExpenseStore();
+  const transactions = useTransactionStore((state) => state.transactions);
+  const financialInsightsService = useFinancialInsightsService();
 
   // Calculate budget summary
   const budgetSummary = useMemo(() => {
     if (!userId) return null;
 
-    const userBudgets = budgets.filter(b => b.userId === userId && b.isActive);
+    // Show budgets even if service isn't loaded - filter more leniently
+    const userBudgets = budgets.filter(b => 
+      b.userId === userId && 
+      (b.isActive !== false) // Show if isActive is true or undefined
+    );
     
     if (userBudgets.length === 0) {
       return null;
     }
 
-    const usages = userBudgets.map(budget => 
-      budgetGoalTracker.calculateBudgetUsage(
-        budget, 
-        personalExpenses, 
-        expenses, 
-        transactions, 
-        userId
-      )
-    );
+    // If service isn't available, return basic summary
+    if (!financialInsightsService) {
+      const totalLimit = userBudgets.reduce((sum, b) => sum + (b.limit || 0), 0);
+      const totalSpent = userBudgets.reduce((sum, b) => sum + (b.spent || 0), 0);
+      return {
+        totalLimit,
+        totalSpent,
+        totalRemaining: totalLimit - totalSpent,
+        usagePercentage: totalLimit > 0 ? (totalSpent / totalLimit) * 100 : 0,
+        exceededCount: userBudgets.filter(b => (b.spent || 0) > (b.limit || 0)).length,
+        nearLimitCount: userBudgets.filter(b => {
+          const usage = (b.limit || 0) > 0 ? ((b.spent || 0) / (b.limit || 0)) * 100 : 0;
+          return usage >= 80 && (b.spent || 0) <= (b.limit || 0);
+        }).length,
+        onTrackCount: userBudgets.filter(b => {
+          const usage = (b.limit || 0) > 0 ? ((b.spent || 0) / (b.limit || 0)) * 100 : 0;
+          return usage < 80;
+        }).length,
+        totalBudgets: userBudgets.length,
+        usages: []
+      };
+    }
 
-    const totalLimit = usages.reduce((sum, u) => sum + u.budget.limit, 0);
-    const totalSpent = usages.reduce((sum, u) => sum + u.totalSpent, 0);
+    const usages = userBudgets
+      .map(budget => {
+        try {
+          return financialInsightsService.calculateBudgetUsage(
+            budget, 
+            personalExpenses || [], 
+            expenses || [], 
+            transactions || [], 
+            userId
+          );
+        } catch (error) {
+          console.error('Error calculating budget usage:', error);
+          return null;
+        }
+      })
+      .filter((u): u is NonNullable<typeof u> => u != null && u?.budget != null);
+
+    if (usages.length === 0) {
+      return null;
+    }
+
+    const totalLimit = usages.reduce((sum, u) => sum + (u?.budget?.limit || 0), 0);
+    const totalSpent = usages.reduce((sum, u) => sum + (u?.totalSpent || 0), 0);
     const exceededCount = usages.filter(u => u.isExceeded).length;
     const nearLimitCount = usages.filter(u => u.usagePercentage >= 80 && !u.isExceeded).length;
     const onTrackCount = usages.filter(u => u.usagePercentage < 80).length;
@@ -60,7 +104,7 @@ export default function EnhancedDashboardBudgetCard({
       totalBudgets: userBudgets.length,
       usages
     };
-  }, [budgets, personalExpenses, expenses, transactions, userId]);
+  }, [budgets, personalExpenses, expenses, transactions, userId, financialInsightsService]);
 
   const getBudgetStatusColor = () => {
     if (!budgetSummary) return colors.success;
@@ -76,204 +120,199 @@ export default function EnhancedDashboardBudgetCard({
     return `${budgetSummary.onTrackCount} budget${budgetSummary.onTrackCount > 1 ? 's' : ''} on track`;
   };
 
+  const isDark = colors.background === '#111827' || colors.background === '#0F172A';
+
   if (!budgetSummary) {
     return (
-      <Animated.View entering={FadeInUp.delay(200)}>
-        <BoldCard color={colors.surface}>
-          <Pressable
-            onPress={() => navigation.navigate('PersonalFinance', { selectedMode: 'local', initialType: 'expense' })}
-            style={{ padding: 20 }}
-          >
-            <View style={{ alignItems: 'center' }}>
-              <View style={{
-                width: 48,
-                height: 48,
-                borderRadius: 24,
-                backgroundColor: colors.primary + '20',
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginBottom: 12,
-              }}>
-                <Ionicons name="wallet-outline" size={24} color={colors.primary} />
-              </View>
-              <Text style={{
-                fontSize: 16,
-                fontWeight: '600',
-                color: colors.textPrimary,
-                marginBottom: 4,
-              }}>
-                No Budgets Set
-              </Text>
-              <Text style={{
-                fontSize: 14,
-                color: colors.textSecondary,
-                textAlign: 'center',
-                marginBottom: 12,
-              }}>
-                Create budgets to track your spending
-              </Text>
-              <View style={{
-                paddingHorizontal: 16,
-                paddingVertical: 8,
-                backgroundColor: colors.primary + '20',
-                borderRadius: 20,
-              }}>
-                <Text style={{
-                  fontSize: 14,
-                  fontWeight: '500',
-                  color: colors.primary,
-                }}>
-                  Create Budget
-                </Text>
-              </View>
-            </View>
-          </Pressable>
-        </BoldCard>
-      </Animated.View>
-    );
-  }
-
-  return (
-    <Animated.View entering={FadeInUp.delay(200)}>
-      <BoldCard color={colors.surface}>
+      <Animated.View entering={FadeInUp.delay(200)} style={{ marginTop: 16, marginHorizontal: 8 }}>
         <Pressable
-          onPress={() => navigation.navigate('PersonalFinance', { selectedMode: 'local', initialType: 'expense' })}
-          style={{ padding: 20 }}
+          onPress={() => navigation.navigate('PersonalFinance', { initialTab: 'budget', selectedMode: 'local' })}
         >
-          {/* Header */}
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <LinearGradient
+            colors={isDark ? ['#1E1B4B', '#312E81'] : ['#8B5CF6', '#6366F1']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={{
+              borderRadius: 20,
+              padding: 18,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              shadowColor: '#8B5CF6',
+              shadowOffset: { width: 0, height: 4 },
+              shadowOpacity: 0.3,
+              shadowRadius: 8,
+              elevation: 4,
+            }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
               <View style={{
                 width: 40,
                 height: 40,
                 borderRadius: 20,
-                backgroundColor: getBudgetStatusColor() + '20',
+                backgroundColor: 'rgba(255,255,255,0.2)',
                 alignItems: 'center',
                 justifyContent: 'center',
                 marginRight: 12,
               }}>
-                <Ionicons name="wallet" size={20} color={getBudgetStatusColor()} />
+                <AppIcon customName={'wallet'} size={20} color="white" />
               </View>
-              <View>
+              <View style={{ flex: 1 }}>
                 <Text style={{
                   fontSize: 16,
-                  fontWeight: '600',
-                  color: colors.textPrimary,
+                  fontWeight: '700',
+                  color: 'white',
+                  marginBottom: 2,
                 }}>
-                  Budget Overview
+                  Budgets
                 </Text>
                 <Text style={{
                   fontSize: 12,
-                  color: colors.textSecondary,
+                  color: 'rgba(255,255,255,0.8)',
                 }}>
-                  {budgetSummary.totalBudgets} active budget{budgetSummary.totalBudgets !== 1 ? 's' : ''}
+                  No budgets set
                 </Text>
               </View>
             </View>
-            <Ionicons name="chevron-forward" size={20} color={colors.textSecondary} />
+            <Text style={{ color: 'rgba(255,255,255,0.9)', fontSize: 20, fontWeight: '600' }}>›</Text>
+          </LinearGradient>
+        </Pressable>
+      </Animated.View>
+    );
+  }
+
+  const statusColor = getBudgetStatusColor();
+  const gradientColors = (isDark 
+    ? ['#1E1B4B', '#312E81'] 
+    : statusColor === colors.error 
+      ? ['#991B1B', '#DC2626'] 
+      : statusColor === '#F59E0B'
+        ? ['#92400E', '#D97706']
+        : ['#8B5CF6', '#6366F1']) as [string, string];
+
+  return (
+    <Animated.View entering={FadeInUp.delay(200)} style={{ marginTop: 16, marginHorizontal: 8 }}>
+      <Pressable
+        onPress={() => navigation.navigate('PersonalFinance', { initialTab: 'budget', selectedMode: 'local' })}
+      >
+        <LinearGradient
+          colors={gradientColors}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={{
+            borderRadius: 20,
+            padding: 18,
+            shadowColor: gradientColors[0],
+            shadowOffset: { width: 0, height: 4 },
+            shadowOpacity: 0.3,
+            shadowRadius: 8,
+            elevation: 4,
+          }}
+        >
+          {/* Header */}
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+              <View style={{
+                width: 40,
+                height: 40,
+                borderRadius: 20,
+                backgroundColor: 'rgba(255,255,255,0.2)',
+                alignItems: 'center',
+                justifyContent: 'center',
+                marginRight: 12,
+              }}>
+                <AppIcon name={'wallet' as any} size={20} color="white" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{
+                  fontSize: 16,
+                  fontWeight: '700',
+                  color: 'white',
+                  marginBottom: 2,
+                }}>
+                  Budgets
+                </Text>
+                <Text style={{
+                  fontSize: 12,
+                  color: 'rgba(255,255,255,0.8)',
+                }}>
+                  {budgetSummary.totalBudgets} active
+                </Text>
+              </View>
+            </View>
+            <Text style={{ color: 'rgba(255,255,255,0.9)', fontSize: 20, fontWeight: '600' }}>›</Text>
           </View>
 
           {/* Progress Bar */}
-          <View style={{ marginBottom: 16 }}>
+          <View style={{ marginBottom: 14 }}>
             <View style={{
-              height: 8,
-              backgroundColor: colors.surfaceVariant,
-              borderRadius: 4,
+              height: 6,
+              backgroundColor: 'rgba(255,255,255,0.2)',
+              borderRadius: 3,
               overflow: 'hidden',
             }}>
               <View style={{
                 height: '100%',
                 width: `${Math.min(budgetSummary.usagePercentage, 100)}%`,
-                backgroundColor: getBudgetStatusColor(),
-                borderRadius: 4,
+                backgroundColor: 'white',
+                borderRadius: 3,
               }} />
             </View>
-            <Text style={{
-              fontSize: 12,
-              color: colors.textSecondary,
-              marginTop: 4,
-              textAlign: 'center',
-            }}>
-              {budgetSummary.usagePercentage.toFixed(0)}% used
-            </Text>
           </View>
 
-          {/* Amounts */}
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 16 }}>
-            <View style={{ alignItems: 'center' }}>
+          {/* Amounts - Compact Layout */}
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+            <View style={{ alignItems: 'flex-start', flex: 1 }}>
               <Text style={{
-                fontSize: 18,
-                fontWeight: '700',
-                color: colors.textPrimary,
-              }}>
-                ${budgetSummary.totalSpent.toFixed(0)}
-              </Text>
-              <Text style={{
-                fontSize: 12,
-                color: colors.textSecondary,
+                fontSize: 11,
+                color: 'rgba(255,255,255,0.7)',
+                marginBottom: 4,
               }}>
                 Spent
               </Text>
-            </View>
-            <View style={{ alignItems: 'center' }}>
               <Text style={{
                 fontSize: 18,
                 fontWeight: '700',
-                color: budgetSummary.totalRemaining >= 0 ? colors.success : colors.error,
+                color: 'white',
+              }}>
+                ${budgetSummary.totalSpent.toFixed(0)}
+              </Text>
+            </View>
+            <View style={{ alignItems: 'center', flex: 1 }}>
+              <Text style={{
+                fontSize: 11,
+                color: 'rgba(255,255,255,0.7)',
+                marginBottom: 4,
+              }}>
+                Remaining
+              </Text>
+              <Text style={{
+                fontSize: 18,
+                fontWeight: '700',
+                color: 'white',
               }}>
                 ${Math.abs(budgetSummary.totalRemaining).toFixed(0)}
               </Text>
-              <Text style={{
-                fontSize: 12,
-                color: colors.textSecondary,
-              }}>
-                {budgetSummary.totalRemaining >= 0 ? 'Remaining' : 'Over'}
-              </Text>
             </View>
-            <View style={{ alignItems: 'center' }}>
+            <View style={{ alignItems: 'flex-end', flex: 1 }}>
+              <Text style={{
+                fontSize: 11,
+                color: 'rgba(255,255,255,0.7)',
+                marginBottom: 4,
+              }}>
+                Limit
+              </Text>
               <Text style={{
                 fontSize: 18,
                 fontWeight: '700',
-                color: colors.textPrimary,
+                color: 'white',
               }}>
                 ${budgetSummary.totalLimit.toFixed(0)}
               </Text>
-              <Text style={{
-                fontSize: 12,
-                color: colors.textSecondary,
-              }}>
-                Total Limit
-              </Text>
             </View>
           </View>
-
-          {/* Status */}
-          <View style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'center',
-            paddingVertical: 8,
-            paddingHorizontal: 12,
-            backgroundColor: getBudgetStatusColor() + '10',
-            borderRadius: 16,
-          }}>
-            <View style={{
-              width: 8,
-              height: 8,
-              borderRadius: 4,
-              backgroundColor: getBudgetStatusColor(),
-              marginRight: 8,
-            }} />
-            <Text style={{
-              fontSize: 14,
-              fontWeight: '500',
-              color: getBudgetStatusColor(),
-            }}>
-              {getBudgetStatusText()}
-            </Text>
-          </View>
-        </Pressable>
-      </BoldCard>
+        </LinearGradient>
+      </Pressable>
     </Animated.View>
   );
 }

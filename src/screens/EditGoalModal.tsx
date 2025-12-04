@@ -14,8 +14,8 @@ import {
   FlatList,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useUserStore } from '../state/useUserStore';
-import { useExpenseStore } from '../state/useExpenseStore';
+import { useProfileStore } from '../state/stores/useProfileStore';
+import { usePersonalFinanceStore } from '../state/stores/usePersonalFinanceStore';
 import { FinancialGoal } from '../types';
 import { LinearGradient } from 'expo-linear-gradient';
 import TopBar from '../components/TopBar';
@@ -63,18 +63,24 @@ const EditGoalModal: React.FC<EditGoalModalProps> = ({
   goalId,
   selectedMode = 'local'
 }) => {
-  const { currentUser, settings } = useUserStore();
-  const { financialGoals, updateGoal, deleteGoal } = useExpenseStore();
+  const { currentUser, settings } = useProfileStore();
+  const { financialGoals, updateGoal, deleteGoal } = usePersonalFinanceStore();
   const insets = useSafeAreaInsets();
   
   const goal = financialGoals.find(g => g.id === goalId);
   const isDark = settings.theme === 'dark';
+
+  const normalizeGoalCategory = (raw?: string | null): CategoryType => {
+    const value = raw ?? undefined;
+    const allowed = CATEGORY_KEYWORDS.map((c) => c.value);
+    return allowed.includes(value as CategoryType) ? (value as CategoryType) : 'emergency';
+  };
   
   const [title, setTitle] = useState(goal?.title || '');
   const [description, setDescription] = useState(goal?.description || '');
   const [targetAmount, setTargetAmount] = useState(goal?.targetAmount?.toString() || '');
   const [currentAmount, setCurrentAmount] = useState((goal?.currentAmount?.toString() || '0') as string);
-  const [category, setCategory] = useState<CategoryType>(goal?.category || 'emergency');
+  const [category, setCategory] = useState<CategoryType>(normalizeGoalCategory(goal?.category));
   const [priority, setPriority] = useState<PriorityType>(goal?.priority || 'medium');
   const [targetDate, setTargetDate] = useState(goal ? new Date(goal.targetDate) : new Date());
   const [showDatePicker, setShowDatePicker] = useState(false);
@@ -88,11 +94,69 @@ const EditGoalModal: React.FC<EditGoalModalProps> = ({
       setDescription(goal.description || '');
       setTargetAmount(goal.targetAmount?.toString() || '');
       setCurrentAmount(goal.currentAmount?.toString() || '0');
-      setCategory(goal.category);
+      setCategory(normalizeGoalCategory(goal.category));
       setPriority(goal.priority);
       setTargetDate(new Date(goal.targetDate));
     }
   }, [goal]);
+
+  // ✅ Track initial values to detect changes
+  const [initialValues, setInitialValues] = useState({
+    title: goal?.title || '',
+    description: goal?.description || '',
+    targetAmount: goal?.targetAmount?.toString() || '',
+    currentAmount: goal?.currentAmount?.toString() || '0',
+    category: normalizeGoalCategory(goal?.category),
+    priority: goal?.priority || 'medium',
+    targetDate: goal ? new Date(goal.targetDate) : new Date(),
+  });
+
+  useEffect(() => {
+    if (goal) {
+      setInitialValues({
+        title: goal.title,
+        description: goal.description || '',
+        targetAmount: goal.targetAmount?.toString() || '',
+        currentAmount: goal.currentAmount?.toString() || '0',
+        category: normalizeGoalCategory(goal.category),
+        priority: goal.priority,
+        targetDate: new Date(goal.targetDate),
+      });
+    }
+  }, [goal]);
+
+  // ✅ Handle close with unsaved changes warning
+  const handleClose = () => {
+    const hasUnsavedChanges = 
+      title !== initialValues.title ||
+      description !== initialValues.description ||
+      targetAmount !== initialValues.targetAmount ||
+      currentAmount !== initialValues.currentAmount ||
+      category !== initialValues.category ||
+      priority !== initialValues.priority ||
+      targetDate.getTime() !== initialValues.targetDate.getTime();
+
+    if (hasUnsavedChanges && !loading) {
+      Alert.alert(
+        'Discard changes?',
+        'You have unsaved changes. Are you sure you want to leave?',
+        [
+          {
+            text: "Keep Editing",
+            style: 'cancel',
+            onPress: () => {},
+          },
+          {
+            text: 'Discard',
+            style: 'destructive',
+            onPress: () => onClose(),
+          },
+        ]
+      );
+    } else {
+      onClose();
+    }
+  };
 
   const handleSave = async () => {
     if (!title.trim()) {
@@ -218,12 +282,7 @@ const EditGoalModal: React.FC<EditGoalModalProps> = ({
             <TopBar
               variant="modal"
               title="Edit Goal"
-              showBack={false}
-              showSettings={false}
-              showProfile={false}
-              showNotifications={false}
-              leftIcon="close"
-              onLeftPress={handleCancel}
+              onBackPress={handleClose}
               rightIcon="checkmark"
               onRightPress={!loading && title.trim() && targetAmount.trim() ? handleSave : undefined}
             />

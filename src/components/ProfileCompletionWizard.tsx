@@ -18,7 +18,7 @@ import { useTheme } from '../context/ThemeContext';
 import CurrencySelectionModal from './CurrencySelectionModal';
 import UserIntentSelector, { UserIntent } from './UserIntentSelector';
 import { useAuthStore } from '../state/useAuthStore';
-import { useUserStore } from '../state/useUserStore';
+import { useProfileStore } from '../state/stores/useProfileStore';
 
 // Currency type for compatibility
 interface Currency {
@@ -57,7 +57,7 @@ export default function ProfileCompletionWizard({
   const [currentStep, setCurrentStep] = useState(0);
   const { colors, isDark } = useTheme();
   const { updateUserProfile } = useAuthStore();
-  const { updateSettings } = useUserStore();
+  const { updateSettings } = useProfileStore();
 
   // Form state
   const [userIntent, setUserIntent] = useState<UserIntent | null>(null);
@@ -158,6 +158,15 @@ export default function ProfileCompletionWizard({
             },
           },
         } as any);
+        
+        // Mark onboarding action as complete
+        try {
+          const { markActionComplete } = await import('../utils/onboardingState');
+          await markActionComplete(userId, 'set-currency');
+        } catch (error) {
+          console.warn('⚠️ Failed to mark set-currency action as complete:', error);
+          // Don't fail the currency save if onboarding state update fails
+        }
       } catch (error) {
         console.error('Failed to save currency:', error);
       }

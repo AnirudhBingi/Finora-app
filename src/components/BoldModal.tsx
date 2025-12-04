@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, Modal, Pressable, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, Modal, Pressable, ScrollView, KeyboardAvoidingView, Platform, TextInput } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -30,28 +30,33 @@ export const BoldModal: React.FC<BoldModalProps> = ({
   showCloseButton = true,
   showHeader = true,
   headerIcon,
-  headerGradient = ['#60A5FA', '#A78BFA'],
+  headerGradient = ['#60A5FA', '#A78BFA'] as [string, string],
   maxHeight = '90%',
   scrollable = true,
   keyboardAvoidingView = true,
 }) => {
   const { colors } = useTheme();
 
-  const ModalContent = () => (
-    <View style={{
-      backgroundColor: colors.surface,
-      borderRadius: 16,
-      width: '100%',
-      maxWidth: 400,
-      maxHeight: maxHeight,
-      borderWidth: 1,
-      borderColor: colors.border,
-      overflow: 'hidden',
-    }}>
+  const ModalContent = () => {
+    const heightStyle = typeof maxHeight === 'string' 
+      ? { maxHeight: maxHeight as any }
+      : { maxHeight };
+    
+    return (
+      <View style={{
+        backgroundColor: colors.surface,
+        borderRadius: 16,
+        width: '100%',
+        maxWidth: 400,
+        ...heightStyle,
+        borderWidth: 1,
+        borderColor: colors.border,
+        overflow: 'hidden',
+      }}>
       {/* Header */}
       {showHeader && (
         <LinearGradient
-          colors={headerGradient}
+          colors={headerGradient as [string, string, ...string[]]}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={{
@@ -131,7 +136,8 @@ export const BoldModal: React.FC<BoldModalProps> = ({
         )}
       </View>
     </View>
-  );
+    );
+  };
 
   return (
     <Modal
@@ -140,24 +146,34 @@ export const BoldModal: React.FC<BoldModalProps> = ({
       animationType="slide"
       onRequestClose={onClose}
     >
-      <View style={{
-        flex: 1,
-        backgroundColor: 'rgba(0,0,0,0.5)',
-        justifyContent: 'center',
-        alignItems: 'center',
-        padding: 20,
-      }}>
-        {keyboardAvoidingView ? (
-          <KeyboardAvoidingView
-            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-            style={{ width: '100%', alignItems: 'center' }}
-          >
+      {/* ✅ FIXED: Tappable backdrop to dismiss modal */}
+      <Pressable 
+        style={{
+          flex: 1,
+          backgroundColor: 'rgba(0,0,0,0.5)',
+          justifyContent: 'center',
+          alignItems: 'center',
+          padding: 20,
+        }}
+        onPress={onClose}
+      >
+        {/* ✅ FIXED: Prevent tap propagation to backdrop */}
+        <Pressable 
+          onPress={(e) => e.stopPropagation()}
+          style={{ width: '100%', alignItems: 'center' }}
+        >
+          {keyboardAvoidingView ? (
+            <KeyboardAvoidingView
+              behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+              style={{ width: '100%', alignItems: 'center' }}
+            >
+              <ModalContent />
+            </KeyboardAvoidingView>
+          ) : (
             <ModalContent />
-          </KeyboardAvoidingView>
-        ) : (
-          <ModalContent />
-        )}
-      </View>
+          )}
+        </Pressable>
+      </Pressable>
     </Modal>
   );
 };

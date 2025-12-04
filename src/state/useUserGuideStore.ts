@@ -1,7 +1,9 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { doc, updateDoc, getDoc, serverTimestamp } from "firebase/firestore";
-import { firestore as db } from "../lib/firebase";
+import { getFirestore } from "../lib/firebase";
+import { markActionComplete as markOnboardingActionComplete } from "../utils/onboardingState";
+const db = getFirestore();
 
 export interface UserGuideStep {
   id: string;
@@ -294,6 +296,14 @@ export const useUserGuideStore = create<UserGuideState>()(
         // Sync to Firebase if user ID is available
         if (userId) {
           syncToFirebase(userId, newCompletedSteps, newUnlockedCategories);
+          // Mark onboarding action when getting-started category is completed
+          try {
+            const gettingStarted = defaultCategories.find(c => c.id === 'getting-started');
+            const allGettingStartedDone = gettingStarted ? gettingStarted.steps.every(s => newCompletedSteps.includes(s.id)) : false;
+            if (allGettingStartedDone) {
+              markOnboardingActionComplete(userId, 'view-guide').catch(() => {});
+            }
+          } catch {}
         }
       },
 

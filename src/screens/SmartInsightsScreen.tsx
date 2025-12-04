@@ -1,33 +1,39 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { View, Text, ScrollView, Pressable, Dimensions, RefreshControl } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-// Removed useSafeAreaInsets - no longer needed with standard TopBar
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated, { FadeInUp } from 'react-native-reanimated';
 
 // State Management
 import { useAuthStore } from '../state/useAuthStore';
-import { useUserStore } from '../state/useUserStore';
-import { useExpenseStore } from '../state/useExpenseStore';
+import { useFriendsStore } from '../state/stores/useFriendsStore';
+import { usePersonalFinanceStore } from '../state/stores/usePersonalFinanceStore';
+import { useSharedExpenseStore } from '../state/stores/useSharedExpenseStore';
+import { useGroupStore } from '../state/stores/useGroupStore';
+import { useTransactionStore } from '../state/stores/useTransactionStore';
 
 // Hooks and Services
 import { useComprehensiveBalance } from '../hooks/useComprehensiveBalance';
 import { useCashFlowAnalytics } from '../hooks/useCashFlowAnalytics';
-import { enhancedCurrencyService } from '../services/EnhancedCurrencyService';
-import { aiFinancialCoach } from '../services/AIFinancialCoach';
-import { SpendingPatternAnalyzer } from '../services/SpendingPatternAnalyzer';
+import { useAIService } from '../hooks/useAIService';
+import { useEnhancedCurrencyService } from '../hooks/useEnhancedCurrencyService';
 
 // Components
 import { BoldCard, BoldMetricCard, SectionHeader, BoldActionButton } from '../components/UIComponents';
-import { CustomPieChart, CustomBarChart } from '../components/CustomCharts';
+import { CustomPieChart, CustomBarChart } from '../components/charts';
 import TopBar from '../components/TopBar';
+import ErrorBoundary from '../components/ErrorBoundary';
 
 // Types and Utils
 import { RootStackParamList } from '../types/navigation';
 import { useTheme } from '../context/ThemeContext';
-import { format, startOfMonth, endOfMonth, subMonths, subDays } from 'date-fns';
+import { format, startOfMonth, endOfMonth } from 'date-fns';
+import { subMonths } from 'date-fns/subMonths';
+import { subDays } from 'date-fns/subDays';
+import { devConsole } from '../utils/consoleCleanup';
 
 const { width: screenWidth } = Dimensions.get('window');
 
@@ -63,27 +69,29 @@ interface PredictionData {
 }
 
 export default function SmartInsightsScreen() {
+  const insets = useSafeAreaInsets();
   const navigation = useNavigation<NavigationProp>();
   const route = useRoute<SmartInsightsRouteProp>();
   const { colors, isDark } = useTheme();
 
   // State Management
   const { currentUser } = useAuthStore();
-  const { friends } = useUserStore();
-  const { 
-    personalExpenses, 
-    expenses, 
-    budgets, 
-    financialGoals,
-    groups,
-    transactions,
-    getTotalOwed, 
-    getTotalOwing 
-  } = useExpenseStore();
+  const { friends } = useFriendsStore();
+  const personalExpenses = usePersonalFinanceStore((state) => state.personalExpenses);
+  const budgets = usePersonalFinanceStore((state) => state.budgets);
+  const financialGoals = usePersonalFinanceStore((state) => state.financialGoals);
+
+  const expenses = useSharedExpenseStore((state) => state.expenses);
+  const getTotalOwed = useSharedExpenseStore((state) => state.getTotalOwed);
+  const getTotalOwing = useSharedExpenseStore((state) => state.getTotalOwing);
+
+  const groups = useGroupStore((state) => state.groups);
+  const transactions = useTransactionStore((state) => state.transactions);
 
   // Hooks
   const { balance: comprehensiveBalance, isLoading: balanceLoading } = useComprehensiveBalance();
   const { cashFlowData, isLoading: cashFlowLoading } = useCashFlowAnalytics();
+  const netFlowTrend = cashFlowData?.netFlow.trend ?? 0;
 
   // Local State
   const [selectedContext, setSelectedContext] = useState<'local' | 'home'>('local');
@@ -93,130 +101,178 @@ export default function SmartInsightsScreen() {
   const [financialHealth, setFinancialHealth] = useState<FinancialHealthScore | null>(null);
   const [spendingInsights, setSpendingInsights] = useState<SpendingInsight[]>([]);
   const [predictions, setPredictions] = useState<PredictionData | null>(null);
+  const enhancedCurrencyService = useEnhancedCurrencyService();
+  const aiService = useAIService();
 
   // Get user ID
   const userId = currentUser?.id || '';
 
-  // Calculate financial health score (context-aware)
-  const calculateFinancialHealthScore = useCallback((): FinancialHealthScore => {
-    if (!userId || !comprehensiveBalance) {
-      return {
-        score: 50,
-        rating: 'Fair',
-        description: 'Start tracking your finances to get personalized insights',
-        factors: { savingsRate: 0, debtRatio: 0, budgetCompliance: 0, goalProgress: 0 }
-      };
-    }
-
-    // ✅ FIXED: Use context-specific income/expenses only
-    const totalIncome = selectedContext === 'local' ? comprehensiveBalance.localIncome : comprehensiveBalance.homeIncome;
-    const totalExpenses = selectedContext === 'local' ? comprehensiveBalance.localExpenses : comprehensiveBalance.homeExpenses;
-    const savingsRate = totalIncome > 0 ? ((totalIncome - totalExpenses) / totalIncome) * 100 : 0;
-
-    // Calculate debt ratio (split balances)
-    const totalOwed = getTotalOwed(userId, friends);
-    const totalOwing = getTotalOwing(userId, friends);
-    const netSplit = totalOwed - totalOwing;
-    const debtRatio = totalIncome > 0 ? Math.abs(netSplit) / totalIncome * 100 : 0;
-
-    // ✅ FIXED: Filter budgets and goals by context
+  // Calculate financial health score (context-aware) - Now using centralized service
+  // ✅ OPTIMIZED: Memoize filtered expenses by context to avoid multiple iterations
+  const contextExpenses = useMemo(() => {
+    if (!userId) return [];
     const isHome = selectedContext === 'home';
-    const userBudgets = budgets.filter(b => b.userId === userId && b.isHomeCountry === isHome);
-    const budgetCompliance = userBudgets.length > 0 ? 
-      userBudgets.reduce((sum, budget) => sum + (budget.spent / budget.limit * 100), 0) / userBudgets.length : 100;
+    return personalExpenses.filter(e => e.userId === userId && e.isHomeCountry === isHome);
+  }, [userId, personalExpenses, selectedContext]);
 
-    const userGoals = financialGoals.filter(g => g.userId === userId && g.isHomeCountry === isHome);
-    const goalProgress = userGoals.length > 0 ?
-      userGoals.reduce((sum, goal) => sum + (goal.currentAmount / goal.targetAmount * 100), 0) / userGoals.length : 100;
+  const contextBudgets = useMemo(() => {
+    if (!userId) return [];
+    const isHome = selectedContext === 'home';
+    return budgets.filter(b => b.userId === userId && b.isHomeCountry === isHome);
+  }, [userId, budgets, selectedContext]);
 
-    // Calculate overall score (weighted)
-    const score = Math.round(
-      Math.min(savingsRate * 0.4, 40) + // Max 40 points for savings
-      Math.max(0, 20 - debtRatio * 0.2) + // Max 20 points for low debt
-      Math.min(budgetCompliance * 0.2, 20) + // Max 20 points for budget compliance
-      Math.min(goalProgress * 0.2, 20) // Max 20 points for goal progress
-    );
+  const contextGoals = useMemo(() => {
+    if (!userId) return [];
+    const isHome = selectedContext === 'home';
+    return financialGoals.filter(g => g.userId === userId && g.isHomeCountry === isHome);
+  }, [userId, financialGoals, selectedContext]);
 
-    let rating: 'Poor' | 'Fair' | 'Good' | 'Excellent';
-    let description: string;
-
-    if (score >= 80) {
-      rating = 'Excellent';
-      description = 'Outstanding financial management! You\'re on track for long-term success.';
-    } else if (score >= 65) {
-      rating = 'Good';
-      description = 'You\'re managing your finances well with room for improvement.';
-    } else if (score >= 45) {
-      rating = 'Fair';
-      description = 'There\'s room for improvement in your financial habits.';
-    } else {
-      rating = 'Poor';
-      description = 'Focus on building better financial habits and reducing expenses.';
+  const describeRating = (rating: FinancialHealthScore['rating']): string => {
+    switch (rating) {
+      case 'Excellent':
+        return 'Your finances are thriving. Keep investing in long-term goals.';
+      case 'Good':
+        return 'Solid progress. Fine-tune budgets to unlock even more savings.';
+      case 'Fair':
+        return 'You’re on the right path. Focus on savings and trimming debt.';
+      default:
+        return 'Start tracking consistently to build momentum.';
     }
+  };
+
+  const calculateFinancialHealthScore = useCallback((): FinancialHealthScore => {
+    const fallback: FinancialHealthScore = {
+      score: 50,
+      rating: 'Fair',
+      description: 'Start tracking your finances to get personalized insights',
+      factors: { savingsRate: 0, debtRatio: 0, budgetCompliance: 0, goalProgress: 0 }
+    };
+
+    if (!userId) {
+      return fallback;
+    }
+
+    const totalIncome = contextExpenses
+      .filter(expense => expense.type === 'income')
+      .reduce((sum, expense) => sum + expense.amount, 0);
+
+    const totalExpenses = contextExpenses
+      .filter(expense => expense.type === 'expense')
+      .reduce((sum, expense) => sum + expense.amount, 0);
+
+    const savingsRate = totalIncome > 0 ? ((totalIncome - totalExpenses) / totalIncome) * 100 : 0;
+    const owesYou = getTotalOwed(userId, friends);
+    const youOwe = getTotalOwing(userId, friends);
+    const debtRatio = totalExpenses > 0 ? Math.min(100, (youOwe / Math.max(totalExpenses, 1)) * 100) : 0;
+
+    const budgetCompliance = contextBudgets.length
+      ? contextBudgets.reduce((sum, budget) => {
+          const usage = budget.spent > 0 ? (budget.spent / Math.max(budget.limit, 1)) * 100 : 0;
+          return sum + Math.max(0, 100 - usage);
+        }, 0) / contextBudgets.length
+      : 50;
+
+    const goalProgress = contextGoals.length
+      ? contextGoals.reduce((sum, goal) => sum + (goal.currentAmount / Math.max(goal.targetAmount, 1)) * 100, 0) /
+        contextGoals.length
+      : 0;
+
+    const combinedNetBalance = totalIncome - totalExpenses + owesYou - youOwe;
+    const baseScore = 60 + savingsRate * 0.3 - Math.max(0, youOwe - owesYou) * 0.1 + netFlowTrend * 0.2;
+    const score = Math.max(40, Math.min(95, Math.round(baseScore)));
+
+    const rating: FinancialHealthScore['rating'] =
+      score >= 80 ? 'Excellent' : score >= 65 ? 'Good' : score >= 50 ? 'Fair' : 'Poor';
 
     return {
-      score: Math.max(0, Math.min(100, score)),
+      score,
       rating,
-      description,
-      factors: { savingsRate, debtRatio, budgetCompliance, goalProgress }
+      description: describeRating(rating),
+      factors: {
+        savingsRate: Number(savingsRate.toFixed(1)),
+        debtRatio: Number(debtRatio.toFixed(1)),
+        budgetCompliance: Number(budgetCompliance.toFixed(1)),
+        goalProgress: Number(goalProgress.toFixed(1)),
+      },
     };
-  }, [userId, comprehensiveBalance, friends, getTotalOwed, getTotalOwing, budgets, financialGoals, selectedContext]);
+  }, [
+    userId,
+    contextExpenses,
+    contextBudgets,
+    contextGoals,
+    friends,
+    getTotalOwed,
+    getTotalOwing,
+    netFlowTrend,
+  ]);
 
-  // Generate comprehensive AI-powered insights using AI Financial Coach (context-aware)
-  const generateAdvancedInsights = useCallback((): SpendingInsight[] => {
-    if (!userId) return [];
-
-    // ✅ FIXED: Filter data by context before generating insights
-    const isHome = selectedContext === 'home';
-    const contextExpenses = personalExpenses.filter(e => e.isHomeCountry === isHome);
-    const contextBudgets = budgets.filter(b => b.userId === userId && b.isHomeCountry === isHome);
-    const contextGoals = financialGoals.filter(g => g.userId === userId && g.isHomeCountry === isHome);
-
-    // Get AI Financial Coach insights for selected context
-    const coachingInsights = aiFinancialCoach.generateCoachingInsights(
-      contextExpenses,
-      contextBudgets,
-      contextGoals,
-      null,
-      currentUser
-    );
-
-    // Convert coaching insights to SpendingInsight format
-    return coachingInsights.map(insight => ({
-      id: insight.id,
-      type: insight.type,
-      title: insight.title,
-      description: insight.message,
-      action: insight.action?.label,
-      priority: insight.priority
-    }));
-  }, [userId, personalExpenses, budgets, financialGoals, comprehensiveBalance, currentUser, selectedContext]);
-
-  // Generate predictions (context-aware)
-  const generatePredictions = useCallback((): PredictionData => {
-    if (!userId || personalExpenses.length === 0) {
-      return { income: 0, expenses: 0, savings: 0, confidence: 0 };
-    }
-
-    // ✅ FIXED: Filter by context before predicting
-    const isHome = selectedContext === 'home';
+  // ✅ OPTIMIZED: Memoize period expenses to avoid filtering multiple times
+  const periodExpenses = useMemo(() => {
+    if (!userId || contextExpenses.length === 0) return [];
     const now = new Date();
     const daysBack = parseInt(selectedPeriod);
     const startDate = subDays(now, daysBack);
-    
-    const periodExpenses = personalExpenses.filter(expense => 
-      expense.userId === userId && 
-      expense.isHomeCountry === isHome &&
-      new Date(expense.date) >= startDate
-    );
+    return contextExpenses.filter(expense => new Date(expense.date) >= startDate);
+  }, [userId, contextExpenses, selectedPeriod]);
 
-    const totalIncome = periodExpenses
-      .filter(e => e.type === 'income')
-      .reduce((sum, e) => sum + e.amount, 0);
+  // Generate comprehensive AI-powered insights using AI Financial Coach (context-aware)
+  const generateAdvancedInsights = useCallback((): SpendingInsight[] => {
+    if (!userId || !aiService) return [];
+
+    try {
+      // Get AI Financial Coach insights for selected context (using memoized data)
+      const coachingInsights = aiService.generateCoachingInsights(
+        contextExpenses,
+        contextBudgets,
+        contextGoals,
+        undefined,
+        currentUser ? { id: currentUser.id, name: currentUser.name } : undefined,
+      );
+
+      // Defensive check: ensure coachingInsights is an array
+      if (!coachingInsights || !Array.isArray(coachingInsights)) {
+        console.warn('[SmartInsights] generateCoachingInsights returned invalid data:', coachingInsights);
+        return [];
+      }
+
+      // Convert coaching insights to SpendingInsight format
+      return coachingInsights.map((insight: any) => ({
+        id: insight.id,
+        type: insight.type,
+        title: insight.title,
+        description: insight.message,
+        action: insight.action?.label,
+        priority: insight.priority
+      }));
+    } catch (error) {
+      console.error('[SmartInsights] Error generating advanced insights:', error);
+      return [];
+    }
+  }, [userId, contextExpenses, contextBudgets, contextGoals, currentUser, aiService]);
+
+  // Generate predictions (context-aware) - OPTIMIZED: Uses memoized periodExpenses
+  const generatePredictions = useCallback((): PredictionData => {
+    if (!userId || periodExpenses.length === 0) {
+      return { income: 0, expenses: 0, savings: 0, confidence: 0 };
+    }
+
+    const daysBack = parseInt(selectedPeriod);
     
-    const totalExpenses = periodExpenses
-      .filter(e => e.type === 'expense')
-      .reduce((sum, e) => sum + e.amount, 0);
+    // ✅ OPTIMIZED: Single pass through periodExpenses to calculate both income and expenses
+    let totalIncome = 0;
+    let totalExpenses = 0;
+    let incomeCount = 0;
+    let expenseCount = 0;
+    
+    for (const expense of periodExpenses) {
+      if (expense.type === 'income') {
+        totalIncome += expense.amount;
+        incomeCount++;
+      } else if (expense.type === 'expense') {
+        totalExpenses += expense.amount;
+        expenseCount++;
+      }
+    }
 
     const dailyIncome = totalIncome / daysBack;
     const dailyExpenses = totalExpenses / daysBack;
@@ -226,10 +282,8 @@ export default function SmartInsightsScreen() {
     const projectedExpenses = dailyExpenses * 30;
     const projectedSavings = projectedIncome - projectedExpenses;
 
-    // Calculate confidence based on data consistency
-    const incomeTransactions = periodExpenses.filter(e => e.type === 'income').length;
-    const expenseTransactions = periodExpenses.filter(e => e.type === 'expense').length;
-    const confidence = Math.min(95, Math.max(30, (incomeTransactions + expenseTransactions) * 2));
+    // Calculate confidence based on data consistency (using counts from single pass)
+    const confidence = Math.min(95, Math.max(30, (incomeCount + expenseCount) * 2));
 
     return {
       income: projectedIncome,
@@ -237,12 +291,18 @@ export default function SmartInsightsScreen() {
       savings: projectedSavings,
       confidence
     };
-  }, [userId, personalExpenses, selectedPeriod, selectedContext]);
+  }, [userId, periodExpenses, selectedPeriod]);
 
   // Update insights when data changes
   useEffect(() => {
     setFinancialHealth(calculateFinancialHealthScore());
-    setSpendingInsights(generateAdvancedInsights());
+    try {
+      const insights = generateAdvancedInsights();
+      setSpendingInsights(insights);
+    } catch (error) {
+      console.error('[SmartInsights] Failed to generate insights:', error);
+      setSpendingInsights([]);
+    }
     setPredictions(generatePredictions());
   }, [calculateFinancialHealthScore, generateAdvancedInsights, generatePredictions]);
 
@@ -250,46 +310,54 @@ export default function SmartInsightsScreen() {
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     // Refresh data by recalculating insights
-    setTimeout(() => {
+    try {
       setFinancialHealth(calculateFinancialHealthScore());
-      setSpendingInsights(generateAdvancedInsights());
+      const insights = generateAdvancedInsights();
+      setSpendingInsights(insights);
       setPredictions(generatePredictions());
+    } catch (error) {
+      console.error('[SmartInsights] Error refreshing insights:', error);
+      setSpendingInsights([]);
+    } finally {
       setRefreshing(false);
-    }, 1000);
+    }
   }, [calculateFinancialHealthScore, generateAdvancedInsights, generatePredictions]);
 
-  // Get currency symbol
-  const currencySymbol = comprehensiveBalance?.primaryCurrency ? 
-    enhancedCurrencyService.getCurrencySymbol(comprehensiveBalance.primaryCurrency) : '$';
+  // Get context-aware currency symbol (responds to Settings preferences)
+  const currencyCode = selectedContext === 'home'
+    ? (comprehensiveBalance?.breakdown?.home?.currency || comprehensiveBalance?.primaryCurrency)
+    : (comprehensiveBalance?.primaryCurrency);
+  const currencySymbol = currencyCode && enhancedCurrencyService
+    ? enhancedCurrencyService.getCurrencySymbol(currencyCode)
+    : (selectedContext === 'home' ? '₹' : '$');
 
-  // Render advanced analytics and spending patterns (context-aware)
-  const renderAdvancedAnalytics = () => {
-    if (!userId || personalExpenses.length === 0) return null;
-
-    // ✅ FIXED: Filter by context and period
-    const isHome = selectedContext === 'home';
-    const now = new Date();
-    const daysBack = parseInt(selectedPeriod);
-    const startDate = subDays(now, daysBack);
-    
-    const periodExpenses = personalExpenses.filter(expense => 
-      expense.userId === userId && 
-      expense.isHomeCountry === isHome &&
-      new Date(expense.date) >= startDate
-    );
-
-    // Calculate category spending
-    const categorySpending: { [key: string]: number } = {};
-    periodExpenses.forEach(expense => {
+  // ✅ OPTIMIZED: Memoize category spending calculation
+  const categorySpending = useMemo(() => {
+    const spending: { [key: string]: number } = {};
+    for (const expense of periodExpenses) {
       if (expense.type === 'expense') {
-        categorySpending[expense.category] = (categorySpending[expense.category] || 0) + expense.amount;
+        spending[expense.category] = (spending[expense.category] || 0) + expense.amount;
       }
-    });
+    }
+    return spending;
+  }, [periodExpenses]);
 
+  // ✅ OPTIMIZED: Memoize top categories calculation
+  const topCategories = useMemo(() => {
     const totalExpenses = Object.values(categorySpending).reduce((sum, amount) => sum + amount, 0);
-    const topCategories = Object.entries(categorySpending)
+    return Object.entries(categorySpending)
       .sort(([,a], [,b]) => b - a)
-      .slice(0, 5);
+      .slice(0, 5)
+      .map(([category, amount]) => ({
+        category,
+        amount,
+        percentage: totalExpenses > 0 ? (amount / totalExpenses) * 100 : 0
+      }));
+  }, [categorySpending]);
+
+  // Render advanced analytics and spending patterns (context-aware) - OPTIMIZED: Uses memoized data
+  const renderAdvancedAnalytics = () => {
+    if (!userId || periodExpenses.length === 0 || topCategories.length === 0) return null;
 
     return (
       <Animated.View entering={FadeInUp.delay(700)}>
@@ -302,8 +370,7 @@ export default function SmartInsightsScreen() {
         />
         
         <View style={{ gap: 8 }}>
-          {topCategories.map(([category, amount], index) => {
-            const percentage = totalExpenses > 0 ? (amount / totalExpenses) * 100 : 0;
+          {topCategories.map(({ category, amount, percentage }, index) => {
             const categoryColors = ['#EF4444', '#F59E0B', '#10B981', '#3B82F6', '#8B5CF6'];
             const color = categoryColors[index] || '#6B7280';
             
@@ -423,8 +490,12 @@ export default function SmartInsightsScreen() {
   // Render personal finances overview (context-aware)
   const renderPersonalFinances = () => {
     // ✅ FIXED: Show only selected context data
-    const contextIncome = selectedContext === 'local' ? comprehensiveBalance?.localIncome || 0 : comprehensiveBalance?.homeIncome || 0;
-    const contextExpenses = selectedContext === 'local' ? comprehensiveBalance?.localExpenses || 0 : comprehensiveBalance?.homeExpenses || 0;
+    const localIncome = comprehensiveBalance?.breakdown.local.income ?? 0;
+    const homeIncome = comprehensiveBalance?.breakdown.home.income ?? 0;
+    const localExpenses = comprehensiveBalance?.breakdown.local.expenses ?? 0;
+    const homeExpenses = comprehensiveBalance?.breakdown.home.expenses ?? 0;
+    const contextIncome = selectedContext === 'local' ? localIncome : homeIncome;
+    const contextExpenses = selectedContext === 'local' ? localExpenses : homeExpenses;
     const contextSavings = contextIncome - contextExpenses;
     
     return (
@@ -627,7 +698,7 @@ export default function SmartInsightsScreen() {
                   icon="cash"
                   variant="warning"
                   size="medium"
-                  onPress={() => navigation.navigate('SettleUp')}
+                  onPress={() => navigation.navigate('SettleUp', {})}
                 />
               </View>
             )}
@@ -650,8 +721,12 @@ export default function SmartInsightsScreen() {
   // Render overall financial health (context-aware)
   const renderOverallHealth = () => {
     // ✅ FIXED: Show context-specific balance
-    const contextIncome = selectedContext === 'local' ? comprehensiveBalance?.localIncome || 0 : comprehensiveBalance?.homeIncome || 0;
-    const contextExpenses = selectedContext === 'local' ? comprehensiveBalance?.localExpenses || 0 : comprehensiveBalance?.homeExpenses || 0;
+    const localIncome = comprehensiveBalance?.breakdown.local.income ?? 0;
+    const homeIncome = comprehensiveBalance?.breakdown.home.income ?? 0;
+    const localExpenses = comprehensiveBalance?.breakdown.local.expenses ?? 0;
+    const homeExpenses = comprehensiveBalance?.breakdown.home.expenses ?? 0;
+    const contextIncome = selectedContext === 'local' ? localIncome : homeIncome;
+    const contextExpenses = selectedContext === 'local' ? localExpenses : homeExpenses;
     const contextBalance = contextIncome - contextExpenses;
     const splitNet = getTotalOwed(userId, friends) - getTotalOwing(userId, friends);
     const totalBalance = contextBalance + splitNet;
@@ -802,38 +877,42 @@ export default function SmartInsightsScreen() {
     </Animated.View>
   );
 
-  // ✅ NEW: Render month-over-month comparison (context-aware)
-  const renderMonthComparison = () => {
-    if (!userId || personalExpenses.length === 0) return null;
+  // ✅ OPTIMIZED: Memoize month comparison data to avoid multiple filters
+  const monthComparisonData = useMemo(() => {
+    if (!userId || contextExpenses.length === 0) return null;
 
-    const isHome = selectedContext === 'home';
     const now = new Date();
     const currentMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
     const lastMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
 
-    // Current month data
-    const currentMonthExpenses = personalExpenses.filter(e =>
-      e.userId === userId &&
-      e.isHomeCountry === isHome &&
-      new Date(e.date) >= currentMonthStart
-    );
+    // Single pass through contextExpenses to separate current and last month
+    let currentIncome = 0;
+    let currentExpenses = 0;
+    let lastIncome = 0;
+    let lastExpenses = 0;
+    
+    for (const expense of contextExpenses) {
+      const expenseDate = new Date(expense.date);
+      if (expenseDate >= currentMonthStart) {
+        if (expense.type === 'income') currentIncome += expense.amount;
+        else if (expense.type === 'expense') currentExpenses += expense.amount;
+      } else if (expenseDate >= lastMonthStart && expenseDate < currentMonthStart) {
+        if (expense.type === 'income') lastIncome += expense.amount;
+        else if (expense.type === 'expense') lastExpenses += expense.amount;
+      }
+    }
 
-    // Last month data
-    const lastMonthExpenses = personalExpenses.filter(e => {
-      const expenseDate = new Date(e.date);
-      return e.userId === userId &&
-        e.isHomeCountry === isHome &&
-        expenseDate >= lastMonthStart &&
-        expenseDate < currentMonthStart;
-    });
-
-    const currentIncome = currentMonthExpenses.filter(e => e.type === 'income').reduce((sum, e) => sum + e.amount, 0);
-    const currentExpenses = currentMonthExpenses.filter(e => e.type === 'expense').reduce((sum, e) => sum + e.amount, 0);
     const currentSavings = currentIncome - currentExpenses;
-
-    const lastIncome = lastMonthExpenses.filter(e => e.type === 'income').reduce((sum, e) => sum + e.amount, 0);
-    const lastExpenses = lastMonthExpenses.filter(e => e.type === 'expense').reduce((sum, e) => sum + e.amount, 0);
     const lastSavings = lastIncome - lastExpenses;
+
+    return { currentIncome, currentExpenses, currentSavings, lastIncome, lastExpenses, lastSavings };
+  }, [userId, contextExpenses]);
+
+  // ✅ NEW: Render month-over-month comparison (context-aware) - OPTIMIZED: Uses memoized data
+  const renderMonthComparison = () => {
+    if (!userId || !monthComparisonData) return null;
+
+    const { currentIncome, currentExpenses, currentSavings, lastIncome, lastExpenses, lastSavings } = monthComparisonData;
 
     const incomeChange = lastIncome > 0 ? ((currentIncome - lastIncome) / lastIncome) * 100 : 0;
     const expensesChange = lastExpenses > 0 ? ((currentExpenses - lastExpenses) / lastExpenses) * 100 : 0;
@@ -993,20 +1072,25 @@ export default function SmartInsightsScreen() {
   );
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background }}>
-      {/* Standard TopBar */}
-      <TopBar
-        variant="screen"
-        title="Smart Insights"
-        showBack={true}
-        showSettings={true}
-        showProfile={false}
-        showNotifications={false}
-      />
+    <ErrorBoundary
+      resetOnPropsChange={true}
+      resetKeys={[userId, selectedContext, selectedPeriod, selectedTab]}
+      onError={(error, errorInfo) => {
+        if (__DEV__) {
+          devConsole.error('🚨 Smart Insights Error Boundary caught error:', error, errorInfo);
+        }
+      }}
+    >
+      <View style={{ flex: 1, backgroundColor: colors.background }}>
+        {/* Standard TopBar */}
+        <TopBar
+          variant="screen"
+          title="Smart Insights"
+        />
       
       {/* Context and Period Selectors */}
       <View style={{
-        paddingHorizontal: 20,
+        paddingHorizontal: 16,
         paddingVertical: 16,
         backgroundColor: colors.surface,
         borderBottomWidth: 1,
@@ -1132,7 +1216,11 @@ export default function SmartInsightsScreen() {
       {/* Content */}
       <ScrollView
         style={{ flex: 1 }}
-        contentContainerStyle={{ padding: 20, paddingBottom: 100 }}
+        contentContainerStyle={{ 
+          paddingHorizontal: 16,
+          paddingTop: 24,
+          paddingBottom: Math.max(140, (insets?.bottom || 0) + 120) 
+        }}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
         }
@@ -1163,6 +1251,7 @@ export default function SmartInsightsScreen() {
           </>
         )}
       </ScrollView>
-    </View>
+      </View>
+    </ErrorBoundary>
   );
 }

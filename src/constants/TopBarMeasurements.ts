@@ -27,26 +27,26 @@ export const TOPBAR_MEASUREMENTS = {
   // Heights - Balanced 28px target
   minHeight: (insets: number) => Math.max(insets, 28), // Balanced height
   
-  // Button sizes - Optimized for 28px height
-  buttonSize: 28, // Matches TopBar height
-  buttonRadius: 14, // Proportional to button size
-  buttonIconSize: 16, // Balanced for 28px buttons
+  // Button sizes - Larger for better tap targets
+  buttonSize: 40,
+  buttonRadius: 20,
+  buttonIconSize: 24,
   buttonMarginRight: 8, // Consistent spacing
   buttonMarginRightSmall: 6, // Consistent spacing
   
-  // Profile picture - Optimized for 28px height
-  profileSize: 28, // Matches TopBar height
-  profileRadius: 14, // Proportional to profile size
-  profileIconSize: 16, // Balanced for 28px profile
+  // Profile picture - Larger for clarity
+  profileSize: 48,
+  profileRadius: 24,
+  profileIconSize: 28,
   
   // Typography - Optimized for 28px height
-  titleFontSize: 16, // Balanced for 28px height
+  titleFontSize: 18, // Increased from 16px for better readability
   titleFontWeight: '600' as const, // Slightly lighter for better readability
   titleLetterSpacing: 0.2, // Better spacing
   
-  subtitleFontSize: 12, // Proportional to 16px title
+  subtitleFontSize: 13, // Increased from 12px, proportional to 18px title
   subtitleFontWeight: '500' as const,
-  subtitleLineHeight: 14, // Proportional to font size
+  subtitleLineHeight: 16, // Proportional to font size
   subtitleMarginTop: 1, // Compact spacing
   
   // Small text - Optimized for 28px height

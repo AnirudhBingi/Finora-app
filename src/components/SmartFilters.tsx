@@ -1,7 +1,106 @@
 import React, { useState } from 'react';
 import { View, Text, Pressable, ScrollView, Modal } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import Slider from '@react-native-community/slider';
+// Simple slider replacement for Expo compatibility
+const SimpleSlider = ({ 
+  minimumValue, 
+  maximumValue, 
+  value, 
+  onValueChange, 
+  step = 1,
+  style,
+  minimumTrackTintColor = '#3B82F6',
+  maximumTrackTintColor = '#E5E7EB',
+  thumbTintColor = '#3B82F6'
+}: {
+  minimumValue: number;
+  maximumValue: number;
+  value: number;
+  onValueChange: (value: number) => void;
+  step?: number;
+  style?: any;
+  minimumTrackTintColor?: string;
+  maximumTrackTintColor?: string;
+  thumbTintColor?: string;
+}) => {
+  const [trackWidth, setTrackWidth] = useState(200);
+
+  const handlePress = (event: any) => {
+    const { locationX } = event.nativeEvent;
+    const sliderWidth = trackWidth || 1;
+    const percentage = Math.max(0, Math.min(1, locationX / sliderWidth));
+    const newValue = minimumValue + (maximumValue - minimumValue) * percentage;
+    const steppedValue = Math.round(newValue / step) * step;
+    onValueChange(Math.max(minimumValue, Math.min(maximumValue, steppedValue)));
+  };
+
+  const progressRatio = Math.max(
+    0,
+    Math.min(1, (value - minimumValue) / (maximumValue - minimumValue || 1))
+  );
+
+  const thumbOffset = progressRatio * trackWidth;
+
+  return (
+    <Pressable
+      onPress={handlePress}
+      onLayout={(event) => {
+        const width = event.nativeEvent.layout.width;
+        if (width && width !== trackWidth) {
+          setTrackWidth(width);
+        }
+      }}
+      style={[
+        {
+          height: 24,
+          width: 200,
+          backgroundColor: maximumTrackTintColor,
+          borderRadius: 12,
+          justifyContent: 'center',
+          position: 'relative',
+        },
+        style
+      ]}
+    >
+      <View
+        style={{
+          height: 8,
+          borderRadius: 4,
+          backgroundColor: maximumTrackTintColor,
+          position: 'absolute',
+          left: 0,
+          right: 0,
+        }}
+      />
+      <View
+        style={{
+          height: 8,
+          width: `${progressRatio * 100}%`,
+          backgroundColor: minimumTrackTintColor,
+          borderRadius: 4,
+        }}
+      />
+      <View
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          left: Math.max(0, Math.min(trackWidth, thumbOffset)) - 12,
+          width: 24,
+          height: 24,
+          borderRadius: 12,
+          backgroundColor: thumbTintColor,
+          borderWidth: 2,
+          borderColor: '#FFFFFF',
+          shadowColor: thumbTintColor,
+          shadowOffset: { width: 0, height: 2 },
+          shadowOpacity: 0.2,
+          shadowRadius: 3,
+          elevation: 2,
+        }}
+      />
+    </Pressable>
+  );
+};
 import Animated, { FadeIn, SlideInDown, SlideOutDown } from 'react-native-reanimated';
 import { useTheme } from '../context/ThemeContext';
 import { BadgeType } from './TrustBadge';
@@ -169,7 +268,7 @@ export default function SmartFilters({
                       {filters.reliabilityScore.max}
                     </Text>
                   </View>
-                  <Slider
+                  <SimpleSlider
                     minimumValue={0}
                     maximumValue={100}
                     value={filters.reliabilityScore.min}
@@ -421,7 +520,7 @@ export default function SmartFilters({
                   }}>
                     Within {filters.locationRadius} km
                   </Text>
-                  <Slider
+                  <SimpleSlider
                     minimumValue={1}
                     maximumValue={50}
                     value={filters.locationRadius}
@@ -466,7 +565,7 @@ export default function SmartFilters({
                         ₹{filters.priceRange.max.toLocaleString()}
                       </Text>
                     </View>
-                    <Slider
+                    <SimpleSlider
                       minimumValue={0}
                       maximumValue={50000}
                       step={1000}

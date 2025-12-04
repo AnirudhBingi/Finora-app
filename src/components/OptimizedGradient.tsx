@@ -5,7 +5,7 @@ import { ViewStyle } from 'react-native';
 // Pre-defined gradient configurations for better performance
 export const GRADIENT_PRESETS = {
   primary: {
-    colors: ['#6366F1', '#8B5CF6', '#A78BFA'],
+    colors: ['#60A5FA', '#818CF8', '#A78BFA'], // Medium brightness gradient - brighter than original but not too light
     start: { x: 0, y: 0 },
     end: { x: 1, y: 1 }
   },
@@ -40,7 +40,7 @@ type GradientPreset = keyof typeof GRADIENT_PRESETS;
 
 interface OptimizedGradientProps {
   preset?: GradientPreset;
-  colors?: string[];
+  colors?: readonly [string, string, ...string[]];
   start?: { x: number; y: number };
   end?: { x: number; y: number };
   style?: ViewStyle;
@@ -57,14 +57,16 @@ export const OptimizedGradient = memo<OptimizedGradientProps>(({
   children
 }) => {
   const gradientConfig = preset ? GRADIENT_PRESETS[preset] : {
-    colors: colors || ['#60A5FA', '#A78BFA'],
+    colors: (colors && colors.length >= 2 ? colors : ['#60A5FA', '#A78BFA']) as readonly [string, string, ...string[]],
     start: start || { x: 0, y: 0 },
     end: end || { x: 1, y: 1 }
   };
 
+  const resolvedColors = (colors ?? gradientConfig.colors) as readonly [string, string, ...string[]];
+
   return (
     <LinearGradient
-      colors={gradientConfig.colors}
+      colors={resolvedColors}
       start={gradientConfig.start}
       end={gradientConfig.end}
       style={style}

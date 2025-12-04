@@ -1,0 +1,19 @@
+# Signup Flow E2E Test
+# Tests: User registration → Email verification → First expense creation
+
+appId: ${APP_ID}
+---
+- launchApp
+- assertVisible: "Welcome"
+- tapOn: "Sign Up"
+- assertVisible: "Create Account"
+- inputText: "test@example.com"
+- tapOn: "Next"
+- inputText: "TestPassword123!"
+- tapOn: "Next"
+- assertVisible: "Verify Email"
+- # Note: Email verification requires manual intervention or test email service
+- tapOn: "Skip for now" # If available
+- assertVisible: "Dashboard"
+- assertVisible: "Add Expense" # Verify user can create first expense
+

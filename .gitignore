@@ -35,3 +35,21 @@ yarn-error.*
 # iOS & Android
 ios/
 android/
+
+# Environment files
+.env
+.env.local
+.env.development
+.env.staging
+.env.production
+.env.*.local
+
+# EAS
+service-account-key.json
+*.p8
+*.p12
+*.key
+
+# Maestro
+.maestro/reports/
+.maestro/screenshots/

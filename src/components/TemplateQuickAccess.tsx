@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
-import { BillchopTemplate } from '../services/billchopTemplateService';
+import type { BillchopTemplate } from '../hooks/useBillchopTemplates';
 
 interface TemplateQuickAccessProps {
   templates: BillchopTemplate[];

@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { View, Text, ScrollView, Pressable, TextInput } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../context/ThemeContext';
-import { useUserStore } from '../state/useUserStore';
+import { useFriendsStore } from '../state/stores/useFriendsStore';
 import TopBar from '../components/TopBar';
 import { useRideLoggerStore } from '../state/useRideLoggerStore';
 import { BoldCard } from '../components/UIComponents';
@@ -15,8 +16,9 @@ type Nav = NativeStackNavigationProp<RootStackParamList>;
 export default function RiderManagerScreen() {
   const { colors } = useTheme();
   const navigation = useNavigation<Nav>();
-  const { friends } = useUserStore();
+  const { friends } = useFriendsStore();
   const { favoriteRiders, addFavoriteRider, removeFavoriteRider } = useRideLoggerStore();
+  const insets = useSafeAreaInsets();
 
   const [search, setSearch] = useState('');
 
@@ -25,15 +27,18 @@ export default function RiderManagerScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <TopBar
-        variant="finance"
+        variant="screen"
         title="Manage Riders"
         subtitle="Favorites, rates & defaults"
-        showBack={true}
-        showSettings={false}
-        showProfile={false}
-        showNotifications={false}
       />
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16 }}>
+      <ScrollView 
+        style={{ flex: 1 }} 
+        contentContainerStyle={{ 
+          paddingHorizontal: 16,
+          paddingTop: 24,
+          paddingBottom: Math.max(140, (insets?.bottom || 0) + 120)
+        }}
+      >
         <BoldCard color={colors.surface} style={{ marginBottom: 16 }}>
           <Text style={{ fontSize: 16, fontWeight: '600', color: colors.textPrimary, marginBottom: 8 }}>Add from Friends</Text>
           <TextInput

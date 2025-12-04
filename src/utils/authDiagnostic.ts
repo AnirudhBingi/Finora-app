@@ -1,4 +1,4 @@
-import { auth } from '../lib/firebase';
+import { getAuth } from '../lib/firebase';
 import { useAuthStore } from '../state/useAuthStore';
 
 export interface AuthDiagnosticResult {
@@ -32,8 +32,8 @@ export async function runAuthDiagnostic(): Promise<AuthDiagnosticResult> {
   }
   
   const firebaseAuth = {
-    initialized: !!auth,
-    currentUser: !!auth?.currentUser,
+    initialized: !!getAuth(),
+    currentUser: !!getAuth()?.currentUser,
     authDomain: firebaseConfig.authDomain,
     projectId: firebaseConfig.projectId,
   };
@@ -43,7 +43,7 @@ export async function runAuthDiagnostic(): Promise<AuthDiagnosticResult> {
   const appState = {
     isAuthenticated: authState.isAuthenticated,
     currentUser: !!authState.currentUser,
-    isLoading: authState.isLoading,
+    isLoading: (authState as any).isLoading ?? false,
   };
 
   // Identify issues

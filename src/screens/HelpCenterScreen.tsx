@@ -171,7 +171,7 @@ export default function HelpCenterScreen() {
       icon: 'receipt', 
       color: colors.success,
       description: 'Create billchops and track balances',
-      onPress: () => navigation.navigate('BillchopCreate')
+      onPress: () => navigation.navigate('BillchopCreate', { editExpense: undefined })
     },
     { 
       title: 'AI & Automation', 
@@ -225,7 +225,7 @@ export default function HelpCenterScreen() {
     color?: string;
     style?: object;
   }) => (
-    <Pressable onPress={onToggle} style={[{ marginHorizontal: 16, marginBottom: 16 }, style]}>
+    <Pressable onPress={onToggle} style={[{ marginBottom: 16 }, style]}>
       <View style={{
         flexDirection: 'row',
         alignItems: 'center',
@@ -299,7 +299,6 @@ export default function HelpCenterScreen() {
           {
             backgroundColor: pressed ? colors.ripple : 'transparent',
             borderRadius: 8,
-            marginHorizontal: -4,
             paddingHorizontal: 4,
           }
         ]}
@@ -394,16 +393,16 @@ export default function HelpCenterScreen() {
         variant="screen"
         title="Help Center"
         subtitle="Get help with all app features"
-        showBack={true}
-        showSettings={true}
-        showProfile={false}
-        showNotifications={false}
       />
 
       <ScrollView 
         style={{ flex: 1 }} 
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 100 }}
+        contentContainerStyle={{ 
+          paddingHorizontal: 16,
+          paddingTop: 24,
+          paddingBottom: Math.max((insets?.bottom || 0) + 160, 200),
+        }}
       >
         {/* Quick Help Categories */}
         <Animated.View entering={FadeInUp} style={{ marginTop: 32 }}>
@@ -420,7 +419,6 @@ export default function HelpCenterScreen() {
             <View style={{
               backgroundColor: colors.surface,
               borderRadius: 16,
-              marginHorizontal: 16,
               padding: 16,
             }}>
               {helpCategories.map((category, index) => (
@@ -430,7 +428,6 @@ export default function HelpCenterScreen() {
                     {
                       backgroundColor: pressed ? colors.ripple : 'transparent',
                       borderRadius: 8,
-                      marginHorizontal: -4,
                       paddingHorizontal: 4,
                     }
                   ]}
@@ -499,7 +496,6 @@ export default function HelpCenterScreen() {
             <View style={{
               backgroundColor: colors.surface,
               borderRadius: 16,
-              marginHorizontal: 16,
               padding: 16,
             }}>
               {highPriorityFAQs.map((faq, index) => (
@@ -557,7 +553,6 @@ export default function HelpCenterScreen() {
             <View style={{
               backgroundColor: colors.surface,
               borderRadius: 16,
-              marginHorizontal: 16,
               padding: 16,
             }}>
               {mediumPriorityFAQs.map((faq, index) => (
@@ -615,7 +610,6 @@ export default function HelpCenterScreen() {
             <View style={{
               backgroundColor: colors.surface,
               borderRadius: 16,
-              marginHorizontal: 16,
               padding: 16,
             }}>
               {lowPriorityFAQs.map((faq, index) => (
@@ -705,7 +699,6 @@ export default function HelpCenterScreen() {
                     {
                       backgroundColor: pressed ? colors.ripple : 'transparent',
                       borderRadius: 8,
-                      marginHorizontal: -4,
                       paddingHorizontal: 4,
                     }
                   ]}

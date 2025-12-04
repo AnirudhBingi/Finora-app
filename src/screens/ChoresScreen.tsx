@@ -1,42 +1,56 @@
 import React, { useState, useEffect, memo, useCallback, useMemo } from 'react';
-import { View, Text, Pressable, Alert, TextInput, Modal, ScrollView } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { useNavigation, useRoute } from '@react-navigation/native';
+import { View, Text, Pressable, Alert, TextInput, Modal, ScrollView, Image } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import AppIcon from '../components/AppIcon';
+import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RouteProp } from '@react-navigation/native';
 import { RootStackParamList } from '../types';
-import { useUserStore } from '../state/useUserStore';
+import { useProfileStore } from '../state/stores/useProfileStore';
+import { useFriendsStore } from '../state/stores/useFriendsStore';
 import { useChoreStore } from '../state/useChoreStore';
-import { useExpenseStore } from '../state/useExpenseStore';
+import { useGroupStore } from '../state/stores/useGroupStore';
+import { getCurrentUserId } from '../utils/authUtils';
 import { Chore } from '../types';
 // Optimized imports to avoid Metro resolver warnings
-import { format } from 'date-fns/format';
-import { differenceInDays } from 'date-fns/differenceInDays';
-import { isToday } from 'date-fns/isToday';
-import { isTomorrow } from 'date-fns/isTomorrow';
-import { isYesterday } from 'date-fns/isYesterday';
+import {
+  format,
+  differenceInDays,
+  isToday,
+  isTomorrow,
+  isYesterday,
+  parseISO,
+} from 'date-fns';
 import Animated, { FadeInUp, SlideInRight } from 'react-native-reanimated';
-// import AddChoreModal from './AddChoreModal';
 import ChoreAutoRotationManager from '../components/ChoreAutoRotationManager';
 import TopBar from '../components/TopBar';
 
 // NEW: Import Bold Design System with thoughtful UX approach
 import { useTheme } from '../context/ThemeContext';
-import { ListLayout } from '../components/EnhancedScreenLayout';
 import { 
   SectionHeader,
   BoldCard,
   BoldActionButton
 } from '../components/UIComponents';
+import { 
+  safePickImageFromLibrary, 
+  requestMediaLibraryPermissions,
+  validateImageUri 
+} from '../utils/imageUtils';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
 const ChoresScreen = memo(function ChoresScreen() {
+  const insets = useSafeAreaInsets();
   const navigation = useNavigation<NavigationProp>();
   const route = useRoute<RouteProp<RootStackParamList, 'Chores'>>();
-  const { currentUser, friends, loadFriendsFromFirebase } = useUserStore();
+  const { currentUser } = useProfileStore();
+  const { friends, loadFriendsFromFirebase, subscribeToFriendRequests } = useFriendsStore();
   const { chores, completeChore, updateChore, deleteChore, claimGrabTask, acceptGrabTask } = useChoreStore();
-  const { groups } = useExpenseStore();
+  const { groups } = useGroupStore();
+  
+  // ✅ SECURITY: Use getCurrentUserId() helper for consistent, secure user ID retrieval
+  const userId = getCurrentUserId();
   
   // NEW: Use theme context for consistent theming
   const { colors } = useTheme();
@@ -46,39 +60,85 @@ const ChoresScreen = memo(function ChoresScreen() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [showCompleted, setShowCompleted] = useState(false);
-  const [showProgressModal, setShowProgressModal] = useState(false);
+  const [showCompletionModal, setShowCompletionModal] = useState(false);
   const [selectedChoreForProgress, setSelectedChoreForProgress] = useState<Chore | null>(null);
-  const [progressValue, setProgressValue] = useState(0);
+  const [completionPhoto, setCompletionPhoto] = useState<string | null>(null);
+  const [showPhotoModal, setShowPhotoModal] = useState<{ visible: boolean; uri: string }>({ visible: false, uri: '' });
   const [showStatusDropdown, setShowStatusDropdown] = useState(false);
   const [showCategoryDropdown, setShowCategoryDropdown] = useState(false);
-  const [showAddChoreModal, setShowAddChoreModal] = useState(false);
   const [showAutoRotationModal, setShowAutoRotationModal] = useState(false);
   
   // NEW: Progressive disclosure state
   const [expandedChoreId, setExpandedChoreId] = useState<string | null>(null);
 
-  // Auto-open AddChoreModal if route param indicates it and user is loaded
+  // ✅ FIX: Helper function to get user name including current user
+  const getUserName = useCallback((userId: string | undefined): string => {
+    if (!userId) return 'Unassigned';
+    
+    // Check if it's the current user
+    if (currentUser && currentUser.id === userId) {
+      return currentUser.name || 'You';
+    }
+    
+    // Check friends list
+    const friend = friends.find(f => f.id === userId);
+    if (friend) {
+      return friend.name || 'Unknown';
+    }
+    
+    // Fallback: if the user appears in any group, label generically as a group member
+    if (groups.some(group => group.members.includes(userId))) {
+      return 'Group Member';
+    }
+    
+    return 'Unknown';
+  }, [currentUser, friends, groups]);
+
+  const handleAddChore = useCallback(() => {
+    navigation.navigate('ChoreCreate');
+  }, [navigation]);
+
+  const handleOpenChoreDetail = useCallback((choreId: string) => {
+    (navigation as any).navigate('ChoreDetail', { choreId });
+  }, [navigation]);
+
+  const handleEditChore = useCallback((choreId: string) => {
+    (navigation as any).navigate('EditChore', { choreId });
+  }, [navigation]);
+
+  // Create a safe, filtered version of chores once to prevent crashes from bad data
+  const safeChores = useMemo(() => Array.isArray(chores) ? chores.filter(Boolean) : [], [chores]);
+
+  // Auto-open ChoreCreate if route param indicates it and user is loaded
   useEffect(() => {
     if (route.params?.openAdd && currentUser) {
       navigation.navigate('ChoreCreate');
     }
   }, [route.params?.openAdd, currentUser, navigation]);
 
-  // Ensure friends are loaded from Firebase
+  // Ensure friends are loaded from Firebase and subscribe to updates
   useEffect(() => {
-    if (currentUser && friends.length === 0) {
-      loadFriendsFromFirebase();
-    }
-  }, [currentUser, friends.length, loadFriendsFromFirebase]);
-
-  // Enhanced Analytics with better calculations - Unified task view (Memoized)
+    if (!currentUser?.id) return;
+    
+    // Load friends initially
+    loadFriendsFromFirebase();
+    
+    // Subscribe to real-time friend request updates
+    const unsubscribe = subscribeToFriendRequests(currentUser.id);
+    
+    return unsubscribe;
+  }, [currentUser?.id, loadFriendsFromFirebase, subscribeToFriendRequests]);
+    
+  // ✅ SECURITY: Enhanced Analytics - Unified task view using authenticated userId
   const allMyTasks = useMemo(() => {
-    return chores.filter(chore => 
-      chore.assignedTo === currentUser?.id || 
-      chore.createdBy === currentUser?.id ||
-      (chore.groupId && groups.find(g => g.id === chore.groupId)?.members.includes(currentUser?.id || ''))
+    if (!userId) return []; // No tasks shown if not authenticated
+    // This now uses `safeChores` which has been cleaned of null/undefined entries
+    return safeChores.filter(chore => 
+      chore.assignedTo === userId || 
+      chore.createdBy === userId ||
+      (chore.groupId && groups.find(g => g.id === chore.groupId)?.members.includes(userId))
     );
-  }, [chores, currentUser?.id, groups]);
+  }, [safeChores, userId, groups]); // ✅ SECURITY: Use authenticated userId
   
   // Enhanced filtering with better search (Memoized)
   const getFilteredChores = useCallback((choreList: Chore[]) => {
@@ -99,13 +159,13 @@ const ChoresScreen = memo(function ChoresScreen() {
   const filteredTasks = getFilteredChores(allMyTasks);
 
   // Enhanced Analytics with detailed breakdown
-  const totalPoints = chores.reduce((sum, chore) => sum + chore.points, 0);
-  const completedPoints = chores.filter(chore => chore.status === 'completed').reduce((sum, chore) => sum + chore.points, 0);
+  const totalPoints = safeChores.reduce((sum, chore) => sum + chore.points, 0);
+  const completedPoints = safeChores.filter(chore => chore.status === 'completed').reduce((sum, chore) => sum + chore.points, 0);
   const completionRate = totalPoints > 0 ? Math.round((completedPoints / totalPoints) * 100) : 0;
   
   // Enhanced leaderboard with better calculations
   const userStats = friends.map(friend => {
-    const userChores = chores.filter(chore => chore.assignedTo === friend.id);
+    const userChores = safeChores.filter(chore => chore.assignedTo === friend.id);
     const completedChores = userChores.filter(chore => chore.status === 'completed');
     const totalPoints = completedChores.reduce((sum, chore) => sum + chore.points, 0);
     
@@ -122,15 +182,23 @@ const ChoresScreen = memo(function ChoresScreen() {
 
   // Enhanced current user stats
   const currentUserStats = {
-    totalPoints: chores.filter(chore => chore.assignedTo === currentUser?.id && chore.status === 'completed').reduce((sum, chore) => sum + chore.points, 0),
-    completedChores: chores.filter(chore => chore.assignedTo === currentUser?.id && chore.status === 'completed').length,
-    totalChores: chores.filter(chore => chore.assignedTo === currentUser?.id).length,
+    totalPoints: safeChores.filter(chore => chore.assignedTo === currentUser?.id && chore.status === 'completed').reduce((sum, chore) => sum + chore.points, 0),
+    completedChores: safeChores.filter(chore => chore.assignedTo === currentUser?.id && chore.status === 'completed').length,
+    totalChores: safeChores.filter(chore => chore.assignedTo === currentUser?.id).length,
     rank: userStats.findIndex(user => user.id === currentUser?.id) + 1,
-    averagePoints: chores.filter(chore => chore.assignedTo === currentUser?.id && chore.status === 'completed').length > 0 
-      ? Math.round(chores.filter(chore => chore.assignedTo === currentUser?.id && chore.status === 'completed').reduce((sum, chore) => sum + chore.points, 0) / chores.filter(chore => chore.assignedTo === currentUser?.id && chore.status === 'completed').length)
+    averagePoints: safeChores.filter(chore => chore.assignedTo === currentUser?.id && chore.status === 'completed').length > 0 
+      ? Math.round(safeChores.filter(chore => chore.assignedTo === currentUser?.id && chore.status === 'completed').reduce((sum, chore) => sum + chore.points, 0) / safeChores.filter(chore => chore.assignedTo === currentUser?.id && chore.status === 'completed').length)
       : 0
   };
 
+  // Load chores once when this screen is focused (no long-lived listeners)
+  useFocusEffect(
+    React.useCallback(() => {
+      if (!userId) return () => {};
+      useChoreStore.getState().loadChoresFromFirebase(userId);
+      return () => {};
+    }, [userId])
+  );
 
   // Enhanced status colors with better visual feedback
   const getStatusColor = (status: string) => {
@@ -144,8 +212,8 @@ const ChoresScreen = memo(function ChoresScreen() {
   };
 
   // Enhanced status icons
-  const getStatusIcon = (status: string): keyof typeof Ionicons.glyphMap => {
-    const icons: Record<string, keyof typeof Ionicons.glyphMap> = {
+  const getStatusIcon = (status: string): string => {
+    const icons: Record<string, string> = {
       pending: 'time',
       in_progress: 'play',
       completed: 'checkmark-circle',
@@ -156,7 +224,7 @@ const ChoresScreen = memo(function ChoresScreen() {
 
   // Enhanced chore completion with better feedback
   const handleCompleteChore = (choreId: string) => {
-    const chore = chores.find(c => c.id === choreId);
+    const chore = safeChores.find(c => c.id === choreId);
     if (!chore) return;
 
     Alert.alert(
@@ -169,7 +237,8 @@ const ChoresScreen = memo(function ChoresScreen() {
           style: 'default',
           onPress: async () => {
             try {
-              await completeChore(choreId, currentUser?.id || '');
+              if (!userId) return; // ✅ SECURITY: Require authentication
+              await completeChore(choreId, userId); // ✅ SECURITY: Use authenticated userId
               
               // Enhanced success feedback
               const pointsEarned = chore.points;
@@ -193,15 +262,6 @@ const ChoresScreen = memo(function ChoresScreen() {
     );
   };
 
-  // Enhanced edit chore functionality
-  const handleEditChore = (choreId: string) => {
-    const chore = chores.find(c => c.id === choreId);
-    if (!chore) return;
-    
-    // Navigate to EditChoreScreen with the chore ID
-    (navigation as any).navigate('EditChore', { choreId });
-  };
-
   // Enhanced delete chore with better confirmation
   const handleDeleteChore = (choreId: string, choreTitle: string) => {
     Alert.alert(
@@ -223,7 +283,7 @@ const ChoresScreen = memo(function ChoresScreen() {
 
   // Enhanced reassign chore functionality
   const handleReassignChore = (choreId: string, currentAssignee: string) => {
-    const chore = chores.find(c => c.id === choreId);
+    const chore = safeChores.find(c => c.id === choreId);
     if (!chore) return;
 
     const availableMembers = friends.filter(friend => friend.id !== currentAssignee);
@@ -249,28 +309,52 @@ const ChoresScreen = memo(function ChoresScreen() {
     );
   };
 
-  // Enhanced grab task claiming
-  const handleClaimGrabTask = (choreId: string) => {
-    const chore = chores.find(c => c.id === choreId);
-    if (!chore) return;
 
+
+
+  // Enhanced completion tracking
+  const handleMarkComplete = (chore: Chore) => {
+    setSelectedChoreForProgress(chore);
+    setCompletionPhoto(null);
+    setShowCompletionModal(true);
+  };
+
+  const handleCompleteTask = () => {
+    if (!selectedChoreForProgress) return;
+
+    // Complete the task
+    if (!userId) return; // ✅ SECURITY: Require authentication
+    completeChore(selectedChoreForProgress.id, userId); // ✅ SECURITY: Use authenticated userId
+    
+    // Show success message
+    Alert.alert('🎉 Task Completed!', `Great job! You've completed "${selectedChoreForProgress.title}".`);
+    
+    // Close modal
+    setShowCompletionModal(false);
+    setSelectedChoreForProgress(null);
+    setCompletionPhoto(null);
+  };
+
+  const handleClaimGrabTask = (choreId: string) => {
+    if (!userId) { // ✅ SECURITY: Use authenticated userId
+      Alert.alert('Error', 'Please log in to claim tasks');
+      return;
+    }
+    
     Alert.alert(
       'Claim Task',
-      `Are you sure you want to claim "${chore.title}"?\n\nPoints: ${chore.points}\nCategory: ${chore.category}`,
+      'Are you sure you want to claim this task? You will be responsible for completing it.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Claim',
           onPress: async () => {
             try {
-              await claimGrabTask(choreId, currentUser?.id || '');
-              Alert.alert('Task Claimed!', `You've successfully claimed "${chore.title}". You can now start working on it.`);
-            } catch {
-              Alert.alert(
-                'Claim Failed', 
-                'Unable to claim this task. Please try again or contact support if the issue persists.',
-                [{ text: 'OK' }]
-              );
+              if (!userId) return; // ✅ SECURITY: Require authentication
+              await claimGrabTask(choreId, userId); // ✅ SECURITY: Use authenticated userId
+              Alert.alert('✅ Task Claimed!', 'You have successfully claimed this task. Good luck!');
+            } catch (error) {
+              Alert.alert('Error', 'Failed to claim task. Please try again.');
             }
           }
         }
@@ -278,28 +362,21 @@ const ChoresScreen = memo(function ChoresScreen() {
     );
   };
 
-  // Enhanced grab task acceptance
   const handleAcceptGrabTask = (choreId: string) => {
-    const chore = chores.find(c => c.id === choreId);
-    if (!chore) return;
-
     Alert.alert(
       'Accept Task',
-      `Are you ready to accept "${chore.title}"?\n\nThis will mark the task as ready to complete.`,
+      'Are you ready to start working on this task?',
       [
-        { text: 'Not Yet', style: 'cancel' },
+        { text: 'Cancel', style: 'cancel' },
         {
           text: 'Accept',
           onPress: async () => {
             try {
-              await acceptGrabTask(choreId, currentUser?.id || '');
-              Alert.alert('Task Accepted!', `"${chore.title}" is now ready for completion.`);
-            } catch {
-              Alert.alert(
-                'Accept Failed', 
-                'Unable to accept this task. Please try again.',
-                [{ text: 'OK' }]
-              );
+              if (!userId) return; // ✅ SECURITY: Require authentication
+              await acceptGrabTask(choreId, userId); // ✅ SECURITY: Use authenticated userId
+              Alert.alert('✅ Task Accepted!', 'You can now start working on this task.');
+            } catch (error) {
+              Alert.alert('Error', 'Failed to accept task. Please try again.');
             }
           }
         }
@@ -307,56 +384,92 @@ const ChoresScreen = memo(function ChoresScreen() {
     );
   };
 
+  const handleAddCompletionPhoto = async () => {
+    try {
+      const hasPermission = await requestMediaLibraryPermissions();
+      
+      if (!hasPermission) {
+        Alert.alert('Permission Required', 'Please allow access to your photo library to add completion proof.');
+        return;
+      }
 
-  // Enhanced progress tracking
-  const handleStartProgress = (chore: Chore) => {
-    setSelectedChoreForProgress(chore);
-    setProgressValue(0);
-    setShowProgressModal(true);
-  };
-
-
-  const handleSaveProgress = () => {
-    if (!selectedChoreForProgress) return;
-
-    const progressPercentage = Math.round((progressValue / 100) * 100);
-    
-    if (progressPercentage >= 100) {
-      // Complete the task
-      completeChore(selectedChoreForProgress.id, currentUser?.id || '');
-      Alert.alert('🎉 Task Completed!', `Great job! You've completed "${selectedChoreForProgress.title}".`);
-    } else {
-      // Update progress
-      updateChore(selectedChoreForProgress.id, { 
-        status: 'in_progress',
-        actualDuration: progressPercentage // Store progress as duration for now
+      const imageUri = await safePickImageFromLibrary({
+        mediaTypes: ['images'],
+        // No forced editing or aspect ratio - use original photo like social media apps
       });
-      Alert.alert('Progress Saved', `You've made ${progressPercentage}% progress on "${selectedChoreForProgress.title}".`);
+
+      if (imageUri && validateImageUri(imageUri)) {
+        setCompletionPhoto(imageUri);
+      } else {
+        Alert.alert('Error', 'Failed to select image. Please try again.');
+      }
+    } catch {
+      Alert.alert('Error', 'Failed to pick image. Please try again.');
     }
-    
-    setShowProgressModal(false);
-    setSelectedChoreForProgress(null);
   };
 
-  // Enhanced date formatting
-  const formatDueDate = (date: Date) => {
-    if (isToday(date)) return 'Today';
-    if (isTomorrow(date)) return 'Tomorrow';
-    if (isYesterday(date)) return 'Yesterday';
-    
-    const daysDiff = differenceInDays(date, new Date());
-    if (daysDiff < 0) return `${Math.abs(daysDiff)} days overdue`;
-    if (daysDiff <= 7) return `Due in ${daysDiff} days`;
-    
-    return format(date, 'MMM dd');
+
+  // Enhanced date parsing + formatting that never throws
+  const coerceToValidDate = (value: any): Date | null => {
+    try {
+      if (!value) return null;
+      if (value instanceof Date) return isNaN(value.getTime()) ? null : value;
+      // Firestore Timestamp support
+      if (typeof value === 'object' && typeof value.toDate === 'function') {
+        const d = value.toDate();
+        return isNaN(d.getTime()) ? null : d;
+      }
+      if (typeof value === 'number') {
+        const d = new Date(value);
+        return isNaN(d.getTime()) ? null : d;
+      }
+      if (typeof value === 'string') {
+        // Try native Date first
+        const d1 = new Date(value);
+        if (!isNaN(d1.getTime())) return d1;
+        // Fallback to ISO parsing
+        const d2 = parseISO(value);
+        return isNaN(d2.getTime()) ? null : d2;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  };
+
+  // Enhanced date formatting (safe)
+  const formatDueDate = (input: any) => {
+    const date = coerceToValidDate(input);
+    if (!date) return 'No due date';
+
+    try {
+      if (isToday(date)) return 'Today';
+      if (isTomorrow(date)) return 'Tomorrow';
+      if (isYesterday(date)) return 'Yesterday';
+
+      const daysDiff = differenceInDays(date, new Date());
+      if (Number.isFinite(daysDiff)) {
+        if (daysDiff < 0) return `${Math.abs(daysDiff)} days overdue`;
+        if (daysDiff <= 7) return `Due in ${daysDiff} days`;
+      }
+
+      return format(date, 'MMM dd');
+    } catch {
+      // Final fallback to a locale string to avoid crashing UI
+      try {
+        return date.toDateString();
+      } catch {
+        return 'No due date';
+      }
+    }
   };
 
   // NEW: Progressive disclosure chore card with ergonomic design
   const renderChoreCard = (chore: Chore, index: number) => {
     const isExpanded = expandedChoreId === chore.id;
-    const isGrabTask = chore.grabStatus && chore.grabStatus !== 'available';
-    const canEdit = chore.createdBy === currentUser?.id;
-    const canDelete = chore.createdBy === currentUser?.id;
+    const isGrabTask = chore.choreType === 'grab';
+    const canEdit = userId && chore.createdBy === userId; // ✅ SECURITY: Use authenticated userId
+    const canDelete = userId && chore.createdBy === userId; // ✅ SECURITY: Use authenticated userId
     
     // Determine primary action based on task status
     const getPrimaryAction = () => {
@@ -364,21 +477,21 @@ const ChoresScreen = memo(function ChoresScreen() {
         if (chore.grabStatus === 'available') {
           return {
             title: 'Claim Task',
-            icon: 'hand-left' as keyof typeof Ionicons.glyphMap,
+            icon: 'hand-left' as any,
             color: colors.accent,
             onPress: () => handleClaimGrabTask(chore.id)
           };
         } else if (chore.grabStatus === 'claimed') {
           return {
             title: 'Accept',
-            icon: 'checkmark' as keyof typeof Ionicons.glyphMap,
+            icon: 'checkmark' as any,
             color: colors.success,
             onPress: () => handleAcceptGrabTask(chore.id)
           };
         } else if (chore.grabStatus === 'accepted') {
           return {
             title: 'Complete',
-            icon: 'checkmark-circle' as keyof typeof Ionicons.glyphMap,
+            icon: 'checkmark-circle' as any,
             color: colors.success,
             onPress: () => handleCompleteChore(chore.id)
           };
@@ -387,7 +500,7 @@ const ChoresScreen = memo(function ChoresScreen() {
         if (chore.status === 'pending') {
           return {
             title: 'Start Task',
-            icon: 'play' as keyof typeof Ionicons.glyphMap,
+            icon: 'play' as any,
             color: colors.primary,
             onPress: () => {
               updateChore(chore.id, { status: 'in_progress' });
@@ -396,15 +509,15 @@ const ChoresScreen = memo(function ChoresScreen() {
           };
         } else if (chore.status === 'in_progress') {
           return {
-            title: 'Track Progress',
-            icon: 'trending-up' as keyof typeof Ionicons.glyphMap,
+            title: 'Mark Complete',
+            icon: 'trending-up' as any,
             color: colors.accent,
-            onPress: () => handleStartProgress(chore)
+            onPress: () => handleMarkComplete(chore)
           };
         } else if (chore.status !== 'completed') {
           return {
             title: 'Complete',
-            icon: 'checkmark-circle' as keyof typeof Ionicons.glyphMap,
+            icon: 'checkmark-circle' as any,
             color: colors.success,
             onPress: () => handleCompleteChore(chore.id)
           };
@@ -423,7 +536,7 @@ const ChoresScreen = memo(function ChoresScreen() {
       >
         <BoldCard
           color={colors.surface}
-          onPress={() => setExpandedChoreId(isExpanded ? null : chore.id)}
+          onPress={() => handleOpenChoreDetail(chore.id)}
           style={{ 
             padding: 12,
             borderLeftWidth: 4,
@@ -443,7 +556,7 @@ const ChoresScreen = memo(function ChoresScreen() {
                   justifyContent: 'center',
                   marginRight: 8
                 }}>
-                  <Ionicons name={getStatusIcon(chore.status)} size={16} color={getStatusColor(chore.status)} />
+                <AppIcon name={getStatusIcon(chore.status) as any} size={16} color={getStatusColor(chore.status)} />
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={{
@@ -476,7 +589,7 @@ const ChoresScreen = memo(function ChoresScreen() {
               
               {/* Due Date and Priority */}
               <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
-                <Ionicons name="calendar" size={14} color={colors.textTertiary} />
+                <AppIcon name={'calendar' as any} size={14} color={colors.textTertiary} />
                 <Text style={{
                   fontSize: 12,
                   color: colors.textTertiary,
@@ -499,8 +612,8 @@ const ChoresScreen = memo(function ChoresScreen() {
                 justifyContent: 'center'
               }}
             >
-              <Ionicons 
-                name={isExpanded ? 'chevron-up' : 'chevron-down'} 
+              <AppIcon 
+                name={(isExpanded ? 'chevron-up' : 'chevron-down') as any} 
                 size={16} 
                 color={colors.textSecondary} 
               />
@@ -569,7 +682,7 @@ const ChoresScreen = memo(function ChoresScreen() {
                 </View>
 
                 {/* Advanced Actions Row */}
-                {chore.assignedTo !== currentUser?.id && (
+                {userId && chore.assignedTo !== userId && ( // ✅ SECURITY: Use authenticated userId
                   <View style={{ flexDirection: 'row', gap: 8 }}>
                     <View style={{ flex: 1 }}>
                       <BoldActionButton
@@ -586,13 +699,7 @@ const ChoresScreen = memo(function ChoresScreen() {
                         title="View Details"
                         icon="information-circle"
                         color={colors.accent}
-                        onPress={() => {
-                          Alert.alert(
-                            'Task Details',
-                            `Title: ${chore.title}\nDescription: ${chore.description || 'No description'}\nCategory: ${chore.category}\nPoints: ${chore.points}\nStatus: ${chore.status}\nDue: ${formatDueDate(chore.dueDate || new Date())}`,
-                            [{ text: 'OK' }]
-                          );
-                        }}
+                        onPress={() => handleOpenChoreDetail(chore.id)}
                         size="small"
                         fullWidth
                       />
@@ -610,7 +717,7 @@ const ChoresScreen = memo(function ChoresScreen() {
                 borderColor: colors.border
               }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
-                  <Ionicons name="information-circle" size={16} color={colors.textSecondary} />
+                  <AppIcon name={'information-circle' as any} size={16} color={colors.textSecondary} />
                   <Text style={{
                     fontSize: 14,
                     fontWeight: '600',
@@ -630,7 +737,7 @@ const ChoresScreen = memo(function ChoresScreen() {
                     paddingVertical: 4
                   }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                      <Ionicons name="person" size={14} color={colors.textTertiary} />
+                      <AppIcon name={'person' as any} size={14} color={colors.textTertiary} />
                       <Text style={{ 
                         fontSize: 12, 
                         color: colors.textTertiary, 
@@ -645,7 +752,7 @@ const ChoresScreen = memo(function ChoresScreen() {
                       color: colors.textPrimary,
                       fontWeight: '600'
                     }}>
-                      {friends.find(f => f.id === chore.assignedTo)?.name || 'Unknown'}
+                      {getUserName(chore.assignedTo)}
                     </Text>
                   </View>
                   
@@ -656,7 +763,7 @@ const ChoresScreen = memo(function ChoresScreen() {
                     paddingVertical: 4
                   }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                      <Ionicons name="create" size={14} color={colors.textTertiary} />
+                      <AppIcon name={'create' as any} size={14} color={colors.textTertiary} />
                       <Text style={{ 
                         fontSize: 12, 
                         color: colors.textTertiary, 
@@ -671,7 +778,7 @@ const ChoresScreen = memo(function ChoresScreen() {
                       color: colors.textPrimary,
                       fontWeight: '600'
                     }}>
-                      {friends.find(f => f.id === chore.createdBy)?.name || 'Unknown'}
+                      {getUserName(chore.createdBy)}
                     </Text>
                   </View>
                   
@@ -682,7 +789,7 @@ const ChoresScreen = memo(function ChoresScreen() {
                     paddingVertical: 4
                   }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                      <Ionicons name="time" size={14} color={colors.textTertiary} />
+                      <AppIcon name={'time' as any} size={14} color={colors.textTertiary} />
                       <Text style={{ 
                         fontSize: 12, 
                         color: colors.textTertiary, 
@@ -713,7 +820,7 @@ const ChoresScreen = memo(function ChoresScreen() {
                     borderTopColor: colors.border
                   }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                      <Ionicons name="flag" size={14} color={colors.textTertiary} />
+                      <AppIcon name={'flag' as any} size={14} color={colors.textTertiary} />
                       <Text style={{ 
                         fontSize: 12, 
                         color: colors.textTertiary, 
@@ -743,6 +850,59 @@ const ChoresScreen = memo(function ChoresScreen() {
                   </View>
                 </View>
               </View>
+
+              {/* Task Photo Section */}
+              {chore.photo && (
+                <View style={{
+                  backgroundColor: colors.surfaceVariant,
+                  borderRadius: 12,
+                  padding: 16,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  marginTop: 12
+                }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
+                    <AppIcon name={'camera' as any} size={16} color={colors.textSecondary} />
+                    <Text style={{
+                      fontSize: 14,
+                      fontWeight: '600',
+                      color: colors.textPrimary,
+                      marginLeft: 8
+                    }}>
+                      Task Photo
+                    </Text>
+                  </View>
+                  
+                  <Pressable
+                    onPress={() => setShowPhotoModal({ visible: true, uri: chore.photo! })}
+                    style={{
+                      borderRadius: 8,
+                      overflow: 'hidden',
+                      backgroundColor: colors.surface
+                    }}
+                  >
+                    <Image
+                      source={{ uri: chore.photo }}
+                      style={{
+                        width: '100%',
+                        height: 120,
+                        backgroundColor: colors.surfaceVariant
+                      }}
+                      resizeMode="cover"
+                    />
+                    <View style={{
+                      position: 'absolute',
+                      top: 8,
+                      right: 8,
+                      backgroundColor: 'rgba(0, 0, 0, 0.6)',
+                      borderRadius: 16,
+                      padding: 4
+                    }}>
+                      <AppIcon name={'expand' as any} size={16} color="white" />
+                    </View>
+                  </Pressable>
+                </View>
+              )}
             </Animated.View>
           )}
         </BoldCard>
@@ -755,14 +915,14 @@ const ChoresScreen = memo(function ChoresScreen() {
     {
       title: "Add Task",
       subtitle: "Create new chore",
-      icon: "add-circle" as keyof typeof Ionicons.glyphMap,
+      icon: 'add-circle' as any,
       color: colors.primary,
       onPress: () => navigation.navigate('ChoreCreate')
     },
     {
       title: "Quick Add",
       subtitle: "Common chores",
-      icon: "flash" as keyof typeof Ionicons.glyphMap,
+      icon: 'flash' as any,
       color: colors.accent,
       onPress: () => {
         // Show quick chore suggestions
@@ -800,32 +960,31 @@ const ChoresScreen = memo(function ChoresScreen() {
   ];
 
   // Close dropdowns when tapping outside
-  const closeDropdowns = () => {
-    setShowStatusDropdown(false);
-    setShowCategoryDropdown(false);
-  };
 
   return (
-    <ListLayout pageContext="Chores" topBarType="chore" topBarProps={{
-      showAddButton: true,
-      showFilterButton: true,
-      showCalendarButton: true,
-      showProgress: true,
-      completedCount: chores.filter(c => c.status === 'completed').length,
-      totalCount: chores.length,
-      onAddPress: () => setShowAddModal(true),
-      onFilterPress: () => {/* Add filter logic */},
-      onCalendarPress: () => {/* Add calendar logic */}
-    }}>
-
-      <Pressable style={{ flex: 1 }} onPress={closeDropdowns}>
-        <ScrollView showsVerticalScrollIndicator={false}>
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <TopBar 
+        variant="home"
+        title="Chores"
+        pageContext="Chores"
+        rightIcon="add"
+        onRightPress={handleAddChore}
+      />
+      
+      <ScrollView 
+        style={{ flex: 1 }}
+        contentContainerStyle={{ 
+          padding: 16,
+          paddingBottom: Math.max(140, (insets?.bottom || 0) + 120)
+        }}
+        showsVerticalScrollIndicator={false}
+      >
       {/* Quick Actions - Primary actions for task management */}
-      <View style={{ marginBottom: 16 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
-          <Ionicons name="flash" size={18} color={colors.primary} />
+      <View style={{ marginBottom: 24 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 16 }}>
+          <AppIcon name={'flash' as any} size={20} color={colors.primary} />
           <Text style={{
-            fontSize: 16,
+            fontSize: 18,
             fontWeight: '700',
             color: colors.textPrimary,
             marginLeft: 8
@@ -833,60 +992,92 @@ const ChoresScreen = memo(function ChoresScreen() {
             Quick Actions
           </Text>
         </View>
-        <View style={{ flexDirection: 'row', gap: 12, justifyContent: 'center' }}>
-          {quickActions.map((action, index) => (
-            <Pressable
-              key={index}
-              onPress={action.onPress}
-              style={{
-                flex: 1,
-                maxWidth: 150,
-                backgroundColor: action.color,
-                borderRadius: 12,
-                padding: 16,
-                alignItems: 'center',
-                justifyContent: 'center',
-                minHeight: 70,
-                borderWidth: 1,
-                borderColor: action.color + '40',
-                shadowColor: action.color,
-                shadowOffset: { width: 0, height: 2 },
-                shadowOpacity: 0.1,
-                shadowRadius: 4,
-                elevation: 2
-              }}
-            >
-              <Ionicons name={action.icon} size={20} color="white" />
-              <Text style={{
-                fontSize: 12,
-                fontWeight: '600',
-                color: 'white',
-                marginTop: 8,
-                textAlign: 'center',
-                lineHeight: 16
-              }}>
-                {action.title}
-              </Text>
-              <Text style={{
-                fontSize: 10,
-                color: 'rgba(255,255,255,0.8)',
-                textAlign: 'center',
-                marginTop: 2,
-                lineHeight: 12
-              }}>
-                {action.subtitle}
-              </Text>
-            </Pressable>
-          ))}
+        
+        <View style={{ flexDirection: 'row', gap: 12 }}>
+          <Pressable
+            onPress={handleAddChore}
+            style={{
+              flex: 1,
+              backgroundColor: colors.primary,
+              borderRadius: 16,
+              padding: 20,
+              alignItems: 'center',
+              justifyContent: 'center',
+              minHeight: 100,
+              shadowColor: colors.primary,
+              shadowOffset: { width: 0, height: 4 },
+              shadowOpacity: 0.15,
+              shadowRadius: 8,
+              elevation: 4
+            }}
+          >
+            <AppIcon name={'add-circle' as any} size={32} color="white" />
+            <Text style={{
+              fontSize: 16,
+              fontWeight: '700',
+              color: 'white',
+              marginTop: 8,
+              textAlign: 'center'
+            }}>
+              Add Task
+            </Text>
+            <Text style={{
+              fontSize: 12,
+              color: 'white',
+              opacity: 0.9,
+              marginTop: 4,
+              textAlign: 'center'
+            }}>
+              Create new chore
+            </Text>
+          </Pressable>
+          
+          <Pressable
+            onPress={() => setShowAutoRotationModal(true)}
+            style={{
+              flex: 1,
+              backgroundColor: colors.secondary,
+              borderRadius: 16,
+              padding: 20,
+              alignItems: 'center',
+              justifyContent: 'center',
+              minHeight: 100,
+              shadowColor: colors.secondary,
+              shadowOffset: { width: 0, height: 4 },
+              shadowOpacity: 0.15,
+              shadowRadius: 8,
+              elevation: 4
+            }}
+          >
+            <AppIcon name={'flash' as any} size={32} color="white" />
+            <Text style={{
+              fontSize: 16,
+              fontWeight: '700',
+              color: 'white',
+              marginTop: 8,
+              textAlign: 'center'
+            }}>
+              Quick Add
+            </Text>
+            <Text style={{
+              fontSize: 12,
+              color: 'white',
+              opacity: 0.9,
+              marginTop: 4,
+              textAlign: 'center'
+            }}>
+              Common chores
+            </Text>
+          </Pressable>
         </View>
       </View>
 
       {/* Enhanced Stats Cards - Better visual hierarchy */}
-      <View style={{ marginBottom: 16 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
-          <Ionicons name="analytics" size={18} color={colors.accent} />
+      <View style={{ marginBottom: 24 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 16 }}>
+          <AppIcon name={'analytics' as any} size={20} color={colors.accent} />
           <Text style={{
-            fontSize: 16,
+            fontSize: 18,
             fontWeight: '700',
             color: colors.textPrimary,
             marginLeft: 8
@@ -895,7 +1086,7 @@ const ChoresScreen = memo(function ChoresScreen() {
           </Text>
         </View>
         
-        <View style={{ flexDirection: 'row', gap: 8 }}>
+        <View style={{ flexDirection: 'row', gap: 12 }}>
           <View style={{ flex: 1 }}>
             <Pressable
               onPress={() => {
@@ -928,7 +1119,7 @@ const ChoresScreen = memo(function ChoresScreen() {
                 justifyContent: 'center',
                 marginBottom: 8
               }}>
-                <Ionicons name="trophy" size={20} color={colors.success} />
+                <AppIcon name={'trophy' as any} size={20} color={colors.success} />
               </View>
               <Text style={{
                 fontSize: 20,
@@ -981,7 +1172,7 @@ const ChoresScreen = memo(function ChoresScreen() {
                 justifyContent: 'center',
                 marginBottom: 8
               }}>
-                <Ionicons name="star" size={20} color={colors.warning} />
+                <AppIcon name={'star' as any} size={20} color={colors.warning} />
               </View>
               <Text style={{
                 fontSize: 20,
@@ -1038,7 +1229,7 @@ const ChoresScreen = memo(function ChoresScreen() {
                 justifyContent: 'center',
                 marginBottom: 8
               }}>
-                <Ionicons name="medal" size={20} color={colors.accent} />
+                <AppIcon name={'medal' as any} size={20} color={colors.accent} />
               </View>
               <Text style={{
                 fontSize: 20,
@@ -1087,7 +1278,7 @@ const ChoresScreen = memo(function ChoresScreen() {
                 }}
               >
                 <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                  <Ionicons name="help-circle" size={16} color={colors.textSecondary} />
+                <AppIcon name={'help-circle' as any} size={16} color={colors.textSecondary} />
                   <Text style={{
                     fontSize: 14,
                     color: colors.textPrimary,
@@ -1096,7 +1287,7 @@ const ChoresScreen = memo(function ChoresScreen() {
                     {selectedFilter === 'all' ? 'All Status' : selectedFilter.replace('_', ' ')}
                   </Text>
                 </View>
-                <Ionicons name={showStatusDropdown ? "chevron-up" : "chevron-down"} size={16} color={colors.textSecondary} />
+                <AppIcon name={(showStatusDropdown ? 'chevron-up' : 'chevron-down') as any} size={16} color={colors.textSecondary} />
               </Pressable>
               
               {/* Status Dropdown */}
@@ -1156,7 +1347,7 @@ const ChoresScreen = memo(function ChoresScreen() {
                 }}
               >
                 <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                  <Ionicons name="list" size={16} color={colors.textSecondary} />
+                <AppIcon name={'list' as any} size={16} color={colors.textSecondary} />
                   <Text style={{
                     fontSize: 14,
                     color: colors.textPrimary,
@@ -1165,7 +1356,7 @@ const ChoresScreen = memo(function ChoresScreen() {
                     {selectedCategory === 'all' ? 'All Categories' : selectedCategory}
                   </Text>
                 </View>
-                <Ionicons name={showCategoryDropdown ? "chevron-up" : "chevron-down"} size={16} color={colors.textSecondary} />
+                <AppIcon name={(showCategoryDropdown ? 'chevron-up' : 'chevron-down') as any} size={16} color={colors.textSecondary} />
               </Pressable>
               
               {/* Category Dropdown */}
@@ -1215,13 +1406,17 @@ const ChoresScreen = memo(function ChoresScreen() {
       {/* Tasks Section - Progressive disclosure */}
       <View style={{ marginBottom: 24 }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-          <Text style={{
-            fontSize: 18,
-            fontWeight: '700',
-            color: colors.textPrimary
-          }}>
-            My Tasks ({filteredTasks.length})
-          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <AppIcon name={'list' as any} size={20} color={colors.primary} />
+            <Text style={{
+              fontSize: 18,
+              fontWeight: '700',
+              color: colors.textPrimary,
+              marginLeft: 8
+            }}>
+              My Tasks ({filteredTasks.length})
+            </Text>
+          </View>
           <Pressable
             onPress={() => setShowCompleted(!showCompleted)}
             style={{
@@ -1254,7 +1449,7 @@ const ChoresScreen = memo(function ChoresScreen() {
             borderWidth: 1,
             borderColor: colors.border
           }}>
-            <Ionicons name="list" size={48} color={colors.textTertiary} />
+            <AppIcon name={'list' as any} size={48} color={colors.textTertiary} />
             <Text style={{
               fontSize: 16,
               fontWeight: '600',
@@ -1297,14 +1492,13 @@ const ChoresScreen = memo(function ChoresScreen() {
         )}
       </View>
         </ScrollView>
-      </Pressable>
 
-      {/* Progress Modal - Enhanced UX */}
+      {/* Completion Modal - Enhanced UX */}
       <Modal
-        visible={showProgressModal}
+        visible={showCompletionModal}
         animationType="slide"
         transparent={true}
-        onRequestClose={() => setShowProgressModal(false)}
+        onRequestClose={() => setShowCompletionModal(false)}
       >
         <View style={{
           flex: 1,
@@ -1315,9 +1509,9 @@ const ChoresScreen = memo(function ChoresScreen() {
           <BoldCard
             color={colors.modal}
             style={{
-              width: '80%',
+              width: '85%',
               alignItems: 'center',
-              padding: 16 // Reduced from 24 for better screen utilization
+              padding: 20
             }}
           >
             <Text style={{
@@ -1327,84 +1521,156 @@ const ChoresScreen = memo(function ChoresScreen() {
               marginBottom: 16,
               textAlign: 'center'
             }}>
-              Track Progress for "{selectedChoreForProgress?.title}"
+              Complete "{selectedChoreForProgress?.title}"
             </Text>
-            
-            <View style={{ 
-              width: '100%', 
-              height: 12, 
-              backgroundColor: colors.surfaceVariant, 
-              borderRadius: 6, 
-              overflow: 'hidden',
-              marginBottom: 16
-            }}>
-              <View style={{ 
-                width: `${progressValue}%`, 
-                height: '100%', 
-                backgroundColor: colors.accent, 
-                borderRadius: 6 
-              }} />
-            </View>
             
             <Text style={{
               fontSize: 16,
-              fontWeight: '600',
-              color: colors.textPrimary,
-              marginBottom: 20
+              color: colors.textSecondary,
+              marginBottom: 20,
+              textAlign: 'center'
             }}>
-              {progressValue}%
+              Confirm that you've finished this task
             </Text>
-            
-            <View style={{ flexDirection: 'row', marginBottom: 20, gap: 12 }}>
-              <BoldActionButton
-                title=""
-                icon="arrow-back"
-                color={colors.info}
-                onPress={() => setProgressValue(prev => Math.max(0, prev - 10))}
-                size="small"
-              />
-              <BoldActionButton
-                title=""
-                icon="arrow-forward"
-                color={colors.info}
-                onPress={() => setProgressValue(prev => Math.min(100, prev + 10))}
-                size="small"
-              />
-            </View>
-            
-            <BoldActionButton
-              title="Save Progress"
-              icon="save"
-              color={colors.accent}
-              onPress={handleSaveProgress}
-              size="medium"
-            />
-            
-            <Pressable
-              onPress={() => setShowProgressModal(false)}
-              style={{
-                paddingVertical: 12,
-                paddingHorizontal: 16, // Reduced from 24 for better screen utilization
-                borderRadius: 12,
-                borderWidth: 1,
-                borderColor: colors.border
-              }}
-            >
+
+            {/* Completion Photo Section */}
+            <View style={{ width: '100%', marginBottom: 20 }}>
               <Text style={{
                 fontSize: 14,
-                fontWeight: '500',
-                color: colors.textSecondary,
+                fontWeight: '600',
+                color: colors.textPrimary,
+                marginBottom: 8,
                 textAlign: 'center'
               }}>
-                Cancel
+                Add proof photo (optional)
               </Text>
-            </Pressable>
+              
+              {completionPhoto ? (
+                <View style={{ position: 'relative', marginBottom: 12 }}>
+                  <Image
+                    source={{ uri: completionPhoto }}
+                    style={{
+                      width: '100%',
+                      height: 150,
+                      borderRadius: 12,
+                      backgroundColor: colors.surfaceVariant
+                    }}
+                    resizeMode="cover"
+                  />
+                  <Pressable
+                    onPress={() => setCompletionPhoto(null)}
+                    style={{
+                      position: 'absolute',
+                      top: 8,
+                      right: 8,
+                      backgroundColor: 'rgba(0, 0, 0, 0.7)',
+                      borderRadius: 20,
+                      width: 32,
+                      height: 32,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <AppIcon name={'close' as any} size={20} color="white" />
+                  </Pressable>
+                </View>
+              ) : (
+                <Pressable
+                  onPress={handleAddCompletionPhoto}
+                  style={{
+                    backgroundColor: colors.surfaceVariant,
+                    borderRadius: 12,
+                    padding: 16,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    borderWidth: 2,
+                    borderColor: colors.border,
+                    borderStyle: 'dashed',
+                    minHeight: 80
+                  }}
+                >
+                  <AppIcon name={'camera' as any} size={24} color={colors.textSecondary} />
+                  <Text style={{
+                    fontSize: 14,
+                    color: colors.textSecondary,
+                    marginTop: 4,
+                    textAlign: 'center'
+                  }}>
+                    Tap to add photo
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+            
+            <View style={{ flexDirection: 'row', gap: 12, width: '100%' }}>
+              <BoldActionButton
+                title="Cancel"
+                icon="close"
+                color={colors.surfaceVariant}
+                onPress={() => setShowCompletionModal(false)}
+                size="medium"
+                style={{ flex: 1 }}
+              />
+              <BoldActionButton
+                title="Mark Complete"
+                icon="checkmark-circle"
+                color={colors.success}
+                onPress={handleCompleteTask}
+                size="medium"
+                style={{ flex: 1 }}
+              />
+            </View>
           </BoldCard>
         </View>
       </Modal>
-
-      {/* Add Chore Modal replaced by wizard screen */}
-
+      
+      {/* Photo Modal - Smooth Transition */}
+      <Modal
+        visible={showPhotoModal.visible}
+        animationType="fade"
+        transparent={true}
+        onRequestClose={() => setShowPhotoModal({ visible: false, uri: '' })}
+      >
+        <View style={{
+          flex: 1,
+          backgroundColor: 'rgba(0,0,0,0.9)',
+          justifyContent: 'center',
+          alignItems: 'center',
+        }}>
+          <Pressable
+            style={{ flex: 1, width: '100%', justifyContent: 'center', alignItems: 'center' }}
+            onPress={() => setShowPhotoModal({ visible: false, uri: '' })}
+          >
+            <Image
+              source={{ uri: showPhotoModal.uri }}
+              style={{
+                width: '90%',
+                height: '70%',
+                borderRadius: 12,
+              }}
+              resizeMode="contain"
+            />
+          </Pressable>
+          
+          <Pressable
+            onPress={() => setShowPhotoModal({ visible: false, uri: '' })}
+            style={{
+              position: 'absolute',
+              top: 50,
+              right: 20,
+              backgroundColor: 'rgba(0, 0, 0, 0.7)',
+              borderRadius: 20,
+              width: 40,
+              height: 40,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <AppIcon name={'close' as any} size={24} color="white" />
+          </Pressable>
+        </View>
+      </Modal>
+      
       {/* Auto-Rotation Modal */}
       <Modal
         visible={showAutoRotationModal}
@@ -1412,11 +1678,12 @@ const ChoresScreen = memo(function ChoresScreen() {
         presentationStyle="pageSheet"
       >
         <ChoreAutoRotationManager
-          groupId={currentUser?.id || ''} // Using user ID as group ID for now
+          groupId={userId || ''} // ✅ SECURITY: Use authenticated userId
           onClose={() => setShowAutoRotationModal(false)}
         />
       </Modal>
-    </ListLayout>
+      
+    </View>
   );
 });
 

@@ -2,7 +2,8 @@ import React, { useState } from "react";
 import { View, Text, Pressable, ActivityIndicator, Alert } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../context/ThemeContext";
-import dataExportService from "../services/dataExportService";
+import { dataExportService } from "../utils/dataExport";
+import { billchopService } from "../services/facade/billchopService";
 
 interface DataExportActionsProps {
   userId: string;
@@ -20,7 +21,8 @@ export function DataExportActions({ userId }: DataExportActionsProps) {
     }
     setIsExportingCsv(true);
     try {
-      const result = await dataExportService.exportExpenses(userId, { format: "csv" });
+      const expenses = await billchopService.expenses.list(userId);
+      const result = await dataExportService.exportExpenses(expenses, "CSV");
       if (!result.success) {
         Alert.alert("Export Failed", result.error || "Unknown error.");
       } else {
@@ -40,7 +42,7 @@ export function DataExportActions({ userId }: DataExportActionsProps) {
     }
     setIsExportingPdf(true);
     try {
-      const result = await dataExportService.exportFinancialReport(userId, { format: "pdf" });
+      const result = await dataExportService.exportFinancialReport(userId);
       if (!result.success) {
         Alert.alert("Export Failed", result.error || "Unknown error.");
       } else {

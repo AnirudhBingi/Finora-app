@@ -1,4 +1,14 @@
-import { authService } from '../services/authService';
+/**
+ * Test-only user helper functions
+ * 
+ * These functions are only available in development builds.
+ * In production, they return safe no-op responses.
+ * Dead-code elimination will remove unused test helpers from production bundles.
+ */
+
+// ✅ FIXED: Use profile facade for auth operations
+import { profileService } from '../services/facade/profileService';
+const authService = profileService.auth;
 
 export interface TestUserResult {
   success: boolean;
@@ -7,7 +17,19 @@ export interface TestUserResult {
   error?: string;
 }
 
+/**
+ * Create a test user (development only)
+ * In production builds, this returns a safe error response.
+ */
 export async function createTestUser(): Promise<TestUserResult> {
+  // Guard: Only allow in development
+  if (!__DEV__) {
+    return {
+      success: false,
+      message: 'Test helpers are not available in production builds',
+    };
+  }
+
   const testEmail = `test-${Date.now()}@billchop.com`;
   const testPassword = 'Test123!';
   const testName = 'Test User';
@@ -41,7 +63,19 @@ export async function createTestUser(): Promise<TestUserResult> {
   }
 }
 
+/**
+ * Test sign in (development only)
+ * In production builds, this returns a safe error response.
+ */
 export async function testSignIn(email: string, password: string): Promise<TestUserResult> {
+  // Guard: Only allow in development
+  if (!__DEV__) {
+    return {
+      success: false,
+      message: 'Test helpers are not available in production builds',
+    };
+  }
+
   try {
     console.log('🔄 Testing sign in...');
     console.log('📧 Email:', email);

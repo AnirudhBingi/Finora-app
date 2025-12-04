@@ -169,7 +169,7 @@ export default function SwipeableFeedCard({
         ],
       }}
     >
-      <Pressable onPress={handlePress} activeOpacity={1}>
+      <Pressable onPress={handlePress}>
         <View style={{ position: 'relative' }}>
           {children}
 
@@ -284,7 +284,7 @@ export default function SwipeableFeedCard({
 
 // Swipe Instructions Component
 export function SwipeInstructions() {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
 
   return (
     <View style={{

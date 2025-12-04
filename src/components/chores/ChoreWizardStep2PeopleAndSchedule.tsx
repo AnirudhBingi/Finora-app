@@ -1,7 +1,7 @@
-import React from 'react';
+import React, { useMemo, useCallback } from 'react';
 import { View, Text, Pressable, StyleSheet, ScrollView } from 'react-native';
 import Animated, { FadeInUp } from 'react-native-reanimated';
-import { Ionicons } from '@expo/vector-icons';
+import AppIcon from '../AppIcon';
 import { useTheme } from '../../context/ThemeContext';
 import { SPACING, RADIUS, FONT_SIZES } from '../../constants/designTokens';
 import { ChoreWizardState } from '../../hooks/useChoreWizard';
@@ -14,7 +14,7 @@ interface Props {
   members: Array<{ id: string; name: string }>;
 }
 
-export default function Step2_PeopleAndSchedule({ state, updateField, onNext, onBack, members }: Props) {
+export default React.memo(function Step2_PeopleAndSchedule({ state, updateField, onNext, onBack, members }: Props) {
   const { colors } = useTheme();
 
   const toggleAssignee = (id: string) => {
@@ -27,10 +27,11 @@ export default function Step2_PeopleAndSchedule({ state, updateField, onNext, on
     updateField(state.assignmentMode === 'rotate' ? 'rotationPool' : 'assignees' as any, next as any);
   };
 
+  // ✅ FIX: Update validation to handle optional groupId
   const canNext = (
     (state.assignmentMode === 'single' && state.assignees.length > 0) ||
-    (state.assignmentMode === 'rotate' && state.rotationPool.length >= 2) ||
-    state.assignmentMode === 'grab'
+    (state.assignmentMode === 'rotate' && state.rotationPool.length >= 2 && state.groupId) ||
+    (state.assignmentMode === 'grab' && state.groupId)
   );
 
   const recurrenceSummary = () => {
@@ -73,23 +74,53 @@ export default function Step2_PeopleAndSchedule({ state, updateField, onNext, on
         ))}
       </View>
 
-      <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>{state.assignmentMode === 'rotate' ? 'Rotation Pool' : 'Assignee'}</Text>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-        {members.map(m => {
-          const active = state.assignmentMode === 'rotate' ? state.rotationPool.includes(m.id) : state.assignees.includes(m.id);
-          return (
-            <Pressable key={m.id} onPress={() => toggleAssignee(m.id)} style={[styles.userChip, { borderColor: active ? colors.primary : colors.border, backgroundColor: active ? colors.primary + '20' : 'transparent' }]}>
-              <Ionicons name="person-circle" size={18} color={active ? colors.primary : colors.textSecondary} />
-              <Text style={{ color: active ? colors.primary : colors.textSecondary, marginLeft: 6, fontWeight: '700' }}>{m.name}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
+      <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
+        {state.assignmentMode === 'rotate' ? 'Rotation Pool' : 
+         state.assignmentMode === 'grab' ? 'Grab Task Info' : 'Assignee'}
+      </Text>
+      
+      {state.assignmentMode === 'grab' ? (
+        <View style={[styles.grabInfoCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <AppIcon name={'hand-left' as any} size={24} color={colors.accent} />
+          <View style={{ marginLeft: 12, flex: 1 }}>
+            <Text style={[styles.grabTitle, { color: colors.textPrimary }]}>
+              Grab Task Available
+            </Text>
+            <Text style={[styles.grabDescription, { color: colors.textSecondary }]}>
+              Anyone in the group can claim this task. First person to grab it gets assigned.
+            </Text>
+          </View>
+        </View>
+      ) : (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+          {members.map(m => {
+            const active = state.assignmentMode === 'rotate' ? state.rotationPool.includes(m.id) : state.assignees.includes(m.id);
+            // ✅ FIX: Show "You" clearly for current user
+            const displayName = m.name === 'You' || (m.name && m.name.toLowerCase().includes('you')) ? 'You' : m.name;
+            const isCurrentUser = displayName === 'You';
+            return (
+              <Pressable key={m.id} onPress={() => toggleAssignee(m.id)} style={[styles.userChip, { borderColor: active ? colors.primary : colors.border, backgroundColor: active ? colors.primary + '20' : 'transparent' }]}>
+                <AppIcon name={isCurrentUser ? ('person' as any) : ('person-circle' as any)} size={18} color={active ? colors.primary : colors.textSecondary} />
+                <Text style={{ color: active ? colors.primary : colors.textSecondary, marginLeft: 6, fontWeight: '700' }}>{displayName}</Text>
+                {isCurrentUser && (
+                  <Text style={{ color: active ? colors.primary : colors.textSecondary, marginLeft: 4, fontSize: 11, opacity: 0.7 }}>(Me)</Text>
+                )}
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
       {state.assignmentMode === 'single' && state.assignees.length === 0 && (
-        <Text style={{ color: colors.error, marginTop: 4, fontSize: 12 }}>Select an assignee</Text>
+        <Text style={{ color: colors.error, marginTop: 4, fontSize: 12 }}>Select an assignee (you can choose "You" or a friend)</Text>
       )}
       {state.assignmentMode === 'rotate' && state.rotationPool.length < 2 && (
         <Text style={{ color: colors.error, marginTop: 4, fontSize: 12 }}>Pick at least 2 people for rotation</Text>
+      )}
+      {state.assignmentMode === 'rotate' && !state.groupId && (
+        <Text style={{ color: colors.error, marginTop: 4, fontSize: 12 }}>Rotation requires a group to be selected</Text>
+      )}
+      {state.assignmentMode === 'grab' && !state.groupId && (
+        <Text style={{ color: colors.error, marginTop: 4, fontSize: 12 }}>Grab tasks require a group to be selected</Text>
       )}
 
       <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Recurrence</Text>
@@ -129,7 +160,7 @@ export default function Step2_PeopleAndSchedule({ state, updateField, onNext, on
       </Animated.View>
     </ScrollView>
   );
-}
+});
 
 const styles = StyleSheet.create({
   sectionTitle: { fontSize: FONT_SIZES.md, fontWeight: '800', marginBottom: SPACING.sm, marginTop: SPACING.md },
@@ -138,5 +169,15 @@ const styles = StyleSheet.create({
   chip: { borderWidth: 1, borderRadius: RADIUS.full, paddingHorizontal: 10, paddingVertical: 6, marginRight: 8, marginBottom: 8 },
   navBtn: { flex: 1, height: 48, borderRadius: RADIUS.md, alignItems: 'center', justifyContent: 'center' },
   nextBtn: { flex: 1, height: 48, borderRadius: RADIUS.md, alignItems: 'center', justifyContent: 'center' },
+  grabInfoCard: { 
+    flexDirection: 'row', 
+    alignItems: 'center', 
+    padding: SPACING.md, 
+    borderRadius: RADIUS.md, 
+    borderWidth: 1,
+    marginBottom: SPACING.sm 
+  },
+  grabTitle: { fontSize: FONT_SIZES.md, fontWeight: '700', marginBottom: 4 },
+  grabDescription: { fontSize: FONT_SIZES.sm, lineHeight: 18 },
 });
 

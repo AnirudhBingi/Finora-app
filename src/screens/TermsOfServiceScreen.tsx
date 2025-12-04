@@ -3,7 +3,7 @@ import { ScrollView, View, Text, Pressable } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
-import { LinearGradient } from 'expo-linear-gradient';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import TopBar from '../components/TopBar';
 import Animated, { FadeInUp } from 'react-native-reanimated';
 
@@ -11,6 +11,7 @@ export default function TermsOfServiceScreen() {
   const navigation = useNavigation();
   const { colors } = useTheme();
   const [activeTab, setActiveTab] = useState<'terms' | 'privacy'>('terms');
+  const insets = useSafeAreaInsets();
 
   // Collapsible sections state
   const [expandedSections, setExpandedSections] = useState({
@@ -42,7 +43,7 @@ export default function TermsOfServiceScreen() {
     color?: string;
     style?: object;
   }) => (
-    <Pressable onPress={onToggle} style={[{ marginHorizontal: 16, marginBottom: 16 }, style]}>
+    <Pressable onPress={onToggle} style={[{ marginBottom: 16 }, style]}>
       <View style={{
         flexDirection: 'row',
         alignItems: 'center',
@@ -106,7 +107,6 @@ export default function TermsOfServiceScreen() {
         <View style={{
           backgroundColor: colors.surface,
           borderRadius: 16,
-          marginHorizontal: 16,
           padding: 16,
           marginBottom: 16,
         }}>
@@ -594,7 +594,6 @@ export default function TermsOfServiceScreen() {
         <View style={{
           backgroundColor: colors.surface,
           borderRadius: 16,
-          marginHorizontal: 16,
           padding: 16,
           marginBottom: 16,
         }}>
@@ -1042,23 +1041,19 @@ export default function TermsOfServiceScreen() {
       <TopBar
         variant="screen"
         title="Legal Information"
-        showBack={true}
-        showSettings={true}
-        showProfile={false}
-        showNotifications={false}
       />
 
       {/* Tab Navigation */}
       <View style={{ 
-        marginHorizontal: 16, 
-        marginTop: 12, 
-        marginBottom: 8,
         flexDirection: 'row', 
         backgroundColor: colors.surface, 
-        borderRadius: 8, 
+        borderRadius: 12, 
         padding: 4,
         borderWidth: 1,
-        borderColor: colors.border
+        borderColor: colors.border,
+        marginHorizontal: 16,
+        marginTop: 24,
+        marginBottom: 16,
       }}>
         <Pressable
           style={{
@@ -1101,7 +1096,11 @@ export default function TermsOfServiceScreen() {
       {/* Content */}
       <ScrollView 
         style={{ flex: 1 }}
-        contentContainerStyle={{ paddingBottom: 100 }}
+        contentContainerStyle={{ 
+          paddingHorizontal: 16,
+          paddingTop: 8,
+          paddingBottom: Math.max((insets?.bottom || 0) + 160, 200),
+        }}
         showsVerticalScrollIndicator={false}
       >
         {activeTab === 'terms' ? renderTermsContent() : renderPrivacyContent()}

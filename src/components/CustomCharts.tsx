@@ -1,9 +1,8 @@
-import React from 'react';
-import { View, Text, Dimensions } from 'react-native';
+import React, { useCallback } from 'react';
+import { View, Text, Pressable, Share, StyleProp, ViewStyle } from 'react-native';
 import Animated, { FadeInRight } from 'react-native-reanimated';
 import Svg, { Path, Circle, Line, Text as SvgText } from 'react-native-svg';
-
-const { width: screenWidth } = Dimensions.get('window');
+import { Ionicons } from '@expo/vector-icons';
 
 interface LineChartData {
   labels: string[];
@@ -16,11 +15,87 @@ interface PieChartData {
   color: string;
 }
 
+interface AccessibleChartContainerProps {
+  title: string;
+  titleColor?: string;
+  description: string;
+  summary: string;
+  containerStyle?: StyleProp<ViewStyle>;
+  enableShare?: boolean;
+  shareIconColor?: string;
+  onShareRequest?: () => void;
+  children: React.ReactNode;
+}
+
+const AccessibleChartContainer: React.FC<AccessibleChartContainerProps> = ({
+  title,
+  titleColor = '#111827',
+  description,
+  summary,
+  containerStyle,
+  enableShare = true,
+  shareIconColor,
+  onShareRequest,
+  children,
+}) => {
+  const handleShare = useCallback(async () => {
+    try {
+      if (onShareRequest) {
+        onShareRequest();
+        return;
+      }
+      await Share.share({ message: summary });
+    } catch (error) {
+      console.warn('[AccessibleChartContainer] Share failed:', error);
+    }
+  }, [onShareRequest, summary]);
+
+  return (
+    <View
+      accessible
+      focusable
+      accessibilityRole="image"
+      accessibilityLabel={title}
+      accessibilityHint={description}
+      accessibilityValue={{ text: summary }}
+      style={[
+        {
+          borderRadius: 12,
+          padding: 16,
+          marginVertical: 8,
+        },
+        containerStyle,
+      ]}
+    >
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+        <Text style={{ fontSize: 14, fontWeight: '600', color: titleColor }}>{title}</Text>
+        {enableShare && (
+          <Pressable
+            onPress={handleShare}
+            accessibilityRole="button"
+            accessibilityLabel={`Share ${title}`}
+            hitSlop={10}
+            style={{ padding: 4 }}
+          >
+            <Ionicons name="share-outline" size={18} color={shareIconColor ?? '#6B7280'} />
+          </Pressable>
+        )}
+      </View>
+      <View importantForAccessibility="no-hide-descendants">{children}</View>
+      <Text accessible={false} style={{ position: 'absolute', height: 0, width: 0, opacity: 0 }}>
+        {summary}
+      </Text>
+    </View>
+  );
+};
+
 interface LineChartProps {
   data: LineChartData;
   width: number;
   height: number;
   isDark?: boolean;
+  title?: string;
+  description?: string;
 }
 
 interface PieChartProps {
@@ -28,13 +103,33 @@ interface PieChartProps {
   width: number;
   height: number;
   isDark?: boolean;
+  title?: string;
+  description?: string;
 }
 
-export const CustomLineChart: React.FC<LineChartProps> = ({ 
-  data, 
-  width, 
-  height, 
-  isDark = false 
+interface BarChartSegment {
+  label: string;
+  value: number;
+  color?: string;
+}
+
+interface BarChartProps {
+  data: BarChartSegment[];
+  width: number;
+  height: number;
+  isDark?: boolean;
+  title?: string;
+  description?: string;
+}
+
+// Legacy implementation - kept for fallback
+export const CustomLineChart: React.FC<LineChartProps> = ({
+  data,
+  width,
+  height,
+  isDark = false,
+  title = 'Trend Overview',
+  description = 'Line chart visualising values over time.',
 }) => {
   const padding = 40;
   const chartWidth = width - padding * 2;
@@ -58,13 +153,25 @@ export const CustomLineChart: React.FC<LineChartProps> = ({
     return `${acc} L ${point.x} ${point.y}`;
   }, '');
 
+  const lastValue = data.data[data.data.length - 1];
+  const summary = data.labels.length
+    ? `Values range between $${minValue.toFixed(0)} and $${maxValue.toFixed(0)} across ${data.labels.length} periods. Latest value ${lastValue?.toFixed(0) ?? '0'} dollars.`
+    : 'No time-series data available.';
+
   return (
-    <View style={{ 
-      backgroundColor: isDark ? '#1F2937' : '#FFFFFF',
-      borderRadius: 12,
-      padding: 16,
-      marginVertical: 8
-    }}>
+    <AccessibleChartContainer
+      title={title}
+      titleColor={isDark ? '#F9FAFB' : '#111827'}
+      description={description}
+      summary={summary}
+      containerStyle={{
+        backgroundColor: isDark ? '#1F2937' : '#FFFFFF',
+        borderRadius: 12,
+        padding: 16,
+        marginVertical: 8,
+      }}
+      shareIconColor={isDark ? '#E5E7EB' : '#6B7280'}
+    >
       <Svg width={width} height={height}>
         {/* Grid lines */}
         {[0, 0.25, 0.5, 0.75, 1].map((ratio, index) => {
@@ -146,15 +253,18 @@ export const CustomLineChart: React.FC<LineChartProps> = ({
           </Text>
         ))}
       </View>
-    </View>
+    </AccessibleChartContainer>
   );
 };
 
-export const CustomPieChart: React.FC<PieChartProps> = ({ 
-  data, 
-  width, 
-  height, 
-  isDark = false 
+// Legacy implementation - kept for fallback
+export const CustomPieChart: React.FC<PieChartProps> = ({
+  data,
+  width,
+  height,
+  isDark = false,
+  title = 'Category Breakdown',
+  description = 'Pie chart summarising category distribution.',
 }) => {
   const centerX = width / 2;
   const centerY = height / 2;
@@ -199,13 +309,26 @@ export const CustomPieChart: React.FC<PieChartProps> = ({
     };
   });
 
+  const summary = total > 0
+    ? slices
+        .map((slice) => `${slice.name}: ${slice.percentage.toFixed(1)}%`)
+        .join(', ')
+    : 'No category spending recorded.';
+
   return (
-    <View style={{ 
-      backgroundColor: isDark ? '#1F2937' : '#FFFFFF',
-      borderRadius: 12,
-      padding: 16,
-      marginVertical: 8
-    }}>
+    <AccessibleChartContainer
+      title={title}
+      titleColor={isDark ? '#F9FAFB' : '#111827'}
+      description={description}
+      summary={summary}
+      containerStyle={{
+        backgroundColor: isDark ? '#1F2937' : '#FFFFFF',
+        borderRadius: 12,
+        padding: 16,
+        marginVertical: 8,
+      }}
+      shareIconColor={isDark ? '#E5E7EB' : '#6B7280'}
+    >
       <View style={{ flexDirection: 'row', alignItems: 'center' }}>
         {/* Pie Chart */}
         <View style={{ flex: 1 }}>
@@ -262,29 +385,44 @@ export const CustomPieChart: React.FC<PieChartProps> = ({
           ))}
         </View>
       </View>
-    </View>
+    </AccessibleChartContainer>
   );
 };
 
-export const CustomBarChart: React.FC<{
-  data: { label: string; value: number; color?: string }[];
-  width: number;
-  height: number;
-  isDark?: boolean;
-}> = ({ data, width, height, isDark = false }) => {
+// Legacy implementation - kept for fallback
+export const CustomBarChart: React.FC<BarChartProps> = ({
+  data,
+  width,
+  height,
+  isDark = false,
+  title = 'Spending Comparison',
+  description = 'Bar chart comparing category totals.',
+}) => {
   const padding = 40;
   const chartWidth = width - padding * 2;
   const chartHeight = height - padding * 2;
   const barWidth = chartWidth / data.length * 0.7;
-  const maxValue = Math.max(...data.map(d => d.value), 1);
+
+  const highestValue = data.length ? Math.max(...data.map((segment) => segment.value)) : 0;
+  const maxValue = Math.max(highestValue, 1);
+  const summary = data.length
+    ? `Bar chart with ${data.length} categories. Highest value ${highestValue.toFixed(0)}.`
+    : 'No bar data available.';
   
   return (
-    <View style={{ 
-      backgroundColor: isDark ? '#1F2937' : '#FFFFFF',
-      borderRadius: 12,
-      padding: 16,
-      marginVertical: 8
-    }}>
+    <AccessibleChartContainer
+      title={title}
+      titleColor={isDark ? '#F9FAFB' : '#111827'}
+      description={description}
+      summary={summary}
+      containerStyle={{
+        backgroundColor: isDark ? '#1F2937' : '#FFFFFF',
+        borderRadius: 12,
+        padding: 16,
+        marginVertical: 8,
+      }}
+      shareIconColor={isDark ? '#E5E7EB' : '#6B7280'}
+    >
       <Svg width={width} height={height}>
         {data.map((item, index) => {
           const barHeight = (item.value / maxValue) * chartHeight;
@@ -326,7 +464,7 @@ export const CustomBarChart: React.FC<{
           );
         })}
       </Svg>
-    </View>
+    </AccessibleChartContainer>
   );
 };
 

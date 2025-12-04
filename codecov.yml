@@ -1,0 +1,66 @@
+# Codecov Configuration
+# Documentation: https://docs.codecov.com/docs/codecov-yaml
+
+codecov:
+  token: ${CODECOV_TOKEN}  # Set in GitHub Secrets
+  require_ci_to_pass: true
+
+coverage:
+  precision: 2
+  round: down
+  range: "70...100"
+  
+  # Status checks
+  status:
+    project:
+      default:
+        target: 20%  # Minimum coverage threshold
+        threshold: 1%  # Allow 1% decrease
+        base: auto  # Compare against previous commit
+    patch:
+      default:
+        target: 20%
+        threshold: 1%
+        base: auto
+
+# Ignore patterns
+ignore:
+  - "**/*.d.ts"
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/*.spec.tsx"
+  - "**/__tests__/**"
+  - "**/__mocks__/**"
+  - "**/node_modules/**"
+  - "**/dist/**"
+  - "**/build/**"
+  - "**/.expo/**"
+  - "**/coverage/**"
+  - "**/tools/**"
+  - "**/scripts/**"
+  - "**/docs/**"
+  - "**/assets/**"
+  - "**/patches/**"
+
+# Flags for different test types
+flags:
+  unit:
+    paths:
+      - src/utils/
+      - src/services/
+    carryforward: true
+  integration:
+    paths:
+      - src/__tests__/integration/
+      - src/__tests__/week2/
+    carryforward: true
+
+# Comment on PRs
+comment:
+  layout: "reach, diff, flags, files, footer"
+  behavior: default
+  require_changes: false
+  require_base: true
+  require_head: true
+

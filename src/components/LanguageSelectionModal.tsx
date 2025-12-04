@@ -9,10 +9,10 @@ import {
   ScrollView,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../context/ThemeContext';
-import { settingsService } from '../services/SettingsService';
+import { settingsService } from '../utils/settings';
 import Animated, { FadeInUp } from 'react-native-reanimated';
+import TopBar from './TopBar';
 
 interface LanguageSelectionModalProps {
   visible: boolean;
@@ -53,7 +53,6 @@ export default function LanguageSelectionModal({
   onLanguageUpdated,
 }: LanguageSelectionModalProps) {
   const { colors } = useTheme();
-  const insets = useSafeAreaInsets();
   
   const [selectedLanguage, setSelectedLanguage] = useState(currentLanguage);
   const [loading, setLoading] = useState(false);
@@ -97,62 +96,21 @@ export default function LanguageSelectionModal({
     >
       <View style={{ 
         flex: 1, 
-        backgroundColor: colors.background,
-        paddingTop: insets.top 
+        backgroundColor: colors.background
       }}>
-        {/* Header */}
-        <View style={{ 
-          flexDirection: 'row', 
-          alignItems: 'center', 
-          paddingHorizontal: 16, 
-          paddingVertical: 12, 
-          borderBottomWidth: 1, 
-          borderBottomColor: colors.border 
-        }}>
-          <Pressable 
-            onPress={handleCancel} 
-            style={{ 
-              marginRight: 16, 
-              padding: 8, 
-              borderRadius: 20,
-              backgroundColor: colors.surface 
-            }}
-          >
-            <Ionicons name="close" size={20} color={colors.textPrimary} />
-          </Pressable>
-          <View style={{ flex: 1 }}>
-            <Text style={{ 
-              fontSize: 18, 
-              fontWeight: '600', 
-              color: colors.textPrimary 
-            }}>
-              Select Language
-            </Text>
-            <Text style={{ 
-              fontSize: 14, 
-              marginTop: 2, 
-              color: colors.textSecondary 
-            }}>
-              Choose your preferred language for the app
-            </Text>
-          </View>
-          <Pressable
-            onPress={handleSave}
-            disabled={loading || !selectedLanguage}
-            style={{ 
-              paddingHorizontal: 16, 
-              paddingVertical: 8, 
-              borderRadius: 12,
-              backgroundColor: (loading || !selectedLanguage) ? colors.border : colors.primary 
-            }}
-          >
-            {loading ? (
-              <ActivityIndicator size="small" color="white" />
-            ) : (
-              <Text style={{ color: 'white', fontWeight: '600' }}>Save</Text>
-            )}
-          </Pressable>
-        </View>
+        <TopBar
+          variant="modal"
+          title="Select Language"
+          subtitle="Choose your preferred language for the app"
+          showBack={false}
+          showSettings={false}
+          showProfile={false}
+          showNotifications={false}
+          leftIcon="close"
+          onLeftPress={handleCancel}
+          rightIcon={loading ? undefined : "checkmark"}
+          onRightPress={!loading && selectedLanguage ? handleSave : undefined}
+        />
 
         <ScrollView 
           style={{ flex: 1 }}
