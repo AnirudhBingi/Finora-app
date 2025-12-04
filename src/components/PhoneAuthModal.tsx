@@ -14,7 +14,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../context/ThemeContext";
 import { PhoneAuthProvider, signInWithCredential, RecaptchaVerifier } from "firebase/auth";
-import { auth } from "../services/firebase";
+import { auth } from "../lib/firebase";
 import { useAuthStore } from "../state/useAuthStore";
 
 const { width } = Dimensions.get("window");

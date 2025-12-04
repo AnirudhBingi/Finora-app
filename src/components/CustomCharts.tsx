@@ -329,3 +329,66 @@ export const CustomBarChart: React.FC<{
     </View>
   );
 };
+
+// Minimal donut chart for compact KPI visuals
+export const MiniDonutChart: React.FC<{
+  size: number;
+  value: number; // 0..1
+  label: string; // center label (e.g., $1.2k)
+  color: string;
+  sublabel?: string; // bottom tiny label (e.g., Inflow)
+  textColor?: string; // Theme-aware text color
+  subtextColor?: string; // Theme-aware subtext color
+}> = ({ size, value, label, color, sublabel, textColor = '#111827', subtextColor = '#6B7280' }) => {
+  // Defensive defaults to avoid RN text crashes
+  const safeSize = typeof size === 'number' && isFinite(size) ? size : 100;
+  const labelStr = typeof label === 'string' ? label : String(label ?? '--');
+  const subLabelStr = typeof sublabel === 'string' ? sublabel : undefined;
+	const radius = safeSize / 2;
+  const ringRadius = radius * 0.8;
+  const circumference = 2 * Math.PI * ringRadius;
+  const normalizedValue = Math.max(0, Math.min(1, isNaN(value) ? 0 : value));
+  const strokeDashoffset = circumference * (1 - normalizedValue);
+  
+  // Responsive font sizing based on chart size and label length
+  const labelLength = labelStr.length || 1;
+  const baseLabelFont = Math.max(9, radius * 0.38);
+  const lengthScale = labelLength <= 4 ? 0.95 : Math.max(0.55, 3.6 / labelLength);
+  const labelFontSize = baseLabelFont * lengthScale;
+  const subLabelFontSize = Math.max(7, radius * 0.24);
+
+  return (
+    <View style={{ width: safeSize, height: safeSize, alignItems: 'center', justifyContent: 'center' }}>
+      <Svg width={safeSize} height={safeSize}>
+        <Circle
+          cx={radius}
+          cy={radius}
+          r={ringRadius}
+          stroke={'#E5E7EB'}
+          strokeWidth={radius * 0.2}
+          fill="none"
+        />
+        <Circle
+          cx={radius}
+          cy={radius}
+          r={ringRadius}
+          stroke={color}
+          strokeWidth={radius * 0.2}
+          strokeDasharray={`${circumference} ${circumference}`}
+          strokeDashoffset={strokeDashoffset}
+          strokeLinecap="round"
+          fill="none"
+          transform={`rotate(-90 ${radius} ${radius})`}
+        />
+      </Svg>
+      <View style={{ position: 'absolute', alignItems: 'center' }}>
+        <Text style={{ fontSize: labelFontSize, fontWeight: '700', color: textColor }}>
+          {labelStr}
+        </Text>
+        {subLabelStr ? (
+          <Text style={{ fontSize: subLabelFontSize, color: subtextColor }}>{subLabelStr}</Text>
+        ) : null}
+      </View>
+    </View>
+  );
+};

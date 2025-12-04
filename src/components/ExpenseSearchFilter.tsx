@@ -8,9 +8,10 @@ interface ExpenseSearchFilterProps {
   onSearch: (query: string, filters: ExpenseFilters) => void;
   onClear: () => void;
   expenses: PersonalExpense[];
+  onExportData?: () => void; // NEW: Export data callback
 }
 
-interface ExpenseFilters {
+export interface ExpenseFilters {
   categories: string[];
   dateRange: "all" | "today" | "week" | "month" | "year" | "custom";
   amountRange: "all" | "low" | "medium" | "high" | "custom";
@@ -51,7 +52,7 @@ const AMOUNT_RANGES = [
   { value: "custom", label: "Custom Range" },
 ];
 
-export default function ExpenseSearchFilter({ onSearch, onClear, expenses }: ExpenseSearchFilterProps) {
+export default function ExpenseSearchFilter({ onSearch, onClear, expenses, onExportData }: ExpenseSearchFilterProps) {
   const { colors, isDark } = useTheme();
   const [searchQuery, setSearchQuery] = useState("");
   const [showFilters, setShowFilters] = useState(false);
@@ -164,6 +165,17 @@ export default function ExpenseSearchFilter({ onSearch, onClear, expenses }: Exp
           <Ionicons name="refresh" size={16} color={colors.textSecondary} />
           <Text style={[styles.actionButtonText, { color: colors.textSecondary }]}>Clear</Text>
         </TouchableOpacity>
+
+        {/* ✅ NEW: Export Data Button */}
+        {onExportData && (
+          <TouchableOpacity
+            style={[styles.actionButton, { backgroundColor: colors.success }]}
+            onPress={onExportData}
+          >
+            <Ionicons name="download-outline" size={16} color="white" />
+            <Text style={styles.actionButtonText}>Export</Text>
+          </TouchableOpacity>
+        )}
       </View>
 
       {/* Filters Modal */}

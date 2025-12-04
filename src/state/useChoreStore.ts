@@ -4,6 +4,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Chore, ChoreLeaderboard, RideShare, GrabTaskNotification, ChoreAcceptance } from "../types";
 import dataSyncService from "../services/dataSyncService";
 import { useAuthStore } from "./useAuthStore";
+import { useUserStore } from "./useUserStore";
+import { getNextAssignee, shouldRotateChore } from "../utils/choreRotation";
 
 interface ChoreState {
   chores: Chore[];
@@ -62,19 +64,29 @@ export const useChoreStore = create<ChoreState>()(
       loading: false,
 
       addChore: async (chore) => {
-        const firebaseUser = useAuthStore.getState().getCurrentUser();
-        if (!firebaseUser) {
-          set({ loading: false });
-          throw new Error("Sign in required to add chores");
-        }
-        if (!chore.groupId) {
-          set({ loading: false });
-          throw new Error("Please select a group before adding a chore");
-        }
-        const ensured = chore.createdBy ? chore : { ...chore, createdBy: firebaseUser.id };
-        const ensuredWithStatus = ensured.status ? ensured : ({ ...ensured, status: "pending" } as any);
-        set((state) => ({ chores: [...state.chores, ensuredWithStatus], loading: true }));
         try {
+          const firebaseUser = useAuthStore.getState().getCurrentUser();
+          if (!firebaseUser) {
+            set({ loading: false });
+            throw new Error("Sign in required to add chores");
+          }
+          if (!chore.groupId) {
+            set({ loading: false });
+            throw new Error("Please select a group before adding a chore");
+          }
+          if (!chore.title || chore.title.trim().length === 0) {
+            set({ loading: false });
+            throw new Error("Chore title is required");
+          }
+          if (!chore.assignedTo) {
+            set({ loading: false });
+            throw new Error("Please assign the chore to someone");
+          }
+
+          const ensured = chore.createdBy ? chore : { ...chore, createdBy: firebaseUser.id };
+          const ensuredWithStatus = ensured.status ? ensured : ({ ...ensured, status: "pending" } as any);
+          set((state) => ({ chores: [...state.chores, ensuredWithStatus], loading: true }));
+          
           // Create chore in Firebase and get the generated ID
           const firebaseId = await dataSyncService.createChore(ensuredWithStatus);
 
@@ -84,28 +96,40 @@ export const useChoreStore = create<ChoreState>()(
             loading: false,
           }));
         } catch (error) {
-          set((state) => ({ chores: state.chores.filter((c) => c.id !== ensuredWithStatus.id), loading: false }));
-          console.warn("⚠️ Failed to add chore:", error);
+          set((state) => ({ 
+            chores: state.chores.filter((c) => c.id !== chore.id), 
+            loading: false 
+          }));
+          // Error handling - don't log sensitive information
+          throw error;
         }
       },
 
       updateChore: async (choreId, updates) => {
-        const firebaseUser = useAuthStore.getState().getCurrentUser();
-        if (!firebaseUser) {
-          set({ loading: false });
-          throw new Error("Sign in required to update chores");
-        }
-        const prevChores = get().chores;
-        set((state) => ({
-          chores: state.chores.map((c) => (c.id === choreId ? { ...c, ...updates } : c)),
-          loading: true,
-        }));
         try {
+          const firebaseUser = useAuthStore.getState().getCurrentUser();
+          if (!firebaseUser) {
+            set({ loading: false });
+            throw new Error("Sign in required to update chores");
+          }
+          if (!choreId || typeof choreId !== 'string') {
+            throw new Error("Invalid chore ID");
+          }
+          if (updates.title && updates.title.trim().length === 0) {
+            throw new Error("Chore title cannot be empty");
+          }
+          
+          const prevChores = get().chores;
+          set((state) => ({
+            chores: state.chores.map((c) => (c.id === choreId ? { ...c, ...updates } : c)),
+            loading: true,
+          }));
+          
           await dataSyncService.updateChore(choreId, updates);
-          set((state) => ({ loading: false }));
+          set({ loading: false });
         } catch (error) {
           set({ chores: prevChores, loading: false });
-          console.warn("⚠️ Failed to update chore:", error);
+          throw error;
         }
       },
 
@@ -165,8 +189,157 @@ export const useChoreStore = create<ChoreState>()(
 
           set((state) => ({ loading: false }));
 
+          // Handle recurring tasks
+          if (chore.isRecurring && chore.recurringPattern) {
+            const { groups } = useExpenseStore.getState();
+            const group = groups.find(g => g.id === chore.groupId);
+            
+            if (group && shouldRotateChore(chore, chore.completedAt)) {
+              // Create next instance of recurring task
+              const nextAssignee = getNextAssignee(chore, group.members);
+              const nextDueDate = new Date();
+              
+              // Calculate next due date based on pattern
+              switch (chore.recurringPattern) {
+                case 'daily':
+                  nextDueDate.setDate(nextDueDate.getDate() + 1);
+                  break;
+                case 'weekly':
+                  nextDueDate.setDate(nextDueDate.getDate() + 7);
+                  break;
+                case 'monthly':
+                  nextDueDate.setMonth(nextDueDate.getMonth() + 1);
+                  break;
+              }
+              
+              const nextChore: Chore = {
+                ...chore,
+                id: Date.now().toString() + '_recurring',
+                assignedTo: nextAssignee,
+                dueDate: nextDueDate,
+                status: 'pending',
+                completedAt: undefined,
+                completedBy: undefined,
+                createdAt: new Date(),
+                calendarEventId: undefined, // Will be created when due date is set
+              };
+              
+              // Add the next recurring task
+              get().addChore(nextChore);
+              
+              console.log(
+                `Created next recurring task "${chore.title}" assigned to ${nextAssignee} due ${nextDueDate.toDateString()}`,
+              );
+            }
+          }
+
           // Update leaderboard
           get().updateLeaderboard();
+
+          // ✅ NEW: Check if group has reward pool enabled and create reward expense
+          if (chore.groupId && chore.points > 0) {
+            try {
+              const { useExpenseStore } = await import('./useExpenseStore');
+              const { groups } = useExpenseStore.getState();
+              const group = groups.find(g => g.id === chore.groupId);
+              
+              if (group?.settings?.rewardPoolEnabled) {
+                const pointsToMoneyRate = group.settings.pointsToMoneyRate || 0.1; // Default: 10 points = $1
+                const rewardAmount = chore.points * pointsToMoneyRate;
+                const currentPool = group.settings.currentRewardPool || 0;
+                
+                // Check if reward pool has sufficient funds
+                if (currentPool >= rewardAmount) {
+                  const { addExpense } = useExpenseStore.getState();
+                  
+                  // Create reward expense
+                  const rewardExpense: any = {
+                    id: `reward_${Date.now()}`,
+                    createdBy: group.createdBy,
+                    title: `🏆 Chore Reward - ${chore.title}`,
+                    description: `Reward for completing "${chore.title}" (${chore.points} points × $${pointsToMoneyRate}/point)`,
+                    amount: rewardAmount,
+                    currency: group.currency || 'USD',
+                    category: 'other',
+                    paidBy: group.id, // Group pays
+                    splitBetween: [completedBy], // User receives
+                    groupId: chore.groupId,
+                    date: new Date(),
+                    createdAt: new Date(),
+                    isDraft: false,
+                    isChoreReward: true,
+                    choreId: choreId,
+                    chorePoints: chore.points,
+                  };
+                  
+                  await addExpense(rewardExpense);
+                  
+                  // ✅ NEW: Create personal income entry for the chore reward
+                  try {
+                    const { addPersonalExpense } = useExpenseStore.getState();
+                    
+                    const incomeEntry = {
+                      id: `${Date.now()}_chore_income`,
+                      title: `🏆 Chore Reward - ${chore.title}`,
+                      amount: rewardAmount,
+                      currency: group.currency || 'USD',
+                      category: 'bonus' as const, // Income category for rewards
+                      type: 'income' as const,
+                      date: new Date(),
+                      description: `Earned ${chore.points} points from completing "${chore.title}"`,
+                      isHomeCountry: false, // Assume local currency for chore rewards
+                      userId: completedBy,
+                      createdAt: new Date(),
+                    };
+                    
+                    await addPersonalExpense(incomeEntry);
+                    console.log(`✅ Chore reward income created: $${rewardAmount.toFixed(2)} added to Personal Finance`);
+                  } catch (incomeError) {
+                    console.warn('⚠️ Failed to create chore income (non-blocking):', incomeError);
+                    // Non-blocking - reward expense was still created
+                  }
+                  
+                  // Deduct from reward pool
+                  await dataSyncService.updateGroup(group.id, {
+                    'settings.currentRewardPool': currentPool - rewardAmount
+                  });
+                  
+                  console.log(`✅ Chore reward created: $${rewardAmount.toFixed(2)} for ${chore.points} points`);
+                  
+                  // Notify user about reward
+                  try {
+                    const { NotificationService } = await import('../services/notificationService');
+                    await NotificationService.scheduleNotification(
+                      completedBy,
+                      '🏆 Chore Reward Earned!',
+                      `You earned $${rewardAmount.toFixed(2)} for completing "${chore.title}". Added to Personal Finance!`,
+                      { choreId, rewardAmount }
+                    );
+                  } catch (notifError) {
+                    console.warn('⚠️ Failed to send reward notification:', notifError);
+                  }
+                } else {
+                  console.warn(`⚠️ Insufficient reward pool: need $${rewardAmount.toFixed(2)}, have $${currentPool.toFixed(2)}`);
+                }
+              }
+            } catch (rewardError) {
+              // Non-blocking: reward failure shouldn't break chore completion
+              console.warn('⚠️ Failed to create chore reward (non-blocking):', rewardError);
+            }
+          }
+
+          // ✅ FIXED: Trigger real-time trust score update using correct service
+          try {
+            const { EnhancedTrustMetricsService } = await import('../services/EnhancedTrustMetricsService');
+            
+            // Recalculate trust metrics for the user who completed the chore
+            await EnhancedTrustMetricsService.recalculateUserScore(completedBy);
+            
+            console.log(`✅ Trust metrics updated in real-time for user: ${completedBy}`);
+          } catch (trustError) {
+            // Non-blocking: trust update failure shouldn't break chore completion
+            console.warn('⚠️ Failed to update trust metrics (non-blocking):', trustError);
+          }
 
           console.log(
             `Successfully completed chore "${chore.title}" and awarded ${chore.points} points to ${completedBy}`,
@@ -374,73 +547,81 @@ export const useChoreStore = create<ChoreState>()(
           return;
         }
 
-        set((state) => ({
-          chores: state.chores.map((c) =>
-            c.id === choreId
-              ? {
-                  ...c,
-                  grabStatus: "claimed",
-                  claimedBy: userId,
-                  claimedAt: new Date(),
-                }
-              : c,
-          ),
-          loading: true,
-        }));
+        // ✅ FIXED: Use Firestore transaction for atomic claim (prevents race condition)
+        set({ loading: true });
+        
         try {
-          await dataSyncService.updateChore(choreId, {
-            grabStatus: "claimed",
-            claimedBy: userId,
-            claimedAt: new Date(),
+          const { runTransaction, doc } = await import('firebase/firestore');
+          const { firestore } = await import('../lib/firebase');
+          
+          const choreRef = doc(firestore, 'chores', choreId);
+          
+          // Atomic transaction - guarantees no double-claim
+          await runTransaction(firestore, async (transaction) => {
+            const choreDoc = await transaction.get(choreRef);
+            
+            if (!choreDoc.exists()) {
+              throw new Error('CHORE_NOT_FOUND');
+            }
+            
+            const choreData = choreDoc.data();
+            
+            // Atomic check - prevents race condition
+            if (choreData.grabStatus === 'claimed' || choreData.claimedBy) {
+              throw new Error('ALREADY_CLAIMED');
+            }
+            
+            // Atomic update - only one user can successfully claim
+            transaction.update(choreRef, {
+              grabStatus: 'claimed',
+              claimedBy: userId,
+              claimedAt: new Date(),
+            });
           });
-          set((state) => ({ loading: false }));
-        } catch (error) {
-          // Check if it's a "not found" error - the chore might not exist in Firebase
-          const errorMessage = error instanceof Error ? error.message : "";
-          if (errorMessage.includes("does not exist in Firebase")) {
-            console.warn("⚠️ Chore document not found in Firebase. Attempting to create it...");
-
+          
+          // Update local state after successful atomic claim
+          set((state) => ({
+            chores: state.chores.map((c) =>
+              c.id === choreId
+                ? {
+                    ...c,
+                    grabStatus: "claimed",
+                    claimedBy: userId,
+                    claimedAt: new Date(),
+                  }
+                : c,
+            ),
+            loading: false,
+          }));
+          
+          console.log(`✅ Grab task claimed atomically by user: ${userId} - no race condition possible`);
+        } catch (error: any) {
+          set({ chores: prevChores, loading: false });
+          
+          // Handle specific error cases with user-friendly messages
+          if (error.message === 'ALREADY_CLAIMED' || error.message?.includes('already claimed')) {
+            const { Alert } = await import('react-native');
+            Alert.alert(
+              'Already Claimed', 
+              'Someone else claimed this task just before you. Try another grab task!',
+              [{ text: 'OK' }]
+            );
+            console.warn('⚠️ Grab task already claimed (race condition prevented)');
+          } else if (error.message === 'CHORE_NOT_FOUND') {
+            // Try to ensure chore exists and retry once
             try {
-              // Ensure the chore exists in Firebase first
               const firebaseId = await dataSyncService.ensureChoreExists(chore);
-
-              // Update the chore with the Firebase ID if it changed
               if (firebaseId !== choreId) {
                 set((state) => ({
                   chores: state.chores.map((c) => (c.id === choreId ? { ...c, id: firebaseId } : c)),
-                  loading: false,
                 }));
               }
-
-              // Now try to claim it with the correct Firebase ID
-              await dataSyncService.updateChore(firebaseId, {
-                grabStatus: "claimed",
-                claimedBy: userId,
-                claimedAt: new Date(),
-              });
-
-              // Update local state with the claimed status
-              set((state) => ({
-                chores: state.chores.map((c) =>
-                  c.id === firebaseId
-                    ? {
-                        ...c,
-                        grabStatus: "claimed",
-                        claimedBy: userId,
-                        claimedAt: new Date(),
-                      }
-                    : c,
-                ),
-                loading: false,
-              }));
-
-              console.log("Successfully ensured and claimed chore in Firebase");
-            } catch (createError) {
-              console.warn("⚠️ Failed to ensure chore exists in Firebase:", createError);
-              set({ chores: prevChores, loading: false });
+              // Retry claim with correct ID (recursive call would happen naturally on user retry)
+              console.log('ℹ️ Chore ensured in Firebase, user can retry claim');
+            } catch (ensureError) {
+              console.warn("⚠️ Failed to ensure chore exists:", ensureError);
             }
           } else {
-            set({ chores: prevChores, loading: false });
             console.warn("⚠️ Failed to claim grab task:", error);
           }
         }

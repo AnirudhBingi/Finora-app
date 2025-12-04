@@ -4,10 +4,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { RootStackParamList } from '../navigation/AppNavigator';
+import { RootStackParamList } from '../types';
 import { useUserStore } from '../state/useUserStore';
-import { cn } from '../utils/cn';
+import { useTheme } from '../context/ThemeContext';
 import Animated, { FadeInUp } from 'react-native-reanimated';
+import { LinearGradient } from 'expo-linear-gradient';
+import TopBar from '../components/TopBar';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -16,12 +18,17 @@ interface PaymentMethod {
   type: 'card' | 'bank' | 'digital';
   name: string;
   details: string;
-  icon: string;
+  icon: keyof typeof Ionicons.glyphMap;
   isDefault: boolean;
   lastUsed?: Date;
 }
 
-const PAYMENT_TYPES = [
+const PAYMENT_TYPES: Array<{
+  id: string;
+  name: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  color: string;
+}> = [
   { id: 'card', name: 'Credit/Debit Card', icon: 'card-outline', color: '#3B82F6' },
   { id: 'bank', name: 'Bank Account', icon: 'business-outline', color: '#10B981' },
   { id: 'paypal', name: 'PayPal', icon: 'logo-paypal', color: '#0070BA' },
@@ -35,6 +42,7 @@ export default function PaymentMethodsScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<NavigationProp>();
   const { settings } = useUserStore();
+  const { colors } = useTheme();
   
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([
     {
@@ -62,7 +70,18 @@ export default function PaymentMethodsScreen() {
   const [newMethodName, setNewMethodName] = useState('');
   const [newMethodDetails, setNewMethodDetails] = useState('');
   
-  const isDark = settings.theme === 'dark';
+  // Collapsible sections state
+  const [expandedSections, setExpandedSections] = useState({
+    methods: true,
+    security: true
+  });
+
+  const toggleSection = (section: keyof typeof expandedSections) => {
+    setExpandedSections(prev => ({
+      ...prev,
+      [section]: !prev[section]
+    }));
+  };
 
   const handleSetDefault = (id: string) => {
     setPaymentMethods(methods => 
@@ -121,158 +140,300 @@ export default function PaymentMethodsScreen() {
     Alert.alert('Success', 'Payment method added successfully');
   };
 
+  const CollapsibleSectionHeader = ({
+    title,
+    subtitle,
+    icon,
+    isExpanded,
+    onToggle,
+    color = colors.primary,
+    style
+  }: {
+    title: string;
+    subtitle: string;
+    icon: keyof typeof Ionicons.glyphMap;
+    isExpanded: boolean;
+    onToggle: () => void;
+    color?: string;
+    style?: object;
+  }) => (
+    <Pressable onPress={onToggle} style={[{ marginHorizontal: 16, marginBottom: 16 }, style]}>
+      <View style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        padding: 16,
+        backgroundColor: color,
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: color,
+      }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+          <View style={{
+            width: 32,
+            height: 32,
+            borderRadius: 16,
+            backgroundColor: 'rgba(255,255,255,0.2)',
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginRight: 12,
+          }}>
+            <Ionicons name={icon} size={18} color="white" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={{
+              fontWeight: '600',
+              fontSize: 16,
+              color: 'white'
+            }}>
+              {title}
+            </Text>
+            <Text style={{
+              fontSize: 14,
+              marginTop: 2,
+              color: 'rgba(255,255,255,0.8)'
+            }}>
+              {subtitle}
+            </Text>
+          </View>
+        </View>
+        <Ionicons
+          name={isExpanded ? "chevron-up" : "chevron-down"}
+          size={20}
+          color="white"
+        />
+      </View>
+    </Pressable>
+  );
+
   return (
     <View style={{ 
       flex: 1, 
-      backgroundColor: isDark ? '#111827' : '#F9FAFB',
-      paddingTop: insets.top 
+      backgroundColor: colors.background
     }}>
-      {/* Header */}
-      <View className={cn(
-        "flex-row items-center justify-between px-6 py-4 border-b",
-        isDark ? "bg-gray-800 border-gray-700" : "bg-white border-gray-200"
-      )}>
-        <Pressable
-          onPress={() => navigation.goBack()}
-          className="p-2 rounded-lg"
-          style={{ backgroundColor: isDark ? '#374151' : '#F3F4F6' }}
-        >
-          <Ionicons name="arrow-back" size={24} color={isDark ? '#FFFFFF' : '#111827'} />
-        </Pressable>
-        
-        <Text className={cn(
-          "text-xl font-bold",
-          isDark ? "text-white" : "text-gray-900"
-        )}>
-          Payment Methods
-        </Text>
-        
-        <Pressable
-          onPress={() => setShowAddModal(true)}
-          className="p-2 rounded-lg bg-blue-500"
-        >
-          <Ionicons name="add" size={24} color="white" />
-        </Pressable>
-      </View>
+      {/* Unified TopBar */}
+      <TopBar
+        variant="screen"
+        title="Payment Methods"
+        showBack={true}
+        showSettings={true}
+        showProfile={false}
+        showNotifications={false}
+        rightIcon="add"
+        onRightPress={() => setShowAddModal(true)}
+      />
 
-      <ScrollView className="flex-1 px-6 py-4">
-        {/* Current Payment Methods */}
-        <Text className={cn(
-          "text-lg font-bold mb-4",
-          isDark ? "text-white" : "text-gray-900"
-        )}>
-          Your Payment Methods
-        </Text>
-
-        {paymentMethods.map((method, index) => (
-          <Animated.View 
-            key={method.id}
-            entering={FadeInUp.delay(index * 100)}
-            className={cn(
-              "rounded-2xl p-6 mb-4 border",
-              method.isDefault 
-                ? "border-blue-500 bg-blue-50"
-                : isDark 
-                  ? "bg-gray-800 border-gray-700"
-                  : "bg-white border-gray-200"
-            )}
-          >
-            <View className="flex-row items-center justify-between mb-4">
-              <View className="flex-row items-center">
-                <View className={cn(
-                  "w-12 h-12 rounded-lg items-center justify-center mr-4",
-                  method.isDefault ? "bg-blue-500" : "bg-gray-500"
-                )}>
-                  <Ionicons name={method.icon as any} size={24} color="white" />
-                </View>
-                <View>
-                  <Text className={cn(
-                    "font-bold text-lg",
-                    method.isDefault ? "text-blue-900" : isDark ? "text-white" : "text-gray-900"
-                  )}>
-                    {method.name}
+      <ScrollView 
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingBottom: 100 }}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Payment Methods Section */}
+        <Animated.View entering={FadeInUp} style={{ marginTop: 32 }}>
+          <CollapsibleSectionHeader
+            title="Your Payment Methods"
+            subtitle={`${paymentMethods.length} payment method${paymentMethods.length !== 1 ? 's' : ''} configured`}
+            icon="card"
+            isExpanded={expandedSections.methods}
+            onToggle={() => toggleSection('methods')}
+            color="#3B82F6"
+          />
+          
+          {expandedSections.methods && (
+            <View style={{
+              backgroundColor: colors.surface,
+              borderRadius: 16,
+              marginHorizontal: 16,
+              padding: 16,
+            }}>
+              {paymentMethods.length > 0 ? (
+                paymentMethods.map((method, index) => (
+                  <View
+                    key={method.id}
+                    style={[
+                      {
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        paddingVertical: 12,
+                        backgroundColor: method.isDefault ? colors.primary + '10' : 'transparent',
+                        borderRadius: 8,
+                        marginBottom: 8,
+                      },
+                      index < paymentMethods.length - 1 && {
+                        borderBottomWidth: 1,
+                        borderBottomColor: colors.border,
+                      }
+                    ]}
+                  >
+                    <View style={{
+                      width: 40,
+                      height: 40,
+                      borderRadius: 20,
+                      backgroundColor: method.isDefault ? colors.primary : colors.surfaceVariant,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      marginRight: 12,
+                    }}>
+                      <Ionicons name={method.icon} size={18} color={method.isDefault ? 'white' : colors.primary} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                        <Text style={{
+                          fontSize: 14,
+                          fontWeight: '600',
+                          color: colors.textPrimary
+                        }}>
+                          {method.name}
+                        </Text>
+                        {method.isDefault && (
+                          <View style={{
+                            marginLeft: 8,
+                            paddingHorizontal: 6,
+                            paddingVertical: 2,
+                            borderRadius: 8,
+                            backgroundColor: colors.primary + '20',
+                          }}>
+                            <Text style={{
+                              fontSize: 10,
+                              fontWeight: '500',
+                              color: colors.primary
+                            }}>
+                              Default
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+                      <Text style={{
+                        fontSize: 12,
+                        color: colors.textSecondary,
+                        marginTop: 2
+                      }}>
+                        {method.details}
+                      </Text>
+                    </View>
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      {!method.isDefault && (
+                        <Pressable
+                          onPress={() => handleSetDefault(method.id)}
+                          style={{
+                            paddingHorizontal: 12,
+                            paddingVertical: 6,
+                            borderRadius: 8,
+                            backgroundColor: colors.primary + '20',
+                          }}
+                        >
+                          <Text style={{
+                            fontSize: 12,
+                            fontWeight: '500',
+                            color: colors.primary
+                          }}>
+                            Set Default
+                          </Text>
+                        </Pressable>
+                      )}
+                      <Pressable
+                        onPress={() => handleDelete(method.id)}
+                        style={{
+                          padding: 6,
+                          borderRadius: 8,
+                          backgroundColor: method.isDefault ? colors.surfaceVariant : colors.error + '20',
+                        }}
+                        disabled={method.isDefault}
+                      >
+                        <Ionicons 
+                          name="trash-outline" 
+                          size={14} 
+                          color={method.isDefault ? colors.textTertiary : colors.error} 
+                        />
+                      </Pressable>
+                    </View>
+                  </View>
+                ))
+              ) : (
+                <View style={{ paddingVertical: 32, alignItems: 'center' }}>
+                  <View style={{
+                    width: 48,
+                    height: 48,
+                    borderRadius: 24,
+                    backgroundColor: colors.surfaceVariant,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginBottom: 16,
+                  }}>
+                    <Ionicons name="card-outline" size={24} color={colors.textTertiary} />
+                  </View>
+                  <Text style={{
+                    fontSize: 16,
+                    fontWeight: '600',
+                    color: colors.textPrimary,
+                    marginBottom: 8
+                  }}>
+                    No Payment Methods
                   </Text>
-                  <Text className={cn(
-                    "text-sm opacity-70",
-                    method.isDefault ? "text-blue-700" : isDark ? "text-white" : "text-gray-600"
-                  )}>
-                    {method.details}
+                  <Text style={{
+                    fontSize: 12,
+                    color: colors.textSecondary,
+                    textAlign: 'center'
+                  }}>
+                    Add a payment method to make settling up easier
+                  </Text>
+                </View>
+              )}
+            </View>
+          )}
+        </Animated.View>
+
+        {/* Security Information Section */}
+        <Animated.View entering={FadeInUp} style={{ marginTop: 32 }}>
+          <CollapsibleSectionHeader
+            title="Security & Privacy"
+            subtitle="Learn about payment security and data protection"
+            icon="shield-checkmark"
+            isExpanded={expandedSections.security}
+            onToggle={() => toggleSection('security')}
+            color="#10B981"
+          />
+          
+          {expandedSections.security && (
+            <View style={{
+              backgroundColor: colors.surface,
+              borderRadius: 16,
+              marginHorizontal: 16,
+              padding: 16,
+            }}>
+              <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+                <View style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 20,
+                  backgroundColor: colors.surfaceVariant,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  marginRight: 12,
+                }}>
+                  <Ionicons name="shield-checkmark" size={18} color="#10B981" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={{
+                    fontWeight: '600',
+                    color: colors.textPrimary,
+                    fontSize: 14
+                  }}>
+                    Secure & Private
+                  </Text>
+                  <Text style={{
+                    fontSize: 12,
+                    marginTop: 4,
+                    color: colors.textSecondary,
+                    lineHeight: 16
+                  }}>
+                    Your payment information is encrypted and secure. We never store sensitive payment details on our servers.
                   </Text>
                 </View>
               </View>
-              
-              {method.isDefault && (
-                <View className="bg-blue-500 px-3 py-1 rounded-full">
-                  <Text className="text-white text-xs font-medium">Default</Text>
-                </View>
-              )}
             </View>
-
-            <View className="flex-row space-x-2">
-              {!method.isDefault && (
-                <Pressable
-                  onPress={() => handleSetDefault(method.id)}
-                  className="flex-1 bg-blue-500/20 py-3 rounded-lg items-center"
-                >
-                  <Text className="text-blue-500 font-medium">Set as Default</Text>
-                </Pressable>
-              )}
-              
-              <Pressable
-                onPress={() => handleDelete(method.id)}
-                className={cn(
-                  "py-3 px-6 rounded-lg items-center",
-                  method.isDefault ? "flex-1 bg-gray-100" : "bg-red-500/20"
-                )}
-                disabled={method.isDefault}
-              >
-                <Text className={cn(
-                  "font-medium",
-                  method.isDefault ? "text-gray-400" : "text-red-500"
-                )}>
-                  Remove
-                </Text>
-              </Pressable>
-            </View>
-          </Animated.View>
-        ))}
-
-        {paymentMethods.length === 0 && (
-          <View className={cn(
-            "rounded-2xl p-8 items-center",
-            isDark ? "bg-gray-800" : "bg-white"
-          )}>
-            <Ionicons name="card-outline" size={48} color="#9CA3AF" />
-            <Text className={cn(
-              "text-lg font-medium mt-4",
-              isDark ? "text-white" : "text-gray-900"
-            )}>
-              No Payment Methods
-            </Text>
-            <Text className={cn(
-              "text-sm opacity-70 text-center mt-2",
-              isDark ? "text-white" : "text-gray-600"
-            )}>
-              Add a payment method to make settling up easier
-            </Text>
-          </View>
-        )}
-
-        {/* Security Notice */}
-        <Animated.View entering={FadeInUp.delay(400)} className={cn(
-          "rounded-2xl p-6 mt-6",
-          isDark ? "bg-gray-800" : "bg-blue-50"
-        )}>
-          <View className="flex-row items-center mb-3">
-            <Ionicons name="shield-checkmark" size={24} color="#3B82F6" />
-            <Text className="ml-3 font-bold text-blue-900">Secure & Private</Text>
-          </View>
-          <Text className="text-sm text-blue-800">
-            Your payment information is encrypted and secure. We never store sensitive payment details on our servers.
-          </Text>
+          )}
         </Animated.View>
-
-        <View style={{ height: 100 }} />
       </ScrollView>
 
       {/* Add Payment Method Modal */}
@@ -282,56 +443,65 @@ export default function PaymentMethodsScreen() {
         animationType="slide"
         onRequestClose={() => setShowAddModal(false)}
       >
-        <View className="flex-1 bg-black/50 justify-end">
-          <View className={cn(
-            "rounded-t-3xl p-6",
-            isDark ? "bg-gray-800" : "bg-white"
-          )}>
-            <View className="flex-row items-center justify-between mb-6">
-              <Text className={cn(
-                "text-xl font-bold",
-                isDark ? "text-white" : "text-gray-900"
-              )}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }}>
+          <View style={{
+            backgroundColor: colors.surface,
+            borderTopLeftRadius: 24,
+            borderTopRightRadius: 24,
+            padding: 24,
+            maxHeight: '80%'
+          }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 24 }}>
+              <Text style={{
+                fontSize: 18,
+                fontWeight: '600',
+                color: colors.textPrimary
+              }}>
                 Add Payment Method
               </Text>
               <Pressable onPress={() => setShowAddModal(false)}>
-                <Ionicons name="close" size={24} color={isDark ? "#FFFFFF" : "#111827"} />
+                <Ionicons name="close" size={24} color={colors.textPrimary} />
               </Pressable>
             </View>
             
             {/* Payment Type Selection */}
-            <Text className={cn(
-              "text-sm font-medium mb-3",
-              isDark ? "text-white" : "text-gray-700"
-            )}>
+            <Text style={{
+              fontSize: 14,
+              fontWeight: '500',
+              color: colors.textPrimary,
+              marginBottom: 12
+            }}>
               Payment Type
             </Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-6">
-              <View className="flex-row space-x-2">
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 24 }}>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
                 {PAYMENT_TYPES.map((type) => (
                   <Pressable
                     key={type.id}
                     onPress={() => setSelectedType(type.id)}
-                    className={cn(
-                      "px-4 py-3 rounded-lg border items-center min-w-[80px]",
-                      selectedType === type.id
-                        ? "bg-blue-500 border-blue-500"
-                        : isDark 
-                          ? "bg-gray-700 border-gray-600" 
-                          : "bg-gray-50 border-gray-300"
-                    )}
+                    style={{
+                      paddingHorizontal: 16,
+                      paddingVertical: 12,
+                      borderRadius: 12,
+                      borderWidth: 1,
+                      borderColor: selectedType === type.id ? colors.primary : colors.border,
+                      backgroundColor: selectedType === type.id ? colors.primary : colors.surface,
+                      alignItems: 'center',
+                      minWidth: 80,
+                    }}
                   >
                     <Ionicons 
-                      name={type.icon as any} 
+                      name={type.icon} 
                       size={20} 
-                      color={selectedType === type.id ? "white" : type.color} 
+                      color={selectedType === type.id ? 'white' : type.color} 
                     />
-                    <Text className={cn(
-                      "text-xs font-medium mt-1 text-center",
-                      selectedType === type.id
-                        ? "text-white"
-                        : isDark ? "text-white" : "text-gray-900"
-                    )}>
+                    <Text style={{
+                      fontSize: 12,
+                      fontWeight: '500',
+                      marginTop: 4,
+                      textAlign: 'center',
+                      color: selectedType === type.id ? 'white' : colors.textPrimary
+                    }}>
                       {type.name}
                     </Text>
                   </Pressable>
@@ -340,32 +510,40 @@ export default function PaymentMethodsScreen() {
             </ScrollView>
             
             {/* Method Details */}
-            <View className="mb-4">
-              <Text className={cn(
-                "text-sm font-medium mb-2",
-                isDark ? "text-white" : "text-gray-700"
-              )}>
+            <View style={{ marginBottom: 16 }}>
+              <Text style={{
+                fontSize: 14,
+                fontWeight: '500',
+                color: colors.textPrimary,
+                marginBottom: 8
+              }}>
                 Name
               </Text>
               <TextInput
                 value={newMethodName}
                 onChangeText={setNewMethodName}
                 placeholder="e.g., Chase Sapphire, My Bank"
-                className={cn(
-                  "px-4 py-3 rounded-xl border",
-                  isDark 
-                    ? "bg-gray-700 border-gray-600 text-white" 
-                    : "bg-gray-50 border-gray-300 text-gray-900"
-                )}
-                placeholderTextColor={isDark ? "#9CA3AF" : "#6B7280"}
+                style={{
+                  paddingHorizontal: 16,
+                  paddingVertical: 12,
+                  borderRadius: 12,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  backgroundColor: colors.input,
+                  color: colors.textPrimary,
+                  fontSize: 14
+                }}
+                placeholderTextColor={colors.textTertiary}
               />
             </View>
 
-            <View className="mb-6">
-              <Text className={cn(
-                "text-sm font-medium mb-2",
-                isDark ? "text-white" : "text-gray-700"
-              )}>
+            <View style={{ marginBottom: 24 }}>
+              <Text style={{
+                fontSize: 14,
+                fontWeight: '500',
+                color: colors.textPrimary,
+                marginBottom: 8
+              }}>
                 Details
               </Text>
               <TextInput
@@ -376,21 +554,36 @@ export default function PaymentMethodsScreen() {
                   selectedType === 'bank' ? 'Account ending in 5678' :
                   '@username or email'
                 }
-                className={cn(
-                  "px-4 py-3 rounded-xl border",
-                  isDark 
-                    ? "bg-gray-700 border-gray-600 text-white" 
-                    : "bg-gray-50 border-gray-300 text-gray-900"
-                )}
-                placeholderTextColor={isDark ? "#9CA3AF" : "#6B7280"}
+                style={{
+                  paddingHorizontal: 16,
+                  paddingVertical: 12,
+                  borderRadius: 12,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  backgroundColor: colors.input,
+                  color: colors.textPrimary,
+                  fontSize: 14
+                }}
+                placeholderTextColor={colors.textTertiary}
               />
             </View>
             
             <Pressable
               onPress={handleAddMethod}
-              className="bg-blue-500 py-4 rounded-xl items-center"
+              style={{
+                backgroundColor: colors.primary,
+                paddingVertical: 16,
+                borderRadius: 12,
+                alignItems: 'center'
+              }}
             >
-              <Text className="text-white font-bold text-lg">Add Payment Method</Text>
+              <Text style={{
+                color: 'white',
+                fontWeight: '600',
+                fontSize: 16
+              }}>
+                Add Payment Method
+              </Text>
             </Pressable>
           </View>
         </View>

@@ -2,7 +2,8 @@ import React from 'react';
 import { View, Text, FlatList, TouchableOpacity } from 'react-native';
 import { useTheme } from '../context/ThemeContext';
 import { useUserStore } from '../state/useUserStore';
-import { ScreenTopBar } from '../components/TopBar';
+import { LinearGradient } from 'expo-linear-gradient';
+import TopBar from '../components/TopBar';
 
 export default function MyPostsScreen() {
   const { colors } = useTheme();
@@ -11,7 +12,14 @@ export default function MyPostsScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
-      <ScreenTopBar title="My Posts" subtitle="Your community posts" />
+      <TopBar
+        variant="screen"
+        title="My Posts"
+        showBack={true}
+        showSettings={true}
+        showProfile={false}
+        showNotifications={false}
+      />
       <FlatList
         data={minePosts}
         keyExtractor={(p) => p.id}

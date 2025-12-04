@@ -1,31 +1,25 @@
 import React, { useState, useEffect } from "react";
-import { View, Text, ScrollView, Pressable, Dimensions, StyleSheet, StatusBar, Alert } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { View, Text, ScrollView, Pressable, Alert } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
-import Animated, {
-  FadeInUp,
-  FadeInDown,
-  SlideInRight,
-  useAnimatedStyle,
-  useSharedValue,
-  withSpring,
-} from "react-native-reanimated";
-import { BlurView } from "expo-blur";
+import TopBar from "../components/TopBar";
+import Animated, { FadeInUp } from "react-native-reanimated";
 import { useNavigation } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { RootStackParamList } from "../navigation/AppNavigator";
+import { RootStackParamList } from "../types";
 import { useUserGuideStore, getUserGuideCategories, getStepById } from "../state/useUserGuideStore";
 import { useAuthStore } from "../state/useAuthStore";
-import GlassCard from "../components/GlassCard";
-import TopBar from "../components/TopBar";
-
-const { width, height } = Dimensions.get("window");
+import { useTheme } from "../context/ThemeContext";
+import AchievementBadge, { Achievement } from "../components/AchievementBadge";
+import CelebrationModal from "../components/CelebrationModal";
+import { ACHIEVEMENTS, calculateTotalPoints, calculateAchievementProgress } from "../utils/achievementSystem";
+import VideoTutorialCard, { SAMPLE_TUTORIALS } from "../components/VideoTutorialCard";
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
 export default function UserGuideScreen() {
   const navigation = useNavigation<NavigationProp>();
+  const { colors } = useTheme();
   const { currentUser } = useAuthStore();
   const {
     completedSteps,
@@ -43,9 +37,26 @@ export default function UserGuideScreen() {
   } = useUserGuideStore();
 
   const [selectedCategory, setSelectedCategory] = useState<string>("getting-started");
-  const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [expandedSections, setExpandedSections] = useState({
+    welcome: true,
+    videos: true,
+    categories: true,
+    achievements: true,
+    settings: true,
+    quickActions: true
+  });
+  const [achievements, setAchievements] = useState<Achievement[]>(ACHIEVEMENTS);
+  const [showCelebration, setShowCelebration] = useState(false);
+  const [celebratedAchievement, setCelebratedAchievement] = useState<Achievement | null>(null);
 
   const categories = getUserGuideCategories();
+
+  const toggleSection = (section: keyof typeof expandedSections) => {
+    setExpandedSections(prev => ({
+      ...prev,
+      [section]: !prev[section]
+    }));
+  };
 
   // Auto-complete steps based on user actions
   useEffect(() => {
@@ -82,8 +93,8 @@ export default function UserGuideScreen() {
         case "AddFriend":
           navigation.navigate("AddFriend");
           break;
-        case "SplitBill":
-          navigation.navigate("SplitBill", { editExpense: undefined });
+        case "BillchopCreate":
+          navigation.navigate("BillchopCreate", { editExpense: undefined });
           break;
         case "CreateGroup":
           navigation.navigate("CreateGroup");
@@ -108,7 +119,39 @@ export default function UserGuideScreen() {
 
   const handleCompleteStep = (stepId: string) => {
     completeStep(stepId);
+    
+    // Check for achievement unlocks
+    checkAndUnlockAchievements();
+    
     Alert.alert("Step Completed! 🎉", "Great job! You're making progress.");
+  };
+
+  const checkAndUnlockAchievements = () => {
+    // Example: Check if user completed getting started
+    if (completedSteps.length === 3 && !achievements.find(a => a.id === 'guide-reader')?.isUnlocked) {
+      unlockAchievement('guide-reader');
+    }
+    
+    // Check if all guides completed
+    if (completedSteps.length >= 15 && !achievements.find(a => a.id === 'guide-master')?.isUnlocked) {
+      unlockAchievement('guide-master');
+    }
+  };
+
+  const unlockAchievement = (achievementId: string) => {
+    setAchievements(prev =>
+      prev.map(a =>
+        a.id === achievementId
+          ? { ...a, isUnlocked: true, unlockedAt: new Date(), progress: a.maxProgress }
+          : a
+      )
+    );
+    
+    const achievement = achievements.find(a => a.id === achievementId);
+    if (achievement) {
+      setCelebratedAchievement(achievement);
+      setShowCelebration(true);
+    }
   };
 
   const handleResetProgress = () => {
@@ -119,12 +162,77 @@ export default function UserGuideScreen() {
         style: "destructive",
         onPress: () => {
           resetProgress();
-          setShowResetConfirm(false);
           Alert.alert("Progress Reset", "All progress has been reset. Start fresh!");
         },
       },
     ]);
   };
+
+  const CollapsibleSectionHeader = ({
+    title,
+    subtitle,
+    icon,
+    isExpanded,
+    onToggle,
+    color = colors.primary,
+    style
+  }: {
+    title: string;
+    subtitle: string;
+    icon: keyof typeof Ionicons.glyphMap;
+    isExpanded: boolean;
+    onToggle: () => void;
+    color?: string;
+    style?: object;
+  }) => (
+    <Pressable onPress={onToggle} style={[{ marginHorizontal: 16, marginBottom: 16 }, style]}>
+      <View style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        padding: 16,
+        backgroundColor: color,
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: color,
+      }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+          <View style={{
+            width: 32,
+            height: 32,
+            borderRadius: 16,
+            backgroundColor: 'rgba(255,255,255,0.2)',
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginRight: 12,
+          }}>
+            <Ionicons name={icon} size={18} color="white" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={{
+              fontWeight: '600',
+              fontSize: 16,
+              color: 'white'
+            }}>
+              {title}
+            </Text>
+            <Text style={{
+              fontSize: 14,
+              marginTop: 2,
+              color: 'rgba(255,255,255,0.8)'
+            }}>
+              {subtitle}
+            </Text>
+          </View>
+        </View>
+        <Ionicons
+          name={isExpanded ? "chevron-up" : "chevron-down"}
+          size={20}
+          color="white"
+        />
+      </View>
+    </Pressable>
+  );
 
   const renderCategoryCard = (category: any) => {
     const progress = getStepProgress(category.id);
@@ -135,19 +243,37 @@ export default function UserGuideScreen() {
       <Animated.View
         key={category.id}
         entering={FadeInUp.delay(100)}
-        style={[styles.categoryCard, { opacity: isUnlocked ? 1 : 0.6 }]}
+        style={{ marginBottom: 16, opacity: isUnlocked ? 1 : 0.6 }}
       >
         <Pressable
           onPress={() => setSelectedCategory(category.id)}
-          style={[styles.categoryContent, selectedCategory === category.id && styles.selectedCategory]}
+          style={{
+            backgroundColor: colors.surface,
+            borderRadius: 16,
+            padding: 20,
+            borderWidth: selectedCategory === category.id ? 2 : 1,
+            borderColor: selectedCategory === category.id ? colors.primary : colors.border,
+          }}
         >
-          <View style={styles.categoryHeader}>
-            <Text style={styles.categoryIcon}>{category.icon}</Text>
-            <View style={styles.categoryInfo}>
-              <Text style={styles.categoryTitle}>{category.title}</Text>
-              <Text style={styles.categoryDescription}>{category.description}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 16 }}>
+            <Text style={{ fontSize: 32, marginRight: 16 }}>{category.icon}</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={{
+                fontSize: 18,
+                fontWeight: '600',
+                color: colors.textPrimary,
+                marginBottom: 4,
+              }}>
+                {category.title}
+              </Text>
+              <Text style={{
+                fontSize: 14,
+                color: colors.textSecondary,
+              }}>
+                {category.description}
+              </Text>
             </View>
-            <View style={styles.categoryStatus}>
+            <View style={{ marginLeft: 16 }}>
               {isUnlocked ? (
                 <Ionicons name="checkmark-circle" size={24} color="#10B981" />
               ) : (
@@ -156,18 +282,60 @@ export default function UserGuideScreen() {
             </View>
           </View>
 
-          <View style={styles.progressContainer}>
-            <View style={styles.progressBar}>
-              <View style={[styles.progressFill, { width: `${progress}%` }]} />
+          <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 16 }}>
+            <View style={{
+              flex: 1,
+              height: 8,
+              backgroundColor: colors.surfaceVariant,
+              borderRadius: 4,
+              marginRight: 12,
+            }}>
+              <View style={{
+                height: '100%',
+                backgroundColor: '#10B981',
+                borderRadius: 4,
+                width: `${progress}%`
+              }} />
             </View>
-            <Text style={styles.progressText}>{Math.round(progress)}%</Text>
+            <Text style={{
+              fontSize: 14,
+              fontWeight: '600',
+              color: '#10B981',
+              minWidth: 40,
+            }}>
+              {Math.round(progress)}%
+            </Text>
           </View>
 
           {nextStep && (
-            <View style={styles.nextStepContainer}>
-              <Text style={styles.nextStepLabel}>Next: {nextStep.title}</Text>
-              <Pressable onPress={() => handleStepPress(nextStep.id)} style={styles.nextStepButton}>
-                <Text style={styles.nextStepButtonText}>Continue</Text>
+            <View style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              backgroundColor: colors.surfaceVariant,
+              padding: 12,
+              borderRadius: 8,
+            }}>
+              <Text style={{
+                fontSize: 14,
+                color: colors.textPrimary,
+                flex: 1,
+              }}>
+                Next: {nextStep.title}
+              </Text>
+              <Pressable onPress={() => handleStepPress(nextStep.id)} style={{
+                backgroundColor: colors.primary,
+                paddingHorizontal: 16,
+                paddingVertical: 6,
+                borderRadius: 16,
+              }}>
+                <Text style={{
+                  color: 'white',
+                  fontSize: 12,
+                  fontWeight: '600',
+                }}>
+                  Continue
+                </Text>
               </Pressable>
             </View>
           )}
@@ -179,44 +347,76 @@ export default function UserGuideScreen() {
   const renderStepItem = (step: any) => {
     const isCompleted = completedSteps.includes(step.id);
     const isAvailable = isStepAvailable(step.id);
-    const isCurrent = currentUser?.id === step.id;
 
     return (
       <Animated.View
         key={step.id}
-        entering={SlideInRight.delay(100)}
-        style={[styles.stepItem, isCompleted && styles.completedStep, !isAvailable && styles.lockedStep]}
+        entering={FadeInUp.delay(100)}
+        style={{
+          marginBottom: 12,
+          opacity: isCompleted ? 0.7 : isAvailable ? 1 : 0.5,
+        }}
       >
-        <Pressable onPress={() => handleStepPress(step.id)} disabled={!isAvailable} style={styles.stepContent}>
-          <View style={styles.stepIcon}>
+        <Pressable onPress={() => handleStepPress(step.id)} disabled={!isAvailable} style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          backgroundColor: colors.surface,
+          borderRadius: 12,
+          padding: 16,
+          borderWidth: 1,
+          borderColor: colors.border,
+        }}>
+          <View style={{ marginRight: 16 }}>
             {isCompleted ? (
               <Ionicons name="checkmark-circle" size={24} color="#10B981" />
             ) : isAvailable ? (
-              <Ionicons name="ellipse-outline" size={24} color="#3B82F6" />
+              <Ionicons name="ellipse-outline" size={24} color={colors.primary} />
             ) : (
               <Ionicons name="lock-closed" size={24} color="#6B7280" />
             )}
           </View>
 
-          <View style={styles.stepInfo}>
-            <Text
-              style={[
-                styles.stepTitle,
-                isCompleted && styles.completedStepTitle,
-                !isAvailable && styles.lockedStepTitle,
-              ]}
-            >
+          <View style={{ flex: 1 }}>
+            <Text style={{
+              fontSize: 16,
+              fontWeight: '600',
+              color: isCompleted ? '#10B981' : isAvailable ? colors.textPrimary : '#6B7280',
+              marginBottom: 4,
+            }}>
               {step.title}
             </Text>
-            <Text style={[styles.stepDescription, isCompleted && styles.completedStepDescription]}>
+            <Text style={{
+              fontSize: 14,
+              color: isCompleted ? '#10B981' : colors.textSecondary,
+              marginBottom: 4,
+            }}>
               {step.description}
             </Text>
-            {step.helpText && <Text style={styles.stepHelpText}>{step.helpText}</Text>}
+            {step.helpText && (
+              <Text style={{
+                fontSize: 12,
+                color: colors.textTertiary,
+                fontStyle: 'italic',
+              }}>
+                {step.helpText}
+              </Text>
+            )}
           </View>
 
           {isAvailable && !isCompleted && (
-            <Pressable onPress={() => handleCompleteStep(step.id)} style={styles.completeButton}>
-              <Text style={styles.completeButtonText}>Complete</Text>
+            <Pressable onPress={() => handleCompleteStep(step.id)} style={{
+              backgroundColor: '#10B981',
+              paddingHorizontal: 16,
+              paddingVertical: 8,
+              borderRadius: 16,
+            }}>
+              <Text style={{
+                color: 'white',
+                fontSize: 12,
+                fontWeight: '600',
+              }}>
+                Complete
+              </Text>
             </Pressable>
           )}
         </Pressable>
@@ -227,392 +427,454 @@ export default function UserGuideScreen() {
   const selectedCategoryData = categories.find((c) => c.id === selectedCategory);
 
   return (
-    <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="dark-content" />
-
+    <View style={{ 
+      flex: 1, 
+      backgroundColor: colors.background
+    }}>
+      {/* Unified TopBar */}
       <TopBar
         variant="screen"
         title="User Guide"
         subtitle="Master BillChop step by step"
-        showBackButton
-        onBackPress={() => navigation.goBack()}
+        showBack={true}
+        showSettings={true}
+        showProfile={false}
+        showNotifications={false}
       />
 
-      <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView 
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingBottom: 100 }}
+        showsVerticalScrollIndicator={false}
+      >
         {/* Welcome Section */}
         {isFirstTimeUser && (
-          <Animated.View entering={FadeInDown.delay(200)} style={styles.welcomeSection}>
-            <LinearGradient colors={["#667eea", "#764ba2"]} style={styles.welcomeGradient}>
-              <Text style={styles.welcomeTitle}>Welcome to BillChop! 🎉</Text>
-              <Text style={styles.welcomeSubtitle}>Let's get you started with the ultimate expense splitting app</Text>
-              <Pressable onPress={() => markFirstTimeUser()} style={styles.getStartedButton}>
-                <Text style={styles.getStartedButtonText}>Get Started</Text>
-              </Pressable>
-            </LinearGradient>
+          <Animated.View entering={FadeInUp}>
+            <CollapsibleSectionHeader
+              title="Welcome to BillChop! 🎉"
+              subtitle="Let's get you started with the ultimate expense splitting app"
+              icon="star"
+              isExpanded={expandedSections.welcome}
+              onToggle={() => toggleSection('welcome')}
+              color="#8B5CF6"
+            />
+            
+            {expandedSections.welcome && (
+              <View style={{
+                backgroundColor: colors.surface,
+                borderRadius: 16,
+                marginHorizontal: 16,
+                padding: 20,
+                marginBottom: 16,
+              }}>
+                <Text style={{
+                  fontSize: 16,
+                  color: colors.textPrimary,
+                  textAlign: 'center',
+                  marginBottom: 20,
+                }}>
+                  Welcome to BillChop! Let's get you started with the ultimate expense splitting app
+                </Text>
+                <Pressable onPress={() => markFirstTimeUser()} style={{
+                  backgroundColor: colors.primary,
+                  paddingHorizontal: 24,
+                  paddingVertical: 12,
+                  borderRadius: 25,
+                  alignItems: 'center',
+                }}>
+                  <Text style={{
+                    color: 'white',
+                    fontSize: 16,
+                    fontWeight: '600',
+                  }}>
+                    Get Started
+                  </Text>
+                </Pressable>
+              </View>
+            )}
           </Animated.View>
         )}
 
-        {/* Categories */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Learning Paths</Text>
-          <Text style={styles.sectionSubtitle}>Complete steps to unlock new features and master BillChop</Text>
+        {/* Video Tutorials Section */}
+        <Animated.View entering={FadeInUp}>
+          <CollapsibleSectionHeader
+            title="Video Tutorials"
+            subtitle="Learn by watching step-by-step guides"
+            icon="play-circle"
+            isExpanded={expandedSections.videos}
+            onToggle={() => toggleSection('videos')}
+            color="#EC4899"
+          />
+          
+          {expandedSections.videos && (
+            <View style={{
+              backgroundColor: colors.surface,
+              borderRadius: 16,
+              marginHorizontal: 16,
+              padding: 16,
+              marginBottom: 16,
+            }}>
+              {SAMPLE_TUTORIALS.slice(0, 3).map((tutorial) => (
+                <VideoTutorialCard
+                  key={tutorial.id}
+                  tutorial={tutorial}
+                  variant="compact"
+                  onPress={() => {
+                    Alert.alert(
+                      tutorial.title,
+                      `${tutorial.description}\n\nDuration: ${tutorial.duration}\nDifficulty: ${tutorial.difficulty}\n\nVideo tutorials coming soon!`
+                    );
+                  }}
+                />
+              ))}
+              
+              <Pressable
+                onPress={() => {
+                  Alert.alert(
+                    'Video Tutorials',
+                    `${SAMPLE_TUTORIALS.length} tutorials available covering all features!\n\nFull video library coming soon.`
+                  );
+                }}
+                style={{
+                  backgroundColor: colors.surfaceVariant,
+                  paddingVertical: 12,
+                  paddingHorizontal: 16,
+                  borderRadius: 12,
+                  alignItems: 'center',
+                  marginTop: 8,
+                }}
+              >
+                <Text style={{
+                  color: colors.primary,
+                  fontSize: 14,
+                  fontWeight: '600',
+                }}>
+                  Browse All Tutorials →
+                </Text>
+              </Pressable>
+            </View>
+          )}
+        </Animated.View>
 
-          {categories.map(renderCategoryCard)}
-        </View>
+        {/* Achievements Section */}
+        <Animated.View entering={FadeInUp}>
+          <CollapsibleSectionHeader
+            title={`Achievements (${calculateAchievementProgress(achievements)}%)`}
+            subtitle={`${calculateTotalPoints(achievements)} points earned`}
+            icon="trophy"
+            isExpanded={expandedSections.achievements}
+            onToggle={() => toggleSection('achievements')}
+            color="#F59E0B"
+          />
+          
+          {expandedSections.achievements && (
+            <View style={{
+              backgroundColor: colors.surface,
+              borderRadius: 16,
+              marginHorizontal: 16,
+              padding: 16,
+              marginBottom: 16,
+            }}>
+              <ScrollView 
+                horizontal 
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 12 }}
+              >
+                {achievements.slice(0, 8).map((achievement) => (
+                  <AchievementBadge
+                    key={achievement.id}
+                    achievement={achievement}
+                    size="medium"
+                    showProgress={true}
+                  />
+                ))}
+              </ScrollView>
+              
+              <Pressable
+                onPress={() => {
+                  Alert.alert(
+                    'Achievements',
+                    `You've unlocked ${achievements.filter(a => a.isUnlocked).length} of ${achievements.length} achievements!\n\nTotal Points: ${calculateTotalPoints(achievements)}\n\nKeep using the app to unlock more!`
+                  );
+                }}
+                style={{
+                  backgroundColor: colors.surfaceVariant,
+                  paddingVertical: 12,
+                  paddingHorizontal: 16,
+                  borderRadius: 12,
+                  alignItems: 'center',
+                  marginTop: 16,
+                }}
+              >
+                <Text style={{
+                  color: colors.primary,
+                  fontSize: 14,
+                  fontWeight: '600',
+                }}>
+                  View All Achievements →
+                </Text>
+              </Pressable>
+            </View>
+          )}
+        </Animated.View>
+
+        {/* Categories */}
+        <Animated.View entering={FadeInUp}>
+          <CollapsibleSectionHeader
+            title="Learning Paths"
+            subtitle="Complete steps to unlock new features and master BillChop"
+            icon="book"
+            isExpanded={expandedSections.categories}
+            onToggle={() => toggleSection('categories')}
+            color="#3B82F6"
+          />
+          
+          {expandedSections.categories && (
+            <View style={{
+              backgroundColor: colors.surface,
+              borderRadius: 16,
+              marginHorizontal: 16,
+              padding: 16,
+              marginBottom: 16,
+            }}>
+              {categories.map(renderCategoryCard)}
+            </View>
+          )}
+        </Animated.View>
 
         {/* Selected Category Steps */}
         {selectedCategoryData && (
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>{selectedCategoryData.title}</Text>
-            <Text style={styles.sectionSubtitle}>{selectedCategoryData.description}</Text>
-
-            {selectedCategoryData.steps.map(renderStepItem)}
-          </View>
+          <Animated.View entering={FadeInUp}>
+            <CollapsibleSectionHeader
+              title={selectedCategoryData.title}
+              subtitle={selectedCategoryData.description}
+              icon="list"
+              isExpanded={true}
+              onToggle={() => {}}
+              color="#10B981"
+            />
+            
+            <View style={{
+              backgroundColor: colors.surface,
+              borderRadius: 16,
+              marginHorizontal: 16,
+              padding: 16,
+              marginBottom: 16,
+            }}>
+              {selectedCategoryData.steps.map(renderStepItem)}
+            </View>
+          </Animated.View>
         )}
 
         {/* Settings Section */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Guide Settings</Text>
-
-          <GlassCard style={styles.settingsCard}>
-            <View style={styles.settingItem}>
-              <View style={styles.settingInfo}>
-                <Text style={styles.settingTitle}>Help Tooltips</Text>
-                <Text style={styles.settingDescription}>Show helpful hints throughout the app</Text>
+        <Animated.View entering={FadeInUp}>
+          <CollapsibleSectionHeader
+            title="Guide Settings"
+            subtitle="Customize your learning experience"
+            icon="settings"
+            isExpanded={expandedSections.settings}
+            onToggle={() => toggleSection('settings')}
+            color="#F59E0B"
+          />
+          
+          {expandedSections.settings && (
+            <View style={{
+              backgroundColor: colors.surface,
+              borderRadius: 16,
+              marginHorizontal: 16,
+              padding: 16,
+              marginBottom: 16,
+            }}>
+              <View style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                paddingVertical: 12,
+                borderBottomWidth: 1,
+                borderBottomColor: colors.border,
+              }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{
+                    fontSize: 16,
+                    fontWeight: '600',
+                    color: colors.textPrimary,
+                    marginBottom: 4,
+                  }}>
+                    Help Tooltips
+                  </Text>
+                  <Text style={{
+                    fontSize: 14,
+                    color: colors.textSecondary,
+                  }}>
+                    Show helpful hints throughout the app
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={toggleHelpTooltips}
+                  style={{
+                    width: 44,
+                    height: 24,
+                    backgroundColor: showHelpTooltips ? '#10B981' : colors.surfaceVariant,
+                    borderRadius: 12,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Ionicons
+                    name={showHelpTooltips ? "checkmark" : "close"}
+                    size={16}
+                    color={showHelpTooltips ? "white" : colors.textTertiary}
+                  />
+                </Pressable>
               </View>
-              <Pressable
-                onPress={toggleHelpTooltips}
-                style={[styles.toggleButton, showHelpTooltips && styles.toggleButtonActive]}
-              >
-                <Ionicons
-                  name={showHelpTooltips ? "checkmark" : "close"}
-                  size={16}
-                  color={showHelpTooltips ? "white" : "#6B7280"}
-                />
-              </Pressable>
-            </View>
 
-            <View style={styles.settingItem}>
-              <View style={styles.settingInfo}>
-                <Text style={styles.settingTitle}>Reset Progress</Text>
-                <Text style={styles.settingDescription}>Start over with the user guide</Text>
+              <View style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                paddingVertical: 12,
+              }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{
+                    fontSize: 16,
+                    fontWeight: '600',
+                    color: colors.textPrimary,
+                    marginBottom: 4,
+                  }}>
+                    Reset Progress
+                  </Text>
+                  <Text style={{
+                    fontSize: 14,
+                    color: colors.textSecondary,
+                  }}>
+                    Start over with the user guide
+                  </Text>
+                </View>
+                <Pressable onPress={handleResetProgress} style={{
+                  backgroundColor: '#EF4444',
+                  paddingHorizontal: 16,
+                  paddingVertical: 8,
+                  borderRadius: 16,
+                }}>
+                  <Text style={{
+                    color: 'white',
+                    fontSize: 12,
+                    fontWeight: '600',
+                  }}>
+                    Reset
+                  </Text>
+                </Pressable>
               </View>
-              <Pressable onPress={handleResetProgress} style={styles.resetButton}>
-                <Text style={styles.resetButtonText}>Reset</Text>
-              </Pressable>
             </View>
-          </GlassCard>
-        </View>
+          )}
+        </Animated.View>
 
         {/* Quick Actions */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Quick Actions</Text>
+        <Animated.View entering={FadeInUp}>
+          <CollapsibleSectionHeader
+            title="Quick Actions"
+            subtitle="Jump to common tasks"
+            icon="flash"
+            isExpanded={expandedSections.quickActions}
+            onToggle={() => toggleSection('quickActions')}
+            color="#06B6D4"
+          />
+          
+          {expandedSections.quickActions && (
+            <View style={{
+              backgroundColor: colors.surface,
+              borderRadius: 16,
+              marginHorizontal: 16,
+              padding: 16,
+              marginBottom: 16,
+            }}>
+              <View style={{
+                flexDirection: 'row',
+                justifyContent: 'space-around',
+              }}>
+                <Pressable onPress={() => navigation.navigate("AddFriend")} style={{
+                  alignItems: 'center',
+                  backgroundColor: colors.surfaceVariant,
+                  padding: 16,
+                  borderRadius: 16,
+                  minWidth: 100,
+                }}>
+                  <Ionicons name="person-add" size={24} color={colors.primary} />
+                  <Text style={{
+                    fontSize: 12,
+                    fontWeight: '600',
+                    color: colors.textPrimary,
+                    marginTop: 8,
+                    textAlign: 'center',
+                  }}>
+                    Add Friend
+                  </Text>
+                </Pressable>
 
-          <View style={styles.quickActions}>
-            <Pressable onPress={() => navigation.navigate("AddFriend")} style={styles.quickActionButton}>
-              <Ionicons name="person-add" size={24} color="#3B82F6" />
-              <Text style={styles.quickActionText}>Add Friend</Text>
-            </Pressable>
+                <Pressable
+                  onPress={() => navigation.navigate("BillchopCreate", { editExpense: undefined })}
+                  style={{
+                    alignItems: 'center',
+                    backgroundColor: colors.surfaceVariant,
+                    padding: 16,
+                    borderRadius: 16,
+                    minWidth: 100,
+                  }}
+                >
+                  <Ionicons name="add" size={24} color="#10B981" />
+                  <Text style={{
+                    fontSize: 12,
+                    fontWeight: '600',
+                    color: colors.textPrimary,
+                    marginTop: 8,
+                    textAlign: 'center',
+                  }}>
+                    Split Bill
+                  </Text>
+                </Pressable>
 
-            <Pressable
-              onPress={() => navigation.navigate("SplitBill", { editExpense: undefined })}
-              style={styles.quickActionButton}
-            >
-              <Ionicons name="add" size={24} color="#10B981" />
-              <Text style={styles.quickActionText}>Split Bill</Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => navigation.navigate("PersonalFinance", { initialType: "expense", selectedMode: "local" })}
-              style={styles.quickActionButton}
-            >
-              <Ionicons name="card" size={24} color="#8B5CF6" />
-              <Text style={styles.quickActionText}>Add Expense</Text>
-            </Pressable>
-          </View>
-        </View>
+                <Pressable
+                  onPress={() => navigation.navigate("PersonalFinance", { initialType: "expense", selectedMode: "local" })}
+                  style={{
+                    alignItems: 'center',
+                    backgroundColor: colors.surfaceVariant,
+                    padding: 16,
+                    borderRadius: 16,
+                    minWidth: 100,
+                  }}
+                >
+                  <Ionicons name="card" size={24} color="#8B5CF6" />
+                  <Text style={{
+                    fontSize: 12,
+                    fontWeight: '600',
+                    color: colors.textPrimary,
+                    marginTop: 8,
+                    textAlign: 'center',
+                  }}>
+                    Add Expense
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          )}
+        </Animated.View>
       </ScrollView>
-    </SafeAreaView>
+
+      {/* Celebration Modal */}
+      {celebratedAchievement && (
+        <CelebrationModal
+          visible={showCelebration}
+          achievement={celebratedAchievement}
+          onClose={() => {
+            setShowCelebration(false);
+            setCelebratedAchievement(null);
+          }}
+          onShare={() => {
+            Alert.alert('Share', 'Share feature coming soon!');
+            setShowCelebration(false);
+          }}
+        />
+      )}
+    </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#F9FAFB",
-  },
-  content: {
-    flex: 1,
-    padding: 16,
-  },
-  welcomeSection: {
-    marginBottom: 24,
-  },
-  welcomeGradient: {
-    borderRadius: 20,
-    padding: 24,
-    alignItems: "center",
-  },
-  welcomeTitle: {
-    fontSize: 24,
-    fontWeight: "bold",
-    color: "white",
-    textAlign: "center",
-    marginBottom: 8,
-  },
-  welcomeSubtitle: {
-    fontSize: 16,
-    color: "white",
-    textAlign: "center",
-    marginBottom: 20,
-    opacity: 0.9,
-  },
-  getStartedButton: {
-    backgroundColor: "rgba(255, 255, 255, 0.2)",
-    paddingHorizontal: 24,
-    paddingVertical: 12,
-    borderRadius: 25,
-    borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.3)",
-  },
-  getStartedButtonText: {
-    color: "white",
-    fontSize: 16,
-    fontWeight: "600",
-  },
-  section: {
-    marginBottom: 32,
-  },
-  sectionTitle: {
-    fontSize: 20,
-    fontWeight: "bold",
-    color: "#111827",
-    marginBottom: 8,
-  },
-  sectionSubtitle: {
-    fontSize: 14,
-    color: "#6B7280",
-    marginBottom: 16,
-  },
-  categoryCard: {
-    marginBottom: 16,
-  },
-  categoryContent: {
-    backgroundColor: "white",
-    borderRadius: 16,
-    padding: 20,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 3,
-  },
-  selectedCategory: {
-    borderWidth: 2,
-    borderColor: "#3B82F6",
-  },
-  categoryHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginBottom: 16,
-  },
-  categoryIcon: {
-    fontSize: 32,
-    marginRight: 16,
-  },
-  categoryInfo: {
-    flex: 1,
-  },
-  categoryTitle: {
-    fontSize: 18,
-    fontWeight: "600",
-    color: "#111827",
-    marginBottom: 4,
-  },
-  categoryDescription: {
-    fontSize: 14,
-    color: "#6B7280",
-  },
-  categoryStatus: {
-    marginLeft: 16,
-  },
-  progressContainer: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginBottom: 16,
-  },
-  progressBar: {
-    flex: 1,
-    height: 8,
-    backgroundColor: "#E5E7EB",
-    borderRadius: 4,
-    marginRight: 12,
-  },
-  progressFill: {
-    height: "100%",
-    backgroundColor: "#10B981",
-    borderRadius: 4,
-  },
-  progressText: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: "#10B981",
-    minWidth: 40,
-  },
-  nextStepContainer: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    backgroundColor: "#F3F4F6",
-    padding: 12,
-    borderRadius: 8,
-  },
-  nextStepLabel: {
-    fontSize: 14,
-    color: "#374151",
-    flex: 1,
-  },
-  nextStepButton: {
-    backgroundColor: "#3B82F6",
-    paddingHorizontal: 16,
-    paddingVertical: 6,
-    borderRadius: 16,
-  },
-  nextStepButtonText: {
-    color: "white",
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  stepItem: {
-    marginBottom: 12,
-  },
-  stepContent: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "white",
-    borderRadius: 12,
-    padding: 16,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
-    elevation: 2,
-  },
-  completedStep: {
-    opacity: 0.7,
-  },
-  lockedStep: {
-    opacity: 0.5,
-  },
-  stepIcon: {
-    marginRight: 16,
-  },
-  stepInfo: {
-    flex: 1,
-  },
-  stepTitle: {
-    fontSize: 16,
-    fontWeight: "600",
-    color: "#111827",
-    marginBottom: 4,
-  },
-  completedStepTitle: {
-    color: "#10B981",
-  },
-  lockedStepTitle: {
-    color: "#6B7280",
-  },
-  stepDescription: {
-    fontSize: 14,
-    color: "#6B7280",
-    marginBottom: 4,
-  },
-  completedStepDescription: {
-    color: "#10B981",
-  },
-  stepHelpText: {
-    fontSize: 12,
-    color: "#9CA3AF",
-    fontStyle: "italic",
-  },
-  completeButton: {
-    backgroundColor: "#10B981",
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 16,
-  },
-  completeButtonText: {
-    color: "white",
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  settingsCard: {
-    padding: 20,
-  },
-  settingItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: "#F3F4F6",
-  },
-  settingInfo: {
-    flex: 1,
-  },
-  settingTitle: {
-    fontSize: 16,
-    fontWeight: "600",
-    color: "#111827",
-    marginBottom: 4,
-  },
-  settingDescription: {
-    fontSize: 14,
-    color: "#6B7280",
-  },
-  toggleButton: {
-    width: 44,
-    height: 24,
-    backgroundColor: "#E5E7EB",
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  toggleButtonActive: {
-    backgroundColor: "#10B981",
-  },
-  resetButton: {
-    backgroundColor: "#EF4444",
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 16,
-  },
-  resetButtonText: {
-    color: "white",
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  quickActions: {
-    flexDirection: "row",
-    justifyContent: "space-around",
-  },
-  quickActionButton: {
-    alignItems: "center",
-    backgroundColor: "white",
-    padding: 16,
-    borderRadius: 16,
-    minWidth: 100,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 2,
-  },
-  quickActionText: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: "#374151",
-    marginTop: 8,
-    textAlign: "center",
-  },
-});

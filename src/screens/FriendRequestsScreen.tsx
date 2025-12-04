@@ -1,25 +1,38 @@
-import React from 'react';
-import { View, Text, ScrollView, Pressable, Alert, FlatList } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import { View, Text, ScrollView, TouchableOpacity, Alert, FlatList, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import { useUserStore } from '../state/useUserStore';
-import { FriendRequest } from '../types';
-import { cn } from '../utils/cn';
-import { format } from 'date-fns';
+import { useExpenseStore } from '../state/useExpenseStore';
+import { FriendRequest, User, Group } from '../types';
+// Optimized import to avoid Metro resolver warnings
+import { format } from 'date-fns/format';
+import { useTheme } from '../context/ThemeContext';
+import { BoldCard, BoldActionButton, BoldMetricCard } from '../components/UIComponents';
+import { LinearGradient } from 'expo-linear-gradient';
+import TopBar from '../components/TopBar';
+import { RouteProp } from '@react-navigation/native';
+import { RootStackParamList } from '../types';
+import { NativeStackNavigationProp, NativeStackScreenProps } from '@react-navigation/native-stack';
+
+type FriendRequestsScreenNavigationProp = NativeStackNavigationProp<RootStackParamList>;
+type RouteProps = NativeStackScreenProps<RootStackParamList, 'FriendRequests'>;
+
+type NavigationProps = {
+  navigate: (screen: string, params?: any) => void;
+  goBack: () => void;
+};
 
 export default function FriendRequestsScreen() {
-  const navigation = useNavigation();
-  const insets = useSafeAreaInsets();
+  const navigation = useNavigation<NavigationProps>();
+  const { colors } = useTheme();
   const { 
-    settings, 
     friendRequests, 
     currentUser,
     acceptFriendRequest, 
     declineFriendRequest,
     cancelFriendRequest 
   } = useUserStore();
-  const isDark = settings.theme === 'dark';
 
   const pendingReceived = friendRequests.filter(r => 
     r.toUserId === currentUser?.id && r.status === 'pending'
@@ -81,155 +94,286 @@ export default function FriendRequestsScreen() {
   };
 
   const renderReceivedRequest = ({ item }: { item: FriendRequest }) => (
-    <View className={cn(
-      "p-4 mx-4 mb-3 rounded-xl",
-      isDark ? "bg-gray-800" : "bg-white"
-    )}>
-      <View className="flex-row items-center justify-between mb-3">
-        <View className="flex-row items-center flex-1">
-          <View className="w-12 h-12 bg-green-500 rounded-full items-center justify-center mr-3">
-            <Text className="text-white font-bold text-lg">
+    <BoldCard
+      key={item.id}
+      color={colors.surface}
+      style={{ marginBottom: 16 }}
+    >
+      <View style={{ padding: 16 }}>
+        {/* User Info Row */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
+          <View style={{
+            width: 48,
+            height: 48,
+            borderRadius: 24,
+            backgroundColor: colors.success,
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginRight: 12
+          }}>
+            <Text style={{ color: '#FFFFFF', fontWeight: 'bold', fontSize: 18 }}>
               {item.fromUserName.charAt(0).toUpperCase()}
             </Text>
           </View>
-          <View className="flex-1">
-            <Text className={cn("font-semibold text-base", isDark ? "text-white" : "text-gray-900")}>
+          <View style={{ flex: 1 }}>
+            <Text style={{
+              fontSize: 16,
+              fontWeight: '600',
+              color: colors.textPrimary,
+              marginBottom: 4
+            }}>
               {item.fromUserName}
             </Text>
-            <Text className={cn("text-sm", isDark ? "text-gray-400" : "text-gray-600")}>
+            <Text style={{
+              fontSize: 14,
+              color: colors.textSecondary,
+              marginBottom: 2
+            }}>
               {item.fromUserEmail}
             </Text>
-            <Text className={cn("text-xs mt-1", isDark ? "text-gray-500" : "text-gray-500")}>
-              {format(new Date(item.createdAt), 'MMM dd, yyyy')}
+            <Text style={{
+              fontSize: 12,
+              color: colors.textTertiary
+            }}>
+              {format(new Date(item.createdAt), 'MMM d, yyyy')}
             </Text>
           </View>
         </View>
-      </View>
 
-      {item.message && (
-        <View className={cn(
-          "p-3 rounded-lg mb-3",
-          isDark ? "bg-gray-700" : "bg-gray-50"
-        )}>
-          <Text className={cn("text-sm italic", isDark ? "text-gray-300" : "text-gray-700")}>
-            "{item.message}"
+        {/* Message */}
+        <View style={{
+          backgroundColor: colors.surfaceVariant,
+          padding: 12,
+          borderRadius: 8,
+          marginBottom: 16
+        }}>
+          <Text style={{
+            fontSize: 14,
+            color: colors.textSecondary,
+            lineHeight: 20
+          }}>
+            {item.message || "Hi! I'd like to add you as a friend on BillChop."}
           </Text>
         </View>
-      )}
 
-      <View className="flex-row gap-2">
-        <Pressable
-          onPress={() => handleAcceptRequest(item.id)}
-          className="flex-1 bg-green-500 p-3 rounded-lg flex-row items-center justify-center"
-        >
-          <Ionicons name="checkmark" size={16} color="white" style={{ marginRight: 4 }} />
-          <Text className="text-white font-semibold">Accept</Text>
-        </Pressable>
-        
-        <Pressable
-          onPress={() => handleDeclineRequest(item.id)}
-          className="flex-1 bg-red-500 p-3 rounded-lg flex-row items-center justify-center"
-        >
-          <Ionicons name="close" size={16} color="white" style={{ marginRight: 4 }} />
-          <Text className="text-white font-semibold">Decline</Text>
-        </Pressable>
+        {/* Action Buttons */}
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <View style={{ flex: 1 }}>
+            <BoldActionButton
+              title="Accept"
+              icon="checkmark"
+              color={colors.success}
+              size="small"
+              fullWidth
+              onPress={() => handleAcceptRequest(item.id)}
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <BoldActionButton
+              title="Decline"
+              icon="close"
+              color={colors.error}
+              size="small"
+              fullWidth
+              onPress={() => handleDeclineRequest(item.id)}
+            />
+          </View>
+        </View>
       </View>
-    </View>
+    </BoldCard>
   );
 
   const renderSentRequest = ({ item }: { item: FriendRequest }) => (
-    <View className={cn(
-      "p-4 mx-4 mb-3 rounded-xl",
-      isDark ? "bg-gray-800" : "bg-white"
-    )}>
-      <View className="flex-row items-center justify-between">
-        <View className="flex-row items-center flex-1">
-          <View className="w-12 h-12 bg-orange-500 rounded-full items-center justify-center mr-3">
-            <Text className="text-white font-bold text-lg">
+    <BoldCard
+      key={item.id}
+      color={colors.surface}
+      style={{ marginBottom: 16 }}
+    >
+      <View style={{ padding: 16 }}>
+        {/* User Info Row */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
+          <View style={{
+            width: 48,
+            height: 48,
+            borderRadius: 24,
+            backgroundColor: colors.warning,
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginRight: 12
+          }}>
+            <Text style={{ color: '#FFFFFF', fontWeight: 'bold', fontSize: 18 }}>
               {item.toUserName.charAt(0).toUpperCase()}
             </Text>
           </View>
-          <View className="flex-1">
-            <Text className={cn("font-semibold text-base", isDark ? "text-white" : "text-gray-900")}>
+          <View style={{ flex: 1 }}>
+            <Text style={{
+              fontSize: 16,
+              fontWeight: '600',
+              color: colors.textPrimary,
+              marginBottom: 4
+            }}>
               {item.toUserName}
             </Text>
-            <Text className={cn("text-sm", isDark ? "text-gray-400" : "text-gray-600")}>
+            <Text style={{
+              fontSize: 14,
+              color: colors.textSecondary,
+              marginBottom: 2
+            }}>
               {item.toUserEmail}
             </Text>
-            <Text className={cn("text-xs mt-1", isDark ? "text-gray-500" : "text-gray-500")}>
-              Sent {format(new Date(item.createdAt), 'MMM dd, yyyy')}
+            <Text style={{
+              fontSize: 12,
+              color: colors.textTertiary
+            }}>
+              Sent {format(new Date(item.createdAt), 'MMM d, yyyy')}
             </Text>
           </View>
         </View>
-        
-        <Pressable
+
+        {/* Message */}
+        <View style={{
+          backgroundColor: colors.surfaceVariant,
+          padding: 12,
+          borderRadius: 8,
+          marginBottom: 16
+        }}>
+          <Text style={{
+            fontSize: 14,
+            color: colors.textSecondary,
+            lineHeight: 20
+          }}>
+            {item.message || "Hi! I'd like to add you as a friend on BillChop."}
+          </Text>
+        </View>
+
+        {/* Action Button */}
+        <BoldActionButton
+          title="Cancel Request"
+          icon="close-circle"
+          color={colors.error}
+          size="small"
           onPress={() => handleCancelRequest(item.id)}
-          className="bg-gray-500 px-4 py-2 rounded-lg"
-        >
-          <Text className="text-white font-semibold text-sm">Cancel</Text>
-        </Pressable>
+        />
       </View>
-    </View>
+    </BoldCard>
   );
 
   return (
-    <View className={cn("flex-1", isDark ? "bg-gray-900" : "bg-gray-50")} style={{ paddingTop: insets.top }}>
-      {/* Header */}
-      <View className={cn(
-        "flex-row items-center justify-between px-6 py-4 border-b",
-        isDark ? "bg-gray-800 border-gray-700" : "bg-white border-gray-200"
-      )}>
-        <Pressable onPress={() => navigation.goBack()} className="p-2 rounded-lg">
-          <Ionicons name="arrow-back" size={24} color={isDark ? '#FFFFFF' : '#111827'} />
-        </Pressable>
-        
-        <Text className={cn("text-xl font-bold", isDark ? "text-white" : "text-gray-900")}>
-          Friend Requests
-        </Text>
-        
-        <View className="w-10" />
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
+      {/* Unified TopBar */}
+      <TopBar
+        variant="screen"
+        title="Friend Requests"
+        showBack={true}
+        showSettings={true}
+        showProfile={false}
+        showNotifications={false}
+      />
+
+      {/* Summary Metrics */}
+      <View style={{ paddingHorizontal: 16, paddingTop: 16, flexDirection: 'row', gap: 16 }}>
+        {pendingReceived.length > 0 && (
+          <BoldMetricCard
+            title="Received"
+            value={pendingReceived.length.toString()}
+            subtitle="Pending requests"
+            color={colors.accent}
+            icon="mail"
+          />
+        )}
+        {pendingSent.length > 0 && (
+          <BoldMetricCard
+            title="Sent"
+            value={pendingSent.length.toString()}
+            subtitle="Waiting for response"
+            color={colors.warning}
+            icon="time"
+          />
+        )}
       </View>
 
-      <ScrollView className="flex-1">
+      {/* Content */}
+      <ScrollView 
+        style={{ flex: 1 }}
+        contentContainerStyle={{ padding: 16 }}
+        showsVerticalScrollIndicator={false}
+      >
         {/* Received Requests */}
         {pendingReceived.length > 0 && (
-          <View className="mb-6">
-            <Text className={cn("text-lg font-semibold px-4 py-4", isDark ? "text-white" : "text-gray-900")}>
-              📥 Received ({pendingReceived.length})
+          <View style={{ marginBottom: 24 }}>
+            <Text style={{
+              fontSize: 18,
+              fontWeight: '600',
+              color: colors.textPrimary,
+              marginBottom: 16
+            }}>
+              Received ({pendingReceived.length})
             </Text>
             <FlatList
               data={pendingReceived}
               renderItem={renderReceivedRequest}
               keyExtractor={(item) => item.id}
               scrollEnabled={false}
+              showsVerticalScrollIndicator={false}
             />
           </View>
         )}
 
         {/* Sent Requests */}
         {pendingSent.length > 0 && (
-          <View className="mb-6">
-            <Text className={cn("text-lg font-semibold px-4 py-4", isDark ? "text-white" : "text-gray-900")}>
-              📤 Sent ({pendingSent.length})
+          <View style={{ marginBottom: 24 }}>
+            <Text style={{
+              fontSize: 18,
+              fontWeight: '600',
+              color: colors.textPrimary,
+              marginBottom: 16
+            }}>
+              Sent ({pendingSent.length})
             </Text>
             <FlatList
               data={pendingSent}
               renderItem={renderSentRequest}
               keyExtractor={(item) => item.id}
               scrollEnabled={false}
+              showsVerticalScrollIndicator={false}
             />
           </View>
         )}
 
         {/* Empty State */}
         {pendingReceived.length === 0 && pendingSent.length === 0 && (
-          <View className="items-center py-12">
-            <Ionicons name="people-outline" size={64} color="#9CA3AF" />
-            <Text className={cn("text-center mt-4 font-medium", isDark ? "text-white" : "text-gray-900")}>
+          <View style={{ 
+            alignItems: 'center', 
+            justifyContent: 'center',
+            paddingVertical: 60
+          }}>
+            <View style={{
+              width: 80,
+              height: 80,
+              borderRadius: 40,
+              backgroundColor: colors.surfaceVariant,
+              alignItems: 'center',
+              justifyContent: 'center',
+              marginBottom: 16
+            }}>
+              <Ionicons name="mail-open" size={40} color={colors.textTertiary} />
+            </View>
+            <Text style={{
+              fontSize: 18,
+              fontWeight: '600',
+              color: colors.textPrimary,
+              marginBottom: 8,
+              textAlign: 'center'
+            }}>
               No pending friend requests
             </Text>
-            <Text className={cn("text-center mt-2 text-sm px-8", isDark ? "text-gray-400" : "text-gray-600")}>
-              When someone sends you a friend request, it will appear here
+            <Text style={{
+              fontSize: 14,
+              color: colors.textSecondary,
+              textAlign: 'center',
+              lineHeight: 20
+            }}>
+              When you send or receive friend requests, they'll appear here
             </Text>
           </View>
         )}

@@ -1,10 +1,10 @@
 import React from 'react';
 import { Pressable, Text, PressableProps } from 'react-native';
 import Animated, { 
-  useSharedValue, 
-  useAnimatedStyle, 
-  withSpring,
-  withTiming
+  FadeInUp,
+  FadeOutUp,
+  SlideInUp,
+  SlideOutUp
 } from 'react-native-reanimated';
 import { useUserStore } from '../state/useUserStore';
 import { cn } from '../utils/cn';
@@ -32,23 +32,7 @@ export default function AnimatedButton({
   const { settings } = useUserStore();
   const isDark = settings.theme === 'dark';
   
-  const scale = useSharedValue(1);
-  const opacity = useSharedValue(1);
-
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-    opacity: opacity.value,
-  }));
-
-  const handlePressIn = () => {
-    scale.value = withSpring(0.95, { damping: 15 });
-    opacity.value = withTiming(0.8, { duration: 100 });
-  };
-
-  const handlePressOut = () => {
-    scale.value = withSpring(1, { damping: 15 });
-    opacity.value = withTiming(1, { duration: 100 });
-  };
+  // Animation values removed - using v2 preset animations instead
 
   const getVariantStyles = () => {
     switch (variant) {
@@ -118,7 +102,8 @@ export default function AnimatedButton({
 
   return (
     <AnimatedPressable
-      style={animatedStyle}
+      entering={FadeInUp.duration(200)}
+      exiting={FadeOutUp.duration(150)}
       className={cn(
         "flex-row items-center justify-center",
         getVariantStyles(),
@@ -127,8 +112,6 @@ export default function AnimatedButton({
         className
       )}
       onPress={disabled ? undefined : onPress}
-      onPressIn={handlePressIn}
-      onPressOut={handlePressOut}
       disabled={disabled}
       {...props}
     >

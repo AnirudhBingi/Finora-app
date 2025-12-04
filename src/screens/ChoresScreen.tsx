@@ -1,45 +1,68 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, Pressable, Alert, TextInput, Image, Modal, Animated as RNAnimated } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import React, { useState, useEffect, memo, useCallback, useMemo } from 'react';
+import { View, Text, Pressable, Alert, TextInput, Modal, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { RootStackParamList } from '../navigation/AppNavigator';
+import { RouteProp } from '@react-navigation/native';
+import { RootStackParamList } from '../types';
 import { useUserStore } from '../state/useUserStore';
 import { useChoreStore } from '../state/useChoreStore';
 import { useExpenseStore } from '../state/useExpenseStore';
 import { Chore } from '../types';
-import { format, differenceInHours, differenceInDays, isToday, isTomorrow, isYesterday } from 'date-fns';
-import { cn } from '../utils/cn';
-import Animated, { FadeInUp, FadeInRight, SlideInRight, SlideOutLeft } from 'react-native-reanimated';
-import { LinearGradient } from 'expo-linear-gradient';
-import AddChoreModal from './AddChoreModal';
-import { ScreenTopBar } from '../components/TopBar';
+// Optimized imports to avoid Metro resolver warnings
+import { format } from 'date-fns/format';
+import { differenceInDays } from 'date-fns/differenceInDays';
+import { isToday } from 'date-fns/isToday';
+import { isTomorrow } from 'date-fns/isTomorrow';
+import { isYesterday } from 'date-fns/isYesterday';
+import Animated, { FadeInUp, SlideInRight } from 'react-native-reanimated';
+// import AddChoreModal from './AddChoreModal';
+import ChoreAutoRotationManager from '../components/ChoreAutoRotationManager';
+import TopBar from '../components/TopBar';
+
+// NEW: Import Bold Design System with thoughtful UX approach
+import { useTheme } from '../context/ThemeContext';
+import { ListLayout } from '../components/EnhancedScreenLayout';
+import { 
+  SectionHeader,
+  BoldCard,
+  BoldActionButton
+} from '../components/UIComponents';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
-export default function ChoresScreen() {
-  const insets = useSafeAreaInsets();
+const ChoresScreen = memo(function ChoresScreen() {
   const navigation = useNavigation<NavigationProp>();
-  const { currentUser, settings, friends, loadFriendsFromFirebase } = useUserStore();
-  const { chores, completeChore, updateChore, deleteChore, claimGrabTask, acceptGrabTask, rejectGrabTask } = useChoreStore();
+  const route = useRoute<RouteProp<RootStackParamList, 'Chores'>>();
+  const { currentUser, friends, loadFriendsFromFirebase } = useUserStore();
+  const { chores, completeChore, updateChore, deleteChore, claimGrabTask, acceptGrabTask } = useChoreStore();
   const { groups } = useExpenseStore();
+  
+  // NEW: Use theme context for consistent theming
+  const { colors } = useTheme();
   
   // Enhanced state management
   const [selectedFilter, setSelectedFilter] = useState<'all' | 'pending' | 'in_progress' | 'completed' | 'overdue'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [showCompleted, setShowCompleted] = useState(false);
-  const [showChoreDetails, setShowChoreDetails] = useState<string | null>(null);
   const [showProgressModal, setShowProgressModal] = useState(false);
   const [selectedChoreForProgress, setSelectedChoreForProgress] = useState<Chore | null>(null);
   const [progressValue, setProgressValue] = useState(0);
-  const [showQuickActions, setShowQuickActions] = useState<string | null>(null);
   const [showStatusDropdown, setShowStatusDropdown] = useState(false);
   const [showCategoryDropdown, setShowCategoryDropdown] = useState(false);
   const [showAddChoreModal, setShowAddChoreModal] = useState(false);
+  const [showAutoRotationModal, setShowAutoRotationModal] = useState(false);
   
-  const isDark = settings.theme === 'dark';
+  // NEW: Progressive disclosure state
+  const [expandedChoreId, setExpandedChoreId] = useState<string | null>(null);
+
+  // Auto-open AddChoreModal if route param indicates it and user is loaded
+  useEffect(() => {
+    if (route.params?.openAdd && currentUser) {
+      navigation.navigate('ChoreCreate');
+    }
+  }, [route.params?.openAdd, currentUser, navigation]);
 
   // Ensure friends are loaded from Firebase
   useEffect(() => {
@@ -48,15 +71,17 @@ export default function ChoresScreen() {
     }
   }, [currentUser, friends.length, loadFriendsFromFirebase]);
 
-  // Enhanced Analytics with better calculations - Unified task view
-  const allMyTasks = chores.filter(chore => 
-    chore.assignedTo === currentUser?.id || 
-    chore.createdBy === currentUser?.id ||
-    (chore.groupId && groups.find(g => g.id === chore.groupId)?.members.includes(currentUser?.id || ''))
-  );
+  // Enhanced Analytics with better calculations - Unified task view (Memoized)
+  const allMyTasks = useMemo(() => {
+    return chores.filter(chore => 
+      chore.assignedTo === currentUser?.id || 
+      chore.createdBy === currentUser?.id ||
+      (chore.groupId && groups.find(g => g.id === chore.groupId)?.members.includes(currentUser?.id || ''))
+    );
+  }, [chores, currentUser?.id, groups]);
   
-  // Enhanced filtering with better search
-  const getFilteredChores = (choreList: Chore[]) => {
+  // Enhanced filtering with better search (Memoized)
+  const getFilteredChores = useCallback((choreList: Chore[]) => {
     return choreList.filter(chore => {
       const matchesStatus = selectedFilter === 'all' || chore.status === selectedFilter;
       const matchesCategory = selectedCategory === 'all' || chore.category === selectedCategory;
@@ -69,7 +94,7 @@ export default function ChoresScreen() {
       
       return matchesStatus && matchesCategory && matchesSearch && matchesCompletion;
     });
-  };
+  }, [selectedFilter, selectedCategory, searchQuery, showCompleted]);
 
   const filteredTasks = getFilteredChores(allMyTasks);
 
@@ -106,36 +131,6 @@ export default function ChoresScreen() {
       : 0
   };
 
-  // Get unique categories for filter
-  const categories = [...new Set(chores.map(chore => chore.category))];
-
-  // Enhanced category icons with better mapping
-  const getCategoryIcon = (category: string) => {
-    const icons: Record<string, string> = {
-      cleaning: 'sparkles',
-      shopping: 'bag',
-      maintenance: 'hammer',
-      organization: 'file-tray-stacked',
-      outdoor: 'leaf',
-      kitchen: 'restaurant',
-      bathroom: 'water',
-      living_room: 'tv',
-      bedroom: 'bed',
-      general_cleaning: 'sparkles',
-      laundry: 'shirt',
-      other: 'list',
-      // Add more mappings for new categories
-      mopping: 'water',
-      dusting: 'sparkles',
-      dishes: 'water',
-      cooking: 'restaurant',
-      pet_care: 'paw',
-      gardening: 'leaf',
-      trash: 'trash',
-      grocery: 'basket'
-    };
-    return icons[category] || 'list';
-  };
 
   // Enhanced status colors with better visual feedback
   const getStatusColor = (status: string) => {
@@ -149,8 +144,8 @@ export default function ChoresScreen() {
   };
 
   // Enhanced status icons
-  const getStatusIcon = (status: string) => {
-    const icons: Record<string, string> = {
+  const getStatusIcon = (status: string): keyof typeof Ionicons.glyphMap => {
+    const icons: Record<string, keyof typeof Ionicons.glyphMap> = {
       pending: 'time',
       in_progress: 'play',
       completed: 'checkmark-circle',
@@ -185,8 +180,7 @@ export default function ChoresScreen() {
                 `Great job! You earned ${pointsEarned} points.\n\nTotal points: ${totalPoints}`,
                 [{ text: 'Awesome!' }]
               );
-            } catch (error) {
-              console.error('Failed to complete task:', error);
+            } catch {
               Alert.alert(
                 'Complete Failed', 
                 'Unable to complete this task. Please try again.',
@@ -200,8 +194,12 @@ export default function ChoresScreen() {
   };
 
   // Enhanced edit chore functionality
-  const handleEditChore = (chore: Chore) => {
-    navigation.navigate('EditChore', { choreId: chore.id });
+  const handleEditChore = (choreId: string) => {
+    const chore = chores.find(c => c.id === choreId);
+    if (!chore) return;
+    
+    // Navigate to EditChoreScreen with the chore ID
+    (navigation as any).navigate('EditChore', { choreId });
   };
 
   // Enhanced delete chore with better confirmation
@@ -235,20 +233,20 @@ export default function ChoresScreen() {
       return;
     }
 
-          Alert.alert(
-        'Reassign Task',
-        'Select a new assignee:',
-        [
-          ...availableMembers.map(member => ({
-            text: member.name,
-            onPress: () => {
-              updateChore(choreId, { assignedTo: member.id });
-              Alert.alert('Task Reassigned', `"${chore.title}" has been reassigned to ${member.name}.`);
-            }
-          })),
-          { text: 'Cancel', style: 'cancel' }
-        ]
-      );
+    Alert.alert(
+      'Reassign Task',
+      'Select a new assignee:',
+      [
+        ...availableMembers.map(member => ({
+          text: member.name,
+          onPress: () => {
+            updateChore(choreId, { assignedTo: member.id });
+            Alert.alert('Task Reassigned', `"${chore.title}" has been reassigned to ${member.name}.`);
+          }
+        })),
+        { text: 'Cancel', style: 'cancel' }
+      ]
+    );
   };
 
   // Enhanced grab task claiming
@@ -267,8 +265,7 @@ export default function ChoresScreen() {
             try {
               await claimGrabTask(choreId, currentUser?.id || '');
               Alert.alert('Task Claimed!', `You've successfully claimed "${chore.title}". You can now start working on it.`);
-            } catch (error) {
-              console.error('Failed to claim task:', error);
+            } catch {
               Alert.alert(
                 'Claim Failed', 
                 'Unable to claim this task. Please try again or contact support if the issue persists.',
@@ -297,8 +294,7 @@ export default function ChoresScreen() {
             try {
               await acceptGrabTask(choreId, currentUser?.id || '');
               Alert.alert('Task Accepted!', `"${chore.title}" is now ready for completion.`);
-            } catch (error) {
-              console.error('Failed to accept task:', error);
+            } catch {
               Alert.alert(
                 'Accept Failed', 
                 'Unable to accept this task. Please try again.',
@@ -311,36 +307,6 @@ export default function ChoresScreen() {
     );
   };
 
-  // Enhanced grab task rejection
-  const handleRejectGrabTask = (choreId: string) => {
-    const chore = chores.find(c => c.id === choreId);
-    if (!chore) return;
-
-    Alert.alert(
-      'Reject Task',
-      `Are you sure you want to reject "${chore.title}"?\n\nThis will make the task available for others to claim.`,
-      [
-        { text: 'Keep It', style: 'cancel' },
-        {
-          text: 'Reject',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await rejectGrabTask(choreId, currentUser?.id || '');
-              Alert.alert('Task Rejected', `"${chore.title}" has been rejected and is now available for others.`);
-            } catch (error) {
-              console.error('Failed to reject task:', error);
-              Alert.alert(
-                'Reject Failed', 
-                'Unable to reject this task. Please try again.',
-                [{ text: 'OK' }]
-              );
-            }
-          }
-        }
-      ]
-    );
-  };
 
   // Enhanced progress tracking
   const handleStartProgress = (chore: Chore) => {
@@ -349,9 +315,6 @@ export default function ChoresScreen() {
     setShowProgressModal(true);
   };
 
-  const handleUpdateProgress = (value: number) => {
-    setProgressValue(value);
-  };
 
   const handleSaveProgress = () => {
     if (!selectedChoreForProgress) return;
@@ -388,808 +351,955 @@ export default function ChoresScreen() {
     return format(date, 'MMM dd');
   };
 
-  // Enhanced chore card with better content display
+  // NEW: Progressive disclosure chore card with ergonomic design
   const renderChoreCard = (chore: Chore, index: number) => {
-    const isOverdue = chore.dueDate && new Date(chore.dueDate) < new Date();
-    const isCurrentUserAssigned = chore.assignedTo === currentUser?.id;
-    const isCurrentUserClaimed = chore.claimedBy === currentUser?.id;
-    const isCurrentUserCreated = chore.createdBy === currentUser?.id;
-    const isGrabTask = chore.choreType === 'grab';
+    const isExpanded = expandedChoreId === chore.id;
+    const isGrabTask = chore.grabStatus && chore.grabStatus !== 'available';
+    const canEdit = chore.createdBy === currentUser?.id;
+    const canDelete = chore.createdBy === currentUser?.id;
     
+    // Determine primary action based on task status
+    const getPrimaryAction = () => {
+      if (isGrabTask) {
+        if (chore.grabStatus === 'available') {
+          return {
+            title: 'Claim Task',
+            icon: 'hand-left' as keyof typeof Ionicons.glyphMap,
+            color: colors.accent,
+            onPress: () => handleClaimGrabTask(chore.id)
+          };
+        } else if (chore.grabStatus === 'claimed') {
+          return {
+            title: 'Accept',
+            icon: 'checkmark' as keyof typeof Ionicons.glyphMap,
+            color: colors.success,
+            onPress: () => handleAcceptGrabTask(chore.id)
+          };
+        } else if (chore.grabStatus === 'accepted') {
+          return {
+            title: 'Complete',
+            icon: 'checkmark-circle' as keyof typeof Ionicons.glyphMap,
+            color: colors.success,
+            onPress: () => handleCompleteChore(chore.id)
+          };
+        }
+      } else {
+        if (chore.status === 'pending') {
+          return {
+            title: 'Start Task',
+            icon: 'play' as keyof typeof Ionicons.glyphMap,
+            color: colors.primary,
+            onPress: () => {
+              updateChore(chore.id, { status: 'in_progress' });
+              Alert.alert('✨ Task Started!', `You've started working on "${chore.title}". Good luck!`);
+            }
+          };
+        } else if (chore.status === 'in_progress') {
+          return {
+            title: 'Track Progress',
+            icon: 'trending-up' as keyof typeof Ionicons.glyphMap,
+            color: colors.accent,
+            onPress: () => handleStartProgress(chore)
+          };
+        } else if (chore.status !== 'completed') {
+          return {
+            title: 'Complete',
+            icon: 'checkmark-circle' as keyof typeof Ionicons.glyphMap,
+            color: colors.success,
+            onPress: () => handleCompleteChore(chore.id)
+          };
+        }
+      }
+      return null;
+    };
 
-    
-    // Enhanced permission checks for different task types
-    const canComplete = chore.status !== 'completed' && (
-      (chore.choreType === 'individual' && isCurrentUserAssigned) || 
-      (chore.choreType === 'group' && isCurrentUserAssigned) ||
-      (isGrabTask && chore.grabStatus === 'accepted' && chore.assignedTo === currentUser?.id)
-    );
-    
-    // Grab task specific permissions
-    const canClaim = isGrabTask && 
-      (!chore.grabStatus || chore.grabStatus === 'available') && 
-      chore.groupId && 
-      groups.find(g => g.id === chore.groupId)?.members.includes(currentUser?.id || '') &&
-      !isCurrentUserClaimed; // Can't claim if already claimed by current user
-    
-    const canAccept = isGrabTask && 
-      chore.grabStatus === 'claimed' && 
-      isCurrentUserClaimed;
-    
-    const canReject = isGrabTask && 
-      chore.grabStatus === 'claimed' && 
-      isCurrentUserClaimed;
-    
-    // Edit permissions - only creator or assigned person can edit
-    const canEdit = isCurrentUserCreated || 
-      (chore.choreType === 'group' && isCurrentUserAssigned) ||
-      (isGrabTask && isCurrentUserClaimed);
-    
-    // Delete permissions - only creator can delete
-    const canDelete = isCurrentUserCreated;
+    const primaryAction = getPrimaryAction();
 
     return (
-      <Animated.View 
+      <Animated.View
         key={chore.id}
-        entering={FadeInUp.delay(index * 50)}
-        style={{
-          backgroundColor: isDark ? '#374151' : '#FFFFFF',
-          borderRadius: 16,
-          padding: 16,
-          marginBottom: 12,
-          borderWidth: 2,
-          borderColor: isGrabTask ? '#F59E0B' : (isDark ? '#4B5563' : '#E5E7EB'),
-          shadowColor: isDark ? '#000' : '#000',
-          shadowOffset: { width: 0, height: 2 },
-          shadowOpacity: isDark ? 0.3 : 0.1,
-          shadowRadius: 8,
-          elevation: 3,
-        }}
+        entering={FadeInUp.delay(index * 100)}
+        style={{ marginBottom: 12 }}
       >
-        {/* Enhanced Header with Category and Type Badge */}
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
-          <View style={{ flex: 1 }}>
-            {/* Enhanced Category and Type with icons */}
-            <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
-              <View style={{
-                backgroundColor: '#3B82F6',
-                borderRadius: 8,
-                paddingHorizontal: 8,
-                paddingVertical: 4,
-                marginRight: 8,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 4,
-              }}>
-                <Ionicons name={getCategoryIcon(chore.category) as any} size={10} color="white" />
-                <Text style={{
-                  fontSize: 10,
-                  fontWeight: '600',
-                  color: 'white',
-                  textTransform: 'uppercase',
+        <BoldCard
+          color={colors.surface}
+          onPress={() => setExpandedChoreId(isExpanded ? null : chore.id)}
+          style={{ 
+            padding: 12,
+            borderLeftWidth: 4,
+            borderLeftColor: getStatusColor(chore.status)
+          }}
+        >
+          {/* Task Header - Always Visible */}
+          <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' }}>
+            <View style={{ flex: 1, marginRight: 12 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
+                <View style={{
+                  width: 32,
+                  height: 32,
+                  borderRadius: 16,
+                  backgroundColor: getStatusColor(chore.status) + '20',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  marginRight: 8
                 }}>
-                  {chore.category.replace('_', ' ')}
-                </Text>
+                  <Ionicons name={getStatusIcon(chore.status)} size={16} color={getStatusColor(chore.status)} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={{
+                    fontSize: 16,
+                    fontWeight: '600',
+                    color: colors.textPrimary,
+                    marginBottom: 2
+                  }}>
+                    {chore.title}
+                  </Text>
+                  <Text style={{
+                    fontSize: 12,
+                    color: colors.textSecondary
+                  }}>
+                    {chore.category} • {chore.points} points
+                  </Text>
+                </View>
               </View>
               
-              {/* Enhanced Chore Type Badge - Only show for non-grab tasks */}
-              {!isGrabTask && (
-                <View style={{
-                  backgroundColor: chore.choreType === 'individual' ? '#10B981' : '#3B82F6',
-                  borderRadius: 8,
-                  paddingHorizontal: 8,
-                  paddingVertical: 4,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 4,
+              {chore.description && (
+                <Text style={{
+                  fontSize: 14,
+                  color: colors.textSecondary,
+                  marginBottom: 8,
+                  lineHeight: 20
                 }}>
-                  <Ionicons 
-                    name={chore.choreType === 'individual' ? 'person' : 'people'} 
-                    size={10} 
-                    color="white" 
-                  />
-                  <Text style={{
-                    fontSize: 10,
-                    fontWeight: '600',
-                    color: 'white',
-                    textTransform: 'uppercase',
-                  }}>
-                    {chore.choreType === 'individual' ? 'PERSONAL' : 'ASSIGNED'}
-                  </Text>
-                </View>
+                  {chore.description}
+                </Text>
               )}
+              
+              {/* Due Date and Priority */}
+              <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
+                <Ionicons name="calendar" size={14} color={colors.textTertiary} />
+                <Text style={{
+                  fontSize: 12,
+                  color: colors.textTertiary,
+                  marginLeft: 4
+                }}>
+                  {formatDueDate(chore.dueDate || new Date())}
+                </Text>
+              </View>
             </View>
             
-            {/* Enhanced Title and Description */}
-            <Text style={{
-              fontSize: 16,
-              fontWeight: '600',
-              color: isDark ? '#FFFFFF' : '#111827',
-              marginBottom: 4,
-            }}>
-              {chore.title}
-            </Text>
-            
-            {chore.description && (
-              <Text style={{
-                fontSize: 14,
-                color: isDark ? '#9CA3AF' : '#6B7280',
-                marginBottom: 8,
-                lineHeight: 20,
-              }}>
-                {chore.description}
-              </Text>
-            )}
+            {/* Expand/Collapse Indicator */}
+            <Pressable
+              onPress={() => setExpandedChoreId(isExpanded ? null : chore.id)}
+              style={{
+                width: 32,
+                height: 32,
+                borderRadius: 16,
+                backgroundColor: colors.surfaceVariant,
+                alignItems: 'center',
+                justifyContent: 'center'
+              }}
+            >
+              <Ionicons 
+                name={isExpanded ? 'chevron-up' : 'chevron-down'} 
+                size={16} 
+                color={colors.textSecondary} 
+              />
+            </Pressable>
+          </View>
 
-            {/* Enhanced Tags Display */}
-            {chore.tags && chore.tags.length > 0 && (
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginBottom: 8 }}>
-                {chore.tags.slice(0, 3).map((tag, tagIndex) => (
-                  <View key={tagIndex} style={{
-                    backgroundColor: isDark ? '#4B5563' : '#F3F4F6',
-                    borderRadius: 6,
-                    paddingHorizontal: 6,
-                    paddingVertical: 2,
-                  }}>
-                    <Text style={{
-                      fontSize: 10,
-                      color: isDark ? '#D1D5DB' : '#6B7280',
-                    }}>
-                      #{tag}
-                    </Text>
+          {/* Primary Action Button - Always Visible */}
+          {primaryAction && (
+            <View style={{ marginTop: 12 }}>
+              <BoldActionButton
+                title={primaryAction.title}
+                icon={primaryAction.icon}
+                color={primaryAction.color}
+                onPress={primaryAction.onPress}
+                size="small"
+                fullWidth
+              />
+            </View>
+          )}
+
+          {/* Expanded Content - Progressive Disclosure */}
+          {isExpanded && (
+            <Animated.View 
+              entering={SlideInRight.duration(200)}
+              style={{ marginTop: 16, paddingTop: 16, borderTopWidth: 1, borderTopColor: colors.border }}
+            >
+              {/* Secondary Actions - Organized in rows for better UX */}
+              <View style={{ marginBottom: 16 }}>
+                <Text style={{
+                  fontSize: 12,
+                  fontWeight: '600',
+                  color: colors.textSecondary,
+                  marginBottom: 8,
+                  textTransform: 'uppercase',
+                  letterSpacing: 0.5
+                }}>
+                  Actions
+                </Text>
+                
+                {/* Primary Actions Row */}
+                <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
+                  {canEdit && (
+                    <View style={{ flex: 1 }}>
+                      <BoldActionButton
+                        title="Edit"
+                        icon="create"
+                        color={colors.info}
+                        onPress={() => handleEditChore(chore.id)}
+                        size="small"
+                        fullWidth
+                      />
+                    </View>
+                  )}
+                  {canDelete && (
+                    <View style={{ flex: 1 }}>
+                      <BoldActionButton
+                        title="Delete"
+                        icon="trash"
+                        color={colors.error}
+                        onPress={() => handleDeleteChore(chore.id, chore.title)}
+                        size="small"
+                        fullWidth
+                      />
+                    </View>
+                  )}
+                </View>
+
+                {/* Advanced Actions Row */}
+                {chore.assignedTo !== currentUser?.id && (
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    <View style={{ flex: 1 }}>
+                      <BoldActionButton
+                        title="Reassign"
+                        icon="people"
+                        color={colors.warning}
+                        onPress={() => handleReassignChore(chore.id, chore.assignedTo || '')}
+                        size="small"
+                        fullWidth
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <BoldActionButton
+                        title="View Details"
+                        icon="information-circle"
+                        color={colors.accent}
+                        onPress={() => {
+                          Alert.alert(
+                            'Task Details',
+                            `Title: ${chore.title}\nDescription: ${chore.description || 'No description'}\nCategory: ${chore.category}\nPoints: ${chore.points}\nStatus: ${chore.status}\nDue: ${formatDueDate(chore.dueDate || new Date())}`,
+                            [{ text: 'OK' }]
+                          );
+                        }}
+                        size="small"
+                        fullWidth
+                      />
+                    </View>
                   </View>
-                ))}
-                {chore.tags.length > 3 && (
-                  <Text style={{
-                    fontSize: 10,
-                    color: isDark ? '#9CA3AF' : '#6B7280',
-                  }}>
-                    +{chore.tags.length - 3} more
-                  </Text>
                 )}
               </View>
-            )}
-          </View>
-          
-          {/* Enhanced Points Badge */}
-          <View style={{
-            backgroundColor: '#F59E0B',
-            borderRadius: 12,
-            paddingHorizontal: 8,
-            paddingVertical: 4,
-            alignItems: 'center',
-            minWidth: 40,
-          }}>
-            <Text style={{
-              fontSize: 12,
-              fontWeight: '700',
-              color: 'white'
-            }}>
-              {chore.points}
-            </Text>
-            <Text style={{
-              fontSize: 8,
-              fontWeight: '600',
-              color: 'white',
-            }}>
-              PTS
-            </Text>
-          </View>
-        </View>
 
-        {/* Enhanced Status and Due Date */}
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <View style={{
-              backgroundColor: getStatusColor(chore.status),
-              borderRadius: 12,
-              paddingHorizontal: 8,
-              paddingVertical: 4,
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 4,
-            }}>
-              <Ionicons 
-                name={getStatusIcon(chore.status) as any} 
-                size={12} 
-                color="white" 
-              />
-              <Text style={{
-                fontSize: 10,
-                fontWeight: '600',
-                color: 'white',
-                textTransform: 'uppercase',
-              }}>
-                {chore.status.replace('_', ' ')}
-              </Text>
-            </View>
-            
-            {/* Enhanced Priority Display */}
-            {chore.priorityLevel && chore.priorityLevel !== 'medium' && (
+              {/* Task Details - Enhanced visual organization */}
               <View style={{
-                backgroundColor: chore.priorityLevel === 'urgent' ? '#EF4444' : 
-                              chore.priorityLevel === 'high' ? '#F59E0B' : '#10B981',
-                borderRadius: 8,
-                paddingHorizontal: 6,
-                paddingVertical: 2,
-                marginLeft: 6,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 2,
+                backgroundColor: colors.surfaceVariant,
+                borderRadius: 12,
+                padding: 16,
+                borderWidth: 1,
+                borderColor: colors.border
               }}>
-                <Ionicons 
-                  name={chore.priorityLevel === 'urgent' ? 'warning' : 
-                        chore.priorityLevel === 'high' ? 'arrow-up' : 'arrow-down'} 
-                  size={8} 
-                  color="white" 
-                />
-                <Text style={{
-                  fontSize: 8,
-                  fontWeight: '600',
-                  color: 'white',
-                  textTransform: 'uppercase',
-                }}>
-                  {chore.priorityLevel}
-                </Text>
-              </View>
-            )}
-          </View>
-          
-          {/* Enhanced Due Date Display */}
-          {chore.dueDate && (
-            <View style={{ alignItems: 'flex-end' }}>
-              <Text style={{
-                fontSize: 12,
-                color: isOverdue ? '#EF4444' : (isDark ? '#9CA3AF' : '#6B7280'),
-                fontWeight: isOverdue ? '600' : '400',
-              }}>
-                {formatDueDate(new Date(chore.dueDate))}
-              </Text>
-              {isOverdue && (
-                <Text style={{
-                  fontSize: 10,
-                  color: '#EF4444',
-                  fontWeight: '600',
-                }}>
-                  OVERDUE
-                </Text>
-              )}
-            </View>
-          )}
-        </View>
-
-        {/* Enhanced Assignment Info - Only for non-grab tasks */}
-        {!isGrabTask && chore.choreType !== 'individual' && (
-          <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
-            <Ionicons name="people" size={14} color={isDark ? '#9CA3AF' : '#6B7280'} style={{ marginRight: 6 }} />
-            <Text style={{
-              fontSize: 12,
-              color: isDark ? '#9CA3AF' : '#6B7280',
-            }}>
-              Assigned to: {friends.find(f => f.id === chore.assignedTo)?.name || 'Unknown'}
-            </Text>
-          </View>
-        )}
-
-        {/* Enhanced Grab Task Status - Only for grab tasks */}
-        {isGrabTask && (
-          <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
-            <Ionicons 
-              name={!chore.grabStatus || chore.grabStatus === 'available' ? 'hand-left' : 
-                    chore.grabStatus === 'claimed' ? 'time' : 
-                    chore.grabStatus === 'accepted' ? 'checkmark-circle' : 'close-circle'} 
-              size={14} 
-              color={!chore.grabStatus || chore.grabStatus === 'available' ? '#F59E0B' : 
-                     chore.grabStatus === 'claimed' ? '#3B82F6' : 
-                     chore.grabStatus === 'accepted' ? '#10B981' : '#EF4444'} 
-              style={{ marginRight: 6 }} 
-            />
-            <Text style={{
-              fontSize: 12,
-              color: isDark ? '#9CA3AF' : '#6B7280',
-            }}>
-              {!chore.grabStatus || chore.grabStatus === 'available' ? 'Available for claiming' :
-               chore.grabStatus === 'claimed' ? `Claimed by ${friends.find(f => f.id === chore.claimedBy)?.name || 'Unknown'}` :
-               chore.grabStatus === 'accepted' ? 'Accepted and ready to complete' :
-               'Rejected'}
-            </Text>
-          </View>
-        )}
-
-        {/* Enhanced Duration Display */}
-        {(chore.estimatedDuration || chore.actualDuration) && (
-          <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
-            <Ionicons name="time" size={14} color={isDark ? '#9CA3AF' : '#6B7280'} style={{ marginRight: 6 }} />
-            <Text style={{
-              fontSize: 12,
-              color: isDark ? '#9CA3AF' : '#6B7280',
-            }}>
-              {chore.actualDuration ? 
-                `Completed in ${chore.actualDuration} min` : 
-                `Estimated: ${chore.estimatedDuration} min`
-              }
-            </Text>
-          </View>
-        )}
-
-        {/* Enhanced Action Buttons - Different for grab tasks vs regular tasks */}
-        <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-          {/* GRAB TASK SPECIFIC BUTTONS */}
-          {isGrabTask && (
-            <>
-              {/* Claim Button - Only for available grab tasks */}
-              {canClaim && (
-                <Pressable
-                  onPress={() => handleClaimGrabTask(chore.id)}
-                  style={{
-                    backgroundColor: '#F59E0B',
-                    borderRadius: 8,
-                    paddingHorizontal: 16,
-                    paddingVertical: 8,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 6,
-                    flex: 1,
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Ionicons name="hand-left" size={16} color="white" />
+                <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
+                  <Ionicons name="information-circle" size={16} color={colors.textSecondary} />
                   <Text style={{
                     fontSize: 14,
                     fontWeight: '600',
-                    color: 'white',
+                    color: colors.textPrimary,
+                    marginLeft: 8
                   }}>
-                    Grab This Task
+                    Task Details
                   </Text>
-                </Pressable>
-              )}
-
-              {/* Accept/Reject Buttons - Only for claimed grab tasks by the claimant */}
-              {canAccept && (
-                <View style={{ flexDirection: 'row', gap: 8, flex: 1 }}>
-                  <Pressable
-                    onPress={() => handleAcceptGrabTask(chore.id)}
-                    style={{
-                      backgroundColor: '#10B981',
-                      borderRadius: 8,
-                      paddingHorizontal: 12,
-                      paddingVertical: 8,
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      gap: 4,
-                      flex: 1,
-                      justifyContent: 'center',
-                    }}
-                  >
-                    <Ionicons name="checkmark" size={16} color="white" />
-                    <Text style={{
-                      fontSize: 12,
-                      fontWeight: '600',
-                      color: 'white',
-                    }}>
-                      Accept
-                    </Text>
-                  </Pressable>
-                  
-                  <Pressable
-                    onPress={() => handleRejectGrabTask(chore.id)}
-                    style={{
-                      backgroundColor: '#EF4444',
-                      borderRadius: 8,
-                      paddingHorizontal: 12,
-                      paddingVertical: 8,
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      gap: 4,
-                      flex: 1,
-                      justifyContent: 'center',
-                    }}
-                  >
-                    <Ionicons name="close" size={16} color="white" />
-                    <Text style={{
-                      fontSize: 12,
-                      fontWeight: '600',
-                      color: 'white',
-                    }}>
-                      Reject
-                    </Text>
-                  </Pressable>
                 </View>
-              )}
-
-              {/* Complete Button - Only for accepted grab tasks */}
-              {isGrabTask && chore.grabStatus === 'accepted' && canComplete && (
-                <Pressable
-                  onPress={() => handleCompleteChore(chore.id)}
-                  style={{
-                    backgroundColor: '#10B981',
-                    borderRadius: 8,
-                    paddingHorizontal: 16,
-                    paddingVertical: 8,
-                    flexDirection: 'row',
+                
+                {/* Details Grid */}
+                <View style={{ gap: 8 }}>
+                  <View style={{ 
+                    flexDirection: 'row', 
+                    justifyContent: 'space-between', 
                     alignItems: 'center',
-                    gap: 6,
-                    flex: 1,
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Ionicons name="checkmark" size={16} color="white" />
-                  <Text style={{
-                    fontSize: 14,
-                    fontWeight: '600',
-                    color: 'white',
+                    paddingVertical: 4
                   }}>
-                    Complete Task
-                  </Text>
-                </Pressable>
-              )}
-            </>
+                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                      <Ionicons name="person" size={14} color={colors.textTertiary} />
+                      <Text style={{ 
+                        fontSize: 12, 
+                        color: colors.textTertiary, 
+                        marginLeft: 6,
+                        fontWeight: '500'
+                      }}>
+                        Assigned to:
+                      </Text>
+                    </View>
+                    <Text style={{ 
+                      fontSize: 12, 
+                      color: colors.textPrimary,
+                      fontWeight: '600'
+                    }}>
+                      {friends.find(f => f.id === chore.assignedTo)?.name || 'Unknown'}
+                    </Text>
+                  </View>
+                  
+                  <View style={{ 
+                    flexDirection: 'row', 
+                    justifyContent: 'space-between', 
+                    alignItems: 'center',
+                    paddingVertical: 4
+                  }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                      <Ionicons name="create" size={14} color={colors.textTertiary} />
+                      <Text style={{ 
+                        fontSize: 12, 
+                        color: colors.textTertiary, 
+                        marginLeft: 6,
+                        fontWeight: '500'
+                      }}>
+                        Created by:
+                      </Text>
+                    </View>
+                    <Text style={{ 
+                      fontSize: 12, 
+                      color: colors.textPrimary,
+                      fontWeight: '600'
+                    }}>
+                      {friends.find(f => f.id === chore.createdBy)?.name || 'Unknown'}
+                    </Text>
+                  </View>
+                  
+                  <View style={{ 
+                    flexDirection: 'row', 
+                    justifyContent: 'space-between', 
+                    alignItems: 'center',
+                    paddingVertical: 4
+                  }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                      <Ionicons name="time" size={14} color={colors.textTertiary} />
+                      <Text style={{ 
+                        fontSize: 12, 
+                        color: colors.textTertiary, 
+                        marginLeft: 6,
+                        fontWeight: '500'
+                      }}>
+                        Estimated time:
+                      </Text>
+                    </View>
+                    <Text style={{ 
+                      fontSize: 12, 
+                      color: colors.textPrimary,
+                      fontWeight: '600'
+                    }}>
+                      {chore.estimatedDuration || 'Not set'}
+                    </Text>
+                  </View>
+                  
+                  {/* Status and Priority Row */}
+                  <View style={{ 
+                    flexDirection: 'row', 
+                    justifyContent: 'space-between', 
+                    alignItems: 'center',
+                    paddingVertical: 4,
+                    marginTop: 4,
+                    paddingTop: 8,
+                    borderTopWidth: 1,
+                    borderTopColor: colors.border
+                  }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                      <Ionicons name="flag" size={14} color={colors.textTertiary} />
+                      <Text style={{ 
+                        fontSize: 12, 
+                        color: colors.textTertiary, 
+                        marginLeft: 6,
+                        fontWeight: '500'
+                      }}>
+                        Priority:
+                      </Text>
+                    </View>
+                    <View style={{
+                      backgroundColor: getStatusColor(chore.status) + '20',
+                      paddingHorizontal: 8,
+                      paddingVertical: 2,
+                      borderRadius: 12,
+                      borderWidth: 1,
+                      borderColor: getStatusColor(chore.status) + '40'
+                    }}>
+                      <Text style={{ 
+                        fontSize: 10, 
+                        color: getStatusColor(chore.status),
+                        fontWeight: '600',
+                        textTransform: 'uppercase'
+                      }}>
+                        {chore.status.replace('_', ' ')}
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+              </View>
+            </Animated.View>
           )}
-
-          {/* REGULAR TASK BUTTONS (non-grab tasks) */}
-          {!isGrabTask && (
-            <>
-              {/* Start Task Button */}
-              {chore.status === 'pending' && canComplete && (
-                <Pressable
-                  onPress={() => {
-                    updateChore(chore.id, { status: 'in_progress' });
-                    Alert.alert('✨ Task Started!', `You've started working on "${chore.title}". Good luck!`);
-                  }}
-                  style={{
-                    backgroundColor: '#3B82F6',
-                    borderRadius: 8,
-                    paddingHorizontal: 12,
-                    paddingVertical: 6,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 4,
-                    flex: 1,
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Ionicons name="play" size={14} color="white" />
-                  <Text style={{
-                    fontSize: 12,
-                    fontWeight: '600',
-                    color: 'white',
-                  }}>
-                    Start Task
-                  </Text>
-                </Pressable>
-              )}
-
-              {/* Progress Tracking Button */}
-              {chore.status === 'in_progress' && canComplete && (
-                <Pressable
-                  onPress={() => handleStartProgress(chore)}
-                  style={{
-                    backgroundColor: '#8B5CF6',
-                    borderRadius: 8,
-                    paddingHorizontal: 12,
-                    paddingVertical: 6,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 4,
-                    flex: 1,
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Ionicons name="trending-up" size={14} color="white" />
-                  <Text style={{
-                    fontSize: 12,
-                    fontWeight: '600',
-                    color: 'white',
-                  }}>
-                    Track Progress
-                  </Text>
-                </Pressable>
-              )}
-
-              {/* Complete Button */}
-              {canComplete && chore.status !== 'pending' && (
-                <Pressable
-                  onPress={() => handleCompleteChore(chore.id)}
-                  style={{
-                    backgroundColor: '#10B981',
-                    borderRadius: 8,
-                    paddingHorizontal: 12,
-                    paddingVertical: 6,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 4,
-                    flex: 1,
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Ionicons name="checkmark" size={14} color="white" />
-                  <Text style={{
-                    fontSize: 12,
-                    fontWeight: '600',
-                    color: 'white',
-                  }}>
-                    Complete
-                  </Text>
-                </Pressable>
-              )}
-            </>
-          )}
-
-          {/* COMMON BUTTONS FOR ALL TASK TYPES */}
-          <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', marginTop: 8, width: '100%' }}>
-            {/* Edit Button */}
-            {canEdit && (
-              <Pressable
-                onPress={() => handleEditChore(chore)}
-                style={{
-                  backgroundColor: isDark ? '#374151' : '#F3F4F6',
-                  borderRadius: 8,
-                  paddingHorizontal: 12,
-                  paddingVertical: 6,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 4,
-                }}
-              >
-                <Ionicons name="create" size={14} color={isDark ? '#9CA3AF' : '#6B7280'} />
-                <Text style={{
-                  fontSize: 12,
-                  fontWeight: '500',
-                  color: isDark ? '#9CA3AF' : '#6B7280',
-                }}>
-                  Edit
-                </Text>
-              </Pressable>
-            )}
-            
-            {/* Delete Button */}
-            {canDelete && (
-              <Pressable
-                onPress={() => handleDeleteChore(chore.id, chore.title)}
-                style={{
-                  backgroundColor: '#EF4444',
-                  borderRadius: 8,
-                  paddingHorizontal: 12,
-                  paddingVertical: 6,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 4,
-                }}
-              >
-                <Ionicons name="trash" size={14} color="white" />
-                <Text style={{
-                  fontSize: 12,
-                  fontWeight: '500',
-                  color: 'white',
-                }}>
-                  Delete
-                </Text>
-              </Pressable>
-            )}
-          </View>
-        </View>
+        </BoldCard>
       </Animated.View>
     );
   };
 
+  // NEW: Streamlined quick actions for essential chore operations
+  const quickActions = [
+    {
+      title: "Add Task",
+      subtitle: "Create new chore",
+      icon: "add-circle" as keyof typeof Ionicons.glyphMap,
+      color: colors.primary,
+      onPress: () => navigation.navigate('ChoreCreate')
+    },
+    {
+      title: "Quick Add",
+      subtitle: "Common chores",
+      icon: "flash" as keyof typeof Ionicons.glyphMap,
+      color: colors.accent,
+      onPress: () => {
+        // Show quick chore suggestions
+        const quickChores = [
+          { title: 'Clean Kitchen', category: 'kitchen', difficulty: 'medium', points: 15 },
+          { title: 'Do Laundry', category: 'laundry', difficulty: 'easy', points: 10 },
+          { title: 'Take Out Trash', category: 'trash', difficulty: 'easy', points: 10 },
+          { title: 'Wash Dishes', category: 'dishes', difficulty: 'easy', points: 10 },
+          { title: 'Vacuum Floor', category: 'cleaning', difficulty: 'medium', points: 15 }
+        ];
+        
+        Alert.alert(
+          'Quick Add Chore',
+          'Select a common chore to add quickly:',
+          [
+            ...quickChores.map(chore => ({
+              text: chore.title,
+              onPress: () => {
+                // Navigate to create screen with pre-filled data
+                navigation.navigate('ChoreCreate', { 
+                  quickChore: {
+                    title: chore.title,
+                    category: chore.category,
+                    difficulty: chore.difficulty,
+                    points: chore.points
+                  }
+                });
+              }
+            })),
+            { text: 'Cancel', style: 'cancel' }
+          ]
+        );
+      }
+    }
+  ];
 
+  // Close dropdowns when tapping outside
+  const closeDropdowns = () => {
+    setShowStatusDropdown(false);
+    setShowCategoryDropdown(false);
+  };
 
   return (
-    <View style={{ 
-      flex: 1, 
-      backgroundColor: isDark ? '#111827' : '#F9FAFB',
+    <ListLayout pageContext="Chores" topBarType="chore" topBarProps={{
+      showAddButton: true,
+      showFilterButton: true,
+      showCalendarButton: true,
+      showProgress: true,
+      completedCount: chores.filter(c => c.status === 'completed').length,
+      totalCount: chores.length,
+      onAddPress: () => setShowAddModal(true),
+      onFilterPress: () => {/* Add filter logic */},
+      onCalendarPress: () => {/* Add calendar logic */}
     }}>
-      {/* Standardized Header */}
-      <ScreenTopBar 
-        title="Chores"
-        subtitle={`${chores.filter(c => c.status !== 'completed').length} active tasks`}
-        rightIcon="add"
-        onRightPress={() => setShowAddChoreModal(true)}
-      />
-      
-      <ScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={{ paddingBottom: insets.bottom + 100 }}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* User Stats Section */}
-        <View style={{ paddingHorizontal: 20, paddingVertical: 16 }}>
-          <View style={{
-            flexDirection: 'row',
-            justifyContent: 'space-around',
-            backgroundColor: isDark ? '#1F2937' : '#FFFFFF',
-            borderRadius: 16,
-            padding: 20,
-            marginBottom: 20,
-            shadowColor: '#000',
-            shadowOffset: { width: 0, height: 2 },
-            shadowOpacity: 0.1,
-            shadowRadius: 8,
-            elevation: 3,
+
+      <Pressable style={{ flex: 1 }} onPress={closeDropdowns}>
+        <ScrollView showsVerticalScrollIndicator={false}>
+      {/* Quick Actions - Primary actions for task management */}
+      <View style={{ marginBottom: 16 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
+          <Ionicons name="flash" size={18} color={colors.primary} />
+          <Text style={{
+            fontSize: 16,
+            fontWeight: '700',
+            color: colors.textPrimary,
+            marginLeft: 8
           }}>
-            <View style={{ alignItems: 'center' }}>
-              <Text style={{
-                fontSize: 24,
-                fontWeight: 'bold',
-                color: '#F59E0B',
-              }}>
-                {currentUserStats.totalPoints}
-              </Text>
+            Quick Actions
+          </Text>
+        </View>
+        <View style={{ flexDirection: 'row', gap: 12, justifyContent: 'center' }}>
+          {quickActions.map((action, index) => (
+            <Pressable
+              key={index}
+              onPress={action.onPress}
+              style={{
+                flex: 1,
+                maxWidth: 150,
+                backgroundColor: action.color,
+                borderRadius: 12,
+                padding: 16,
+                alignItems: 'center',
+                justifyContent: 'center',
+                minHeight: 70,
+                borderWidth: 1,
+                borderColor: action.color + '40',
+                shadowColor: action.color,
+                shadowOffset: { width: 0, height: 2 },
+                shadowOpacity: 0.1,
+                shadowRadius: 4,
+                elevation: 2
+              }}
+            >
+              <Ionicons name={action.icon} size={20} color="white" />
               <Text style={{
                 fontSize: 12,
-                color: isDark ? '#9CA3AF' : '#6B7280',
+                fontWeight: '600',
+                color: 'white',
+                marginTop: 8,
+                textAlign: 'center',
+                lineHeight: 16
               }}>
-                Your Points
-              </Text>
-            </View>
-            
-            <View style={{ alignItems: 'center' }}>
-              <Text style={{
-                fontSize: 24,
-                fontWeight: 'bold',
-                color: '#10B981',
-              }}>
-                #{currentUserStats.rank}
+                {action.title}
               </Text>
               <Text style={{
-                fontSize: 12,
-                color: isDark ? '#9CA3AF' : '#6B7280',
+                fontSize: 10,
+                color: 'rgba(255,255,255,0.8)',
+                textAlign: 'center',
+                marginTop: 2,
+                lineHeight: 12
               }}>
-                Your Rank
+                {action.subtitle}
               </Text>
-            </View>
-            
-            <View style={{ alignItems: 'center' }}>
+            </Pressable>
+          ))}
+        </View>
+      </View>
+
+      {/* Enhanced Stats Cards - Better visual hierarchy */}
+      <View style={{ marginBottom: 16 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
+          <Ionicons name="analytics" size={18} color={colors.accent} />
+          <Text style={{
+            fontSize: 16,
+            fontWeight: '700',
+            color: colors.textPrimary,
+            marginLeft: 8
+          }}>
+            Your Progress
+          </Text>
+        </View>
+        
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <View style={{ flex: 1 }}>
+            <Pressable
+              onPress={() => {
+                Alert.alert(
+                  'Progress Details',
+                  `Completion Rate: ${completionRate}%\nCompleted Tasks: ${currentUserStats.completedChores}\nTotal Tasks: ${currentUserStats.totalChores}\n\nKeep up the great work!`,
+                  [{ text: 'OK' }]
+                );
+              }}
+              style={{
+                backgroundColor: colors.surface,
+                borderRadius: 12,
+                padding: 16,
+                borderWidth: 1,
+                borderColor: colors.border,
+                alignItems: 'center',
+                shadowColor: colors.success,
+                shadowOffset: { width: 0, height: 2 },
+                shadowOpacity: 0.1,
+                shadowRadius: 4,
+                elevation: 2
+              }}
+            >
+              <View style={{
+                width: 40,
+                height: 40,
+                borderRadius: 20,
+                backgroundColor: colors.success + '20',
+                alignItems: 'center',
+                justifyContent: 'center',
+                marginBottom: 8
+              }}>
+                <Ionicons name="trophy" size={20} color={colors.success} />
+              </View>
               <Text style={{
-                fontSize: 24,
-                fontWeight: 'bold',
-                color: '#3B82F6',
+                fontSize: 20,
+                fontWeight: '700',
+                color: colors.textPrimary,
+                marginBottom: 4
               }}>
                 {completionRate}%
               </Text>
               <Text style={{
-                fontSize: 12,
-                color: isDark ? '#9CA3AF' : '#6B7280',
+                fontSize: 11,
+                color: colors.textSecondary,
+                textAlign: 'center',
+                fontWeight: '500'
               }}>
-                Completion
+                Progress
               </Text>
+            </Pressable>
+          </View>
+          
+          <View style={{ flex: 1 }}>
+            <Pressable
+              onPress={() => {
+                Alert.alert(
+                  'Points Details',
+                  `Total Points: ${currentUserStats.totalPoints}\nAverage Points per Task: ${currentUserStats.averagePoints}\n\nEarn more points by completing tasks!`,
+                  [{ text: 'OK' }]
+                );
+              }}
+              style={{
+                backgroundColor: colors.surface,
+                borderRadius: 12,
+                padding: 16,
+                borderWidth: 1,
+                borderColor: colors.border,
+                alignItems: 'center',
+                shadowColor: colors.warning,
+                shadowOffset: { width: 0, height: 2 },
+                shadowOpacity: 0.1,
+                shadowRadius: 4,
+                elevation: 2
+              }}
+            >
+              <View style={{
+                width: 40,
+                height: 40,
+                borderRadius: 20,
+                backgroundColor: colors.warning + '20',
+                alignItems: 'center',
+                justifyContent: 'center',
+                marginBottom: 8
+              }}>
+                <Ionicons name="star" size={20} color={colors.warning} />
+              </View>
+              <Text style={{
+                fontSize: 20,
+                fontWeight: '700',
+                color: colors.textPrimary,
+                marginBottom: 4
+              }}>
+                {currentUserStats.totalPoints}
+              </Text>
+              <Text style={{
+                fontSize: 11,
+                color: colors.textSecondary,
+                textAlign: 'center',
+                fontWeight: '500'
+              }}>
+                Points
+              </Text>
+            </Pressable>
+          </View>
+          
+          <View style={{ flex: 1 }}>
+            <Pressable
+              onPress={() => {
+                const leaderboard = userStats.slice(0, 5).map((user, index) => 
+                  `${index + 1}. ${user.name} - ${user.totalPoints} points`
+                ).join('\n');
+                
+                Alert.alert(
+                  'Leaderboard',
+                  `Your Rank: #${currentUserStats.rank}\n\nTop 5:\n${leaderboard}`,
+                  [{ text: 'OK' }]
+                );
+              }}
+              style={{
+                backgroundColor: colors.surface,
+                borderRadius: 12,
+                padding: 16,
+                borderWidth: 1,
+                borderColor: colors.border,
+                alignItems: 'center',
+                shadowColor: colors.accent,
+                shadowOffset: { width: 0, height: 2 },
+                shadowOpacity: 0.1,
+                shadowRadius: 4,
+                elevation: 2
+              }}
+            >
+              <View style={{
+                width: 40,
+                height: 40,
+                borderRadius: 20,
+                backgroundColor: colors.accent + '20',
+                alignItems: 'center',
+                justifyContent: 'center',
+                marginBottom: 8
+              }}>
+                <Ionicons name="medal" size={20} color={colors.accent} />
+              </View>
+              <Text style={{
+                fontSize: 20,
+                fontWeight: '700',
+                color: colors.textPrimary,
+                marginBottom: 4
+              }}>
+                #{currentUserStats.rank}
+              </Text>
+              <Text style={{
+                fontSize: 11,
+                color: colors.textSecondary,
+                textAlign: 'center',
+                fontWeight: '500'
+              }}>
+                Rank
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+
+      {/* Search and Filter - Streamlined UX */}
+      <View style={{ marginBottom: 16 }}>
+        <View style={{
+          backgroundColor: colors.surface,
+          borderRadius: 12,
+          padding: 12,
+          borderWidth: 1,
+          borderColor: colors.border
+        }}>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <View style={{ flex: 1 }}>
+              <Pressable
+                onPress={() => setShowStatusDropdown(!showStatusDropdown)}
+                style={{
+                  backgroundColor: colors.surfaceVariant,
+                  borderRadius: 12,
+                  paddingHorizontal: 16,
+                  paddingVertical: 12,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  borderWidth: 1,
+                  borderColor: colors.border
+                }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <Ionicons name="help-circle" size={16} color={colors.textSecondary} />
+                  <Text style={{
+                    fontSize: 14,
+                    color: colors.textPrimary,
+                    marginLeft: 8
+                  }}>
+                    {selectedFilter === 'all' ? 'All Status' : selectedFilter.replace('_', ' ')}
+                  </Text>
+                </View>
+                <Ionicons name={showStatusDropdown ? "chevron-up" : "chevron-down"} size={16} color={colors.textSecondary} />
+              </Pressable>
+              
+              {/* Status Dropdown */}
+              {showStatusDropdown && (
+                <View style={{
+                  position: 'absolute',
+                  top: 50,
+                  left: 0,
+                  right: 0,
+                  backgroundColor: colors.surface,
+                  borderRadius: 12,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  zIndex: 1000,
+                  elevation: 5
+                }}>
+                  {['all', 'pending', 'in_progress', 'completed', 'overdue'].map((status) => (
+                    <Pressable
+                      key={status}
+                      onPress={() => {
+                        setSelectedFilter(status as 'all' | 'pending' | 'in_progress' | 'completed' | 'overdue');
+                        setShowStatusDropdown(false);
+                      }}
+                      style={{
+                        paddingHorizontal: 16,
+                        paddingVertical: 12,
+                        borderBottomWidth: status !== 'overdue' ? 1 : 0,
+                        borderBottomColor: colors.border
+                      }}
+                    >
+                      <Text style={{
+                        fontSize: 14,
+                        color: selectedFilter === status ? colors.primary : colors.textPrimary,
+                        fontWeight: selectedFilter === status ? '600' : '400'
+                      }}>
+                        {status === 'all' ? 'All Status' : status.replace('_', ' ').toUpperCase()}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              )}
+            </View>
+            
+            <View style={{ flex: 1 }}>
+              <Pressable
+                onPress={() => setShowCategoryDropdown(!showCategoryDropdown)}
+                style={{
+                  backgroundColor: colors.surfaceVariant,
+                  borderRadius: 12,
+                  paddingHorizontal: 16,
+                  paddingVertical: 12,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  borderWidth: 1,
+                  borderColor: colors.border
+                }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <Ionicons name="list" size={16} color={colors.textSecondary} />
+                  <Text style={{
+                    fontSize: 14,
+                    color: colors.textPrimary,
+                    marginLeft: 8
+                  }}>
+                    {selectedCategory === 'all' ? 'All Categories' : selectedCategory}
+                  </Text>
+                </View>
+                <Ionicons name={showCategoryDropdown ? "chevron-up" : "chevron-down"} size={16} color={colors.textSecondary} />
+              </Pressable>
+              
+              {/* Category Dropdown */}
+              {showCategoryDropdown && (
+                <View style={{
+                  position: 'absolute',
+                  top: 50,
+                  left: 0,
+                  right: 0,
+                  backgroundColor: colors.surface,
+                  borderRadius: 12,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  zIndex: 1000,
+                  elevation: 5
+                }}>
+                  {['all', 'cleaning', 'shopping', 'maintenance', 'cooking', 'other'].map((category) => (
+                    <Pressable
+                      key={category}
+                      onPress={() => {
+                        setSelectedCategory(category);
+                        setShowCategoryDropdown(false);
+                      }}
+                      style={{
+                        paddingHorizontal: 16,
+                        paddingVertical: 12,
+                        borderBottomWidth: category !== 'other' ? 1 : 0,
+                        borderBottomColor: colors.border
+                      }}
+                    >
+                      <Text style={{
+                        fontSize: 14,
+                        color: selectedCategory === category ? colors.primary : colors.textPrimary,
+                        fontWeight: selectedCategory === category ? '600' : '400'
+                      }}>
+                        {category === 'all' ? 'All Categories' : category.toUpperCase()}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              )}
             </View>
           </View>
         </View>
+      </View>
 
-        {/* Search and Filter Section */}
-        <View style={{ paddingHorizontal: 20, marginBottom: 16 }}>
-          <TextInput
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            placeholder="Search tasks..."
+      {/* Tasks Section - Progressive disclosure */}
+      <View style={{ marginBottom: 24 }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+          <Text style={{
+            fontSize: 18,
+            fontWeight: '700',
+            color: colors.textPrimary
+          }}>
+            My Tasks ({filteredTasks.length})
+          </Text>
+          <Pressable
+            onPress={() => setShowCompleted(!showCompleted)}
             style={{
-              backgroundColor: isDark ? '#374151' : '#F3F4F6',
-              borderRadius: 12,
-              paddingHorizontal: 16,
-              paddingVertical: 12,
-              fontSize: 16,
-              color: isDark ? '#FFFFFF' : '#111827',
-              marginBottom: 12,
+              backgroundColor: colors.surfaceVariant,
+              borderRadius: 8,
+              paddingHorizontal: 12,
+              paddingVertical: 8,
+              borderWidth: 1,
+              borderColor: colors.border,
+              minHeight: 32,
+              justifyContent: 'center'
             }}
-            placeholderTextColor={isDark ? '#9CA3AF' : '#6B7280'}
-          />
-          
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            <Pressable
-              onPress={() => setShowStatusDropdown(!showStatusDropdown)}
-              style={{
-                flex: 1,
-                backgroundColor: isDark ? '#374151' : '#F3F4F6',
-                borderRadius: 12,
-                paddingHorizontal: 16,
-                paddingVertical: 12,
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-              }}
-            >
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Ionicons name="help-circle" size={16} color={isDark ? '#9CA3AF' : '#6B7280'} />
-                <Text style={{
-                  fontSize: 14,
-                  color: isDark ? '#FFFFFF' : '#111827',
-                  marginLeft: 8,
-                }}>
-                  All Status
-                </Text>
-              </View>
-              <Ionicons name="chevron-down" size={16} color={isDark ? '#9CA3AF' : '#6B7280'} />
-            </Pressable>
-            
-            <Pressable
-              onPress={() => setShowCategoryDropdown(!showCategoryDropdown)}
-              style={{
-                flex: 1,
-                backgroundColor: isDark ? '#374151' : '#F3F4F6',
-                borderRadius: 12,
-                paddingHorizontal: 16,
-                paddingVertical: 12,
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-              }}
-            >
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Ionicons name="list" size={16} color={isDark ? '#9CA3AF' : '#6B7280'} />
-                <Text style={{
-                  fontSize: 14,
-                  color: isDark ? '#FFFFFF' : '#111827',
-                  marginLeft: 8,
-                }}>
-                  All Categories
-                </Text>
-              </View>
-              <Ionicons name="chevron-down" size={16} color={isDark ? '#9CA3AF' : '#6B7280'} />
-            </Pressable>
-          </View>
-        </View>
-
-        {/* Tasks Section */}
-        <View style={{ paddingHorizontal: 20 }}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+          >
             <Text style={{
-              fontSize: 18,
-              fontWeight: '700',
-              color: isDark ? '#FFFFFF' : '#111827',
+              fontSize: 12,
+              fontWeight: '500',
+              color: colors.textSecondary
             }}>
-              My Tasks ({filteredTasks.length})
+              {showCompleted ? 'Hide Completed' : 'Show Completed'}
+            </Text>
+          </Pressable>
+        </View>
+        
+        {filteredTasks.length === 0 ? (
+          <View style={{
+            backgroundColor: colors.surface,
+            borderRadius: 12,
+            padding: 24,
+            alignItems: 'center',
+            borderWidth: 1,
+            borderColor: colors.border
+          }}>
+            <Ionicons name="list" size={48} color={colors.textTertiary} />
+            <Text style={{
+              fontSize: 16,
+              fontWeight: '600',
+              marginTop: 12,
+              color: colors.textPrimary,
+              textAlign: 'center'
+            }}>
+              No tasks found
+            </Text>
+            <Text style={{
+              fontSize: 14,
+              color: colors.textSecondary,
+              marginTop: 4,
+              textAlign: 'center'
+            }}>
+              {searchQuery ? 'Try adjusting your search or filters' : 'Create your first task to get started'}
             </Text>
             <Pressable
-              onPress={() => setShowCompleted(!showCompleted)}
+              onPress={() => navigation.navigate('ChoreCreate')}
               style={{
-                backgroundColor: isDark ? '#374151' : '#F3F4F6',
+                backgroundColor: colors.primary,
                 borderRadius: 8,
-                paddingHorizontal: 12,
-                paddingVertical: 6,
+                paddingHorizontal: 16,
+                paddingVertical: 8,
+                alignItems: 'center',
+                marginTop: 12
               }}
             >
               <Text style={{
                 fontSize: 12,
-                fontWeight: '500',
-                color: isDark ? '#9CA3AF' : '#6B7280',
+                fontWeight: '600',
+                color: 'white'
               }}>
-                {showCompleted ? 'Hide Completed' : 'Show Completed'}
+                Create Task
               </Text>
             </Pressable>
           </View>
-          
-          {filteredTasks.length === 0 ? (
-            <View style={{
-              alignItems: 'center',
-              paddingVertical: 40,
-            }}>
-              <Ionicons name="list" size={48} color={isDark ? '#4B5563' : '#D1D5DB'} />
-              <Text style={{
-                fontSize: 16,
-                fontWeight: '600',
-                color: isDark ? '#9CA3AF' : '#6B7280',
-                marginTop: 12,
-                textAlign: 'center',
-              }}>
-                No tasks found
-              </Text>
-              <Text style={{
-                fontSize: 14,
-                color: isDark ? '#6B7280' : '#9CA3AF',
-                marginTop: 4,
-                textAlign: 'center',
-              }}>
-                {searchQuery ? 'Try adjusting your search or filters' : 'Create your first task to get started'}
-              </Text>
-            </View>
-          ) : (
-            filteredTasks.map((chore: Chore, index: number) => renderChoreCard(chore, index))
-          )}
-        </View>
-      </ScrollView>
+        ) : (
+          filteredTasks.map((chore: Chore, index: number) => renderChoreCard(chore, index))
+        )}
+      </View>
+        </ScrollView>
+      </Pressable>
 
-      {/* Progress Modal */}
+      {/* Progress Modal - Enhanced UX */}
       <Modal
         visible={showProgressModal}
         animationType="slide"
@@ -1202,104 +1312,112 @@ export default function ChoresScreen() {
           alignItems: 'center',
           backgroundColor: 'rgba(0,0,0,0.5)',
         }}>
-          <View style={{
-            backgroundColor: isDark ? '#263238' : '#FFFFFF',
-            borderRadius: 16,
-            padding: 20,
-            width: '80%',
-            alignItems: 'center',
-          }}>
+          <BoldCard
+            color={colors.modal}
+            style={{
+              width: '80%',
+              alignItems: 'center',
+              padding: 16 // Reduced from 24 for better screen utilization
+            }}
+          >
             <Text style={{
               fontSize: 20,
               fontWeight: '700',
-              color: isDark ? '#FFFFFF' : '#111827',
-              marginBottom: 10,
+              color: colors.textPrimary,
+              marginBottom: 16,
+              textAlign: 'center'
             }}>
               Track Progress for "{selectedChoreForProgress?.title}"
             </Text>
-            <RNAnimated.View style={{ width: '100%', height: 10, backgroundColor: isDark ? '#4B5563' : '#E5E7EB', borderRadius: 5, overflow: 'hidden' }}>
-              <RNAnimated.View style={{ width: `${progressValue}%`, height: '100%', backgroundColor: '#8B5CF6', borderRadius: 5 }} />
-            </RNAnimated.View>
+            
+            <View style={{ 
+              width: '100%', 
+              height: 12, 
+              backgroundColor: colors.surfaceVariant, 
+              borderRadius: 6, 
+              overflow: 'hidden',
+              marginBottom: 16
+            }}>
+              <View style={{ 
+                width: `${progressValue}%`, 
+                height: '100%', 
+                backgroundColor: colors.accent, 
+                borderRadius: 6 
+              }} />
+            </View>
+            
             <Text style={{
-              fontSize: 14,
-              color: isDark ? '#9CA3AF' : '#6B7280',
-              marginTop: 10,
+              fontSize: 16,
+              fontWeight: '600',
+              color: colors.textPrimary,
+              marginBottom: 20
             }}>
               {progressValue}%
             </Text>
-            <View style={{ flexDirection: 'row', marginTop: 15, gap: 10 }}>
-              <Pressable
+            
+            <View style={{ flexDirection: 'row', marginBottom: 20, gap: 12 }}>
+              <BoldActionButton
+                title=""
+                icon="arrow-back"
+                color={colors.info}
                 onPress={() => setProgressValue(prev => Math.max(0, prev - 10))}
-                style={{
-                  backgroundColor: '#8B5CF6',
-                  borderRadius: 8,
-                  paddingHorizontal: 15,
-                  paddingVertical: 8,
-                }}
-              >
-                <Ionicons name="arrow-back" size={16} color="white" />
-              </Pressable>
-              <Pressable
+                size="small"
+              />
+              <BoldActionButton
+                title=""
+                icon="arrow-forward"
+                color={colors.info}
                 onPress={() => setProgressValue(prev => Math.min(100, prev + 10))}
-                style={{
-                  backgroundColor: '#8B5CF6',
-                  borderRadius: 8,
-                  paddingHorizontal: 15,
-                  paddingVertical: 8,
-                }}
-              >
-                <Ionicons name="arrow-forward" size={16} color="white" />
-              </Pressable>
+                size="small"
+              />
             </View>
-            <Pressable
+            
+            <BoldActionButton
+              title="Save Progress"
+              icon="save"
+              color={colors.accent}
               onPress={handleSaveProgress}
-              style={{
-                backgroundColor: '#8B5CF6',
-                borderRadius: 12,
-                paddingHorizontal: 20,
-                paddingVertical: 10,
-                marginTop: 15,
-                width: '100%',
-                alignItems: 'center',
-              }}
-            >
-              <Text style={{
-                fontSize: 16,
-                fontWeight: '600',
-                color: 'white',
-              }}>
-                Save Progress
-              </Text>
-            </Pressable>
+              size="medium"
+            />
+            
             <Pressable
               onPress={() => setShowProgressModal(false)}
               style={{
-                marginTop: 10,
-                paddingVertical: 10,
-                paddingHorizontal: 20,
+                paddingVertical: 12,
+                paddingHorizontal: 16, // Reduced from 24 for better screen utilization
                 borderRadius: 12,
                 borderWidth: 1,
-                borderColor: isDark ? '#4B5563' : '#E5E7EB',
+                borderColor: colors.border
               }}
             >
               <Text style={{
                 fontSize: 14,
                 fontWeight: '500',
-                color: isDark ? '#9CA3AF' : '#6B7280',
-                textAlign: 'center',
+                color: colors.textSecondary,
+                textAlign: 'center'
               }}>
                 Cancel
               </Text>
             </Pressable>
-          </View>
+          </BoldCard>
         </View>
       </Modal>
 
-      {/* Add Chore Modal */}
-      <AddChoreModal
-        visible={showAddChoreModal}
-        onClose={() => setShowAddChoreModal(false)}
-      />
-    </View>
+      {/* Add Chore Modal replaced by wizard screen */}
+
+      {/* Auto-Rotation Modal */}
+      <Modal
+        visible={showAutoRotationModal}
+        animationType="slide"
+        presentationStyle="pageSheet"
+      >
+        <ChoreAutoRotationManager
+          groupId={currentUser?.id || ''} // Using user ID as group ID for now
+          onClose={() => setShowAutoRotationModal(false)}
+        />
+      </Modal>
+    </ListLayout>
   );
-}
+});
+
+export default ChoresScreen;

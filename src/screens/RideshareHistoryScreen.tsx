@@ -1,15 +1,16 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, Pressable, FlatList } from 'react-native';
+import { View, Text, ScrollView, Pressable, FlatList, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import TopBar from '../components/TopBar';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { RootStackParamList } from '../navigation/AppNavigator';
+import { RootStackParamList } from '../types';
 import { useUserStore } from '../state/useUserStore';
 import { useExpenseStore } from '../state/useExpenseStore';
 import { Expense } from '../types';
-import { format } from 'date-fns';
-import { cn } from '../utils/cn';
+// Optimized import to avoid Metro resolver warnings
+import { format } from 'date-fns/format';
 import GlassCard from '../components/GlassCard';
 import Animated, { FadeInUp } from 'react-native-reanimated';
 
@@ -63,106 +64,106 @@ export default function RideshareHistoryScreen() {
     const rate = rideDetails ? rideDetails[2] : null;
 
     return (
-      <Animated.View entering={FadeInUp}>
-        <GlassCard className="mb-3">
-          <View className="flex-row items-start justify-between">
-            <View className="flex-1">
-              <View className="flex-row items-center justify-between mb-1">
-                <Text className={cn(
-                  "font-semibold text-base",
-                  isDark ? "text-white" : "text-gray-900"
-                )}>
+      <Animated.View entering={FadeInUp} style={styles.itemContainer}>
+        <GlassCard>
+          <View style={styles.itemContent}>
+            <View style={styles.itemLeft}>
+              <View style={styles.headerRow}>
+                <Text style={[
+                  styles.itemTitle,
+                  { color: isDark ? '#FFFFFF' : '#111827' }
+                ]}>
                   {expense.title}
                 </Text>
                 {isCurrentUserPayer && (
-                  <View className="px-2 py-1 bg-green-500/20 rounded-full">
-                    <Text className="text-xs font-medium text-green-500">YOU DROVE</Text>
+                  <View style={styles.youDroveBadge}>
+                    <Text style={styles.youDroveText}>YOU DROVE</Text>
                   </View>
                 )}
               </View>
               
-              <View className="flex-row items-center mb-2">
+              <View style={styles.infoRow}>
                 <Ionicons 
                   name="calendar-outline" 
                   size={14} 
                   color={isDark ? "#9CA3AF" : "#6B7280"} 
                 />
-                <Text className={cn(
-                  "text-sm ml-1 opacity-70",
-                  isDark ? "text-white" : "text-gray-900"
-                )}>
+                <Text style={[
+                  styles.infoText,
+                  { color: isDark ? '#FFFFFF' : '#111827' }
+                ]}>
                   {format(new Date(expense.date), 'MMM dd, yyyy • h:mm a')}
                 </Text>
               </View>
 
               {distance && rate && (
-                <View className="flex-row items-center mb-2">
+                <View style={styles.infoRow}>
                   <Ionicons 
                     name="speedometer-outline" 
                     size={14} 
                     color={isDark ? "#9CA3AF" : "#6B7280"} 
                   />
-                  <Text className={cn(
-                    "text-sm ml-1 opacity-70",
-                    isDark ? "text-white" : "text-gray-900"
-                  )}>
+                  <Text style={[
+                    styles.infoText,
+                    { color: isDark ? '#FFFFFF' : '#111827' }
+                  ]}>
                     {distance} miles @ ${rate}/mile
                   </Text>
                 </View>
               )}
 
-              <View className="flex-row items-center">
+              <View style={styles.infoRow}>
                 <Ionicons 
                   name="people-outline" 
                   size={14} 
                   color={isDark ? "#9CA3AF" : "#6B7280"} 
                 />
-                <Text className={cn(
-                  "text-sm ml-1 opacity-70",
-                  isDark ? "text-white" : "text-gray-900"
-                )}>
+                <Text style={[
+                  styles.infoText,
+                  { color: isDark ? '#FFFFFF' : '#111827' }
+                ]}>
                   Split {splitCount} ways • ${perPersonAmount.toFixed(2)} per person
                 </Text>
               </View>
 
-              <View className="flex-row items-center mt-2">
+              <View style={[styles.infoRow, { marginTop: 8 }]}>
                 <Ionicons 
                   name="person-outline" 
                   size={14} 
                   color={isDark ? "#9CA3AF" : "#6B7280"} 
                 />
-                <Text className={cn(
-                  "text-sm ml-1 opacity-70",
-                  isDark ? "text-white" : "text-gray-900"
-                )}>
+                <Text style={[
+                  styles.infoText,
+                  { color: isDark ? '#FFFFFF' : '#111827' }
+                ]}>
                   Driver: {paidByUser.name}
                 </Text>
               </View>
             </View>
             
-            <View className="items-end ml-4">
-              <Text className={cn(
-                "text-lg font-bold",
-                isDark ? "text-white" : "text-gray-900"
-              )}>
+            <View style={styles.itemRight}>
+              <Text style={[
+                styles.totalAmount,
+                { color: isDark ? '#FFFFFF' : '#111827' }
+              ]}>
                 ${expense.amount.toFixed(2)}
               </Text>
-              <Text className={cn(
-                "text-xs opacity-60 mt-1",
-                isDark ? "text-white" : "text-gray-900"
-              )}>
+              <Text style={[
+                styles.totalLabel,
+                { color: isDark ? '#FFFFFF' : '#111827' }
+              ]}>
                 Total Cost
               </Text>
               {isCurrentUserInSplit && !isCurrentUserPayer && (
-                <View className="mt-1 px-2 py-1 bg-red-500/20 rounded-full">
-                  <Text className="text-xs font-medium text-red-500">
+                <View style={styles.youOweBadge}>
+                  <Text style={styles.youOweText}>
                     You owe ${perPersonAmount.toFixed(2)}
                   </Text>
                 </View>
               )}
               {isCurrentUserPayer && (
-                <View className="mt-1 px-2 py-1 bg-green-500/20 rounded-full">
-                  <Text className="text-xs font-medium text-green-500">
+                <View style={styles.youreOwedBadge}>
+                  <Text style={styles.youreOwedText}>
                     You're owed ${((splitCount - 1) * perPersonAmount).toFixed(2)}
                   </Text>
                 </View>
@@ -176,81 +177,66 @@ export default function RideshareHistoryScreen() {
 
   return (
     <View 
-      style={{ 
-        flex: 1, 
-        backgroundColor: isDark ? '#111827' : THEME_COLORS.background,
-        paddingTop: insets.top 
-      }}
+      style={[
+        styles.container,
+        { backgroundColor: isDark ? '#111827' : THEME_COLORS.background }
+      ]}
     >
-      {/* Header */}
-      <View className="flex-row items-center justify-between px-6 py-4">
-        <Pressable
-          onPress={() => navigation.goBack()}
-          className="p-2 rounded-lg"
-          style={{ backgroundColor: isDark ? '#374151' : THEME_COLORS.surface }}
-        >
-          <Ionicons name="arrow-back" size={24} color={isDark ? '#FFFFFF' : THEME_COLORS.text} />
-        </Pressable>
-        
-        <Text className={cn(
-          "text-xl font-bold",
-          isDark ? "text-white" : "text-gray-900"
-        )}>
-          🚗 Rideshare History
-        </Text>
-        
-        <Pressable
-          onPress={() => navigation.navigate('CreateRide', { selectedPassenger: undefined, rideDescription: undefined })}
-          className="p-2 rounded-lg"
-          style={{ backgroundColor: THEME_COLORS.primary }}
-        >
-          <Ionicons name="add" size={24} color="white" />
-        </Pressable>
-      </View>
+      <TopBar
+        variant="finance"
+        title="Rideshare History"
+        subtitle="Your past rides"
+        showBack={true}
+        showSettings={false}
+        showProfile={false}
+        showNotifications={false}
+        rightIcon="add"
+        onRightPress={() => navigation.navigate('CreateRide')}
+      />
 
       {/* Summary Stats */}
-      <View className="px-6 mb-4">
+      <View style={styles.summaryContainer}>
         <GlassCard>
-          <View className="flex-row justify-around">
-            <View className="items-center">
-              <Text className={cn(
-                "text-2xl font-bold",
-                isDark ? "text-white" : "text-gray-900"
-              )}>
+          <View style={styles.statsRow}>
+            <View style={styles.statItem}>
+              <Text style={[
+                styles.statValue,
+                { color: isDark ? '#FFFFFF' : '#111827' }
+              ]}>
                 {totalRides}
               </Text>
-              <Text className={cn(
-                "text-sm opacity-70",
-                isDark ? "text-white" : "text-gray-900"
-              )}>
+              <Text style={[
+                styles.statLabel,
+                { color: isDark ? '#FFFFFF' : '#111827' }
+              ]}>
                 Total Rides
               </Text>
             </View>
-            <View className="items-center">
-              <Text className={cn(
-                "text-2xl font-bold",
-                isDark ? "text-white" : "text-gray-900"
-              )}>
+            <View style={styles.statItem}>
+              <Text style={[
+                styles.statValue,
+                { color: isDark ? '#FFFFFF' : '#111827' }
+              ]}>
                 ${totalRideshareAmount.toFixed(2)}
               </Text>
-              <Text className={cn(
-                "text-sm opacity-70",
-                isDark ? "text-white" : "text-gray-900"
-              )}>
+              <Text style={[
+                styles.statLabel,
+                { color: isDark ? '#FFFFFF' : '#111827' }
+              ]}>
                 Total Amount
               </Text>
             </View>
-            <View className="items-center">
-              <Text className={cn(
-                "text-2xl font-bold",
-                isDark ? "text-white" : "text-gray-900"
-              )}>
+            <View style={styles.statItem}>
+              <Text style={[
+                styles.statValue,
+                { color: isDark ? '#FFFFFF' : '#111827' }
+              ]}>
                 ${totalRides > 0 ? (totalRideshareAmount / totalRides).toFixed(2) : '0.00'}
               </Text>
-              <Text className={cn(
-                "text-sm opacity-70",
-                isDark ? "text-white" : "text-gray-900"
-              )}>
+              <Text style={[
+                styles.statLabel,
+                { color: isDark ? '#FFFFFF' : '#111827' }
+              ]}>
                 Avg per Ride
               </Text>
             </View>
@@ -260,7 +246,8 @@ export default function RideshareHistoryScreen() {
 
       {/* Rideshare List */}
       <ScrollView 
-        className="flex-1 px-6"
+        style={styles.scrollView}
+        contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
         {rideshareExpenses.length > 0 ? (
@@ -268,31 +255,30 @@ export default function RideshareHistoryScreen() {
             <RideshareItem key={expense.id} expense={expense} />
           ))
         ) : (
-          <View className="flex-1 items-center justify-center py-12">
+          <View style={styles.emptyState}>
             <Ionicons 
               name="car-outline" 
               size={64} 
               color={isDark ? "#6B7280" : "#9CA3AF"} 
             />
-            <Text className={cn(
-              "text-xl font-medium mt-4",
-              isDark ? "text-white" : "text-gray-900"
-            )}>
+            <Text style={[
+              styles.emptyTitle,
+              { color: isDark ? '#FFFFFF' : '#111827' }
+            ]}>
               No rides yet
             </Text>
-            <Text className={cn(
-              "text-sm opacity-70 text-center mt-2 mb-6",
-              isDark ? "text-white" : "text-gray-900"
-            )}>
+            <Text style={[
+              styles.emptyDescription,
+              { color: isDark ? '#FFFFFF' : '#111827' }
+            ]}>
               Start logging your rideshare expenses to track them here
             </Text>
             
             <Pressable
-              onPress={() => navigation.navigate('CreateRide', { selectedPassenger: undefined, rideDescription: undefined })}
-              className="px-6 py-3 rounded-lg"
-              style={{ backgroundColor: THEME_COLORS.primary }}
+              onPress={() => navigation.navigate('CreateRide')}
+              style={[styles.createButton, { backgroundColor: THEME_COLORS.primary }]}
             >
-              <Text className="text-white font-semibold">
+              <Text style={styles.createButtonText}>
                 Log Your First Ride
               </Text>
             </Pressable>
@@ -302,3 +288,140 @@ export default function RideshareHistoryScreen() {
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+  summaryContainer: {
+    paddingHorizontal: 24,
+    marginBottom: 16,
+  },
+  statsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+  },
+  statItem: {
+    alignItems: 'center',
+  },
+  statValue: {
+    fontSize: 24,
+    fontWeight: 'bold',
+  },
+  statLabel: {
+    fontSize: 14,
+    opacity: 0.7,
+  },
+  scrollView: {
+    flex: 1,
+  },
+  scrollContent: {
+    paddingHorizontal: 24,
+  },
+  itemContainer: {
+    marginBottom: 12,
+  },
+  itemContent: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+  },
+  itemLeft: {
+    flex: 1,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+  },
+  itemTitle: {
+    fontWeight: '600',
+    fontSize: 16,
+  },
+  youDroveBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    backgroundColor: 'rgba(16, 185, 129, 0.2)',
+    borderRadius: 999,
+  },
+  youDroveText: {
+    fontSize: 10,
+    fontWeight: '500',
+    color: '#10B981',
+  },
+  infoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  infoText: {
+    fontSize: 14,
+    marginLeft: 4,
+    opacity: 0.7,
+  },
+  itemRight: {
+    alignItems: 'flex-end',
+    marginLeft: 16,
+  },
+  totalAmount: {
+    fontSize: 18,
+    fontWeight: 'bold',
+  },
+  totalLabel: {
+    fontSize: 12,
+    opacity: 0.6,
+    marginTop: 4,
+  },
+  youOweBadge: {
+    marginTop: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    backgroundColor: 'rgba(239, 68, 68, 0.2)',
+    borderRadius: 999,
+  },
+  youOweText: {
+    fontSize: 10,
+    fontWeight: '500',
+    color: '#EF4444',
+  },
+  youreOwedBadge: {
+    marginTop: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    backgroundColor: 'rgba(16, 185, 129, 0.2)',
+    borderRadius: 999,
+  },
+  youreOwedText: {
+    fontSize: 10,
+    fontWeight: '500',
+    color: '#10B981',
+  },
+  emptyState: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 48,
+  },
+  emptyTitle: {
+    fontSize: 20,
+    fontWeight: '500',
+    marginTop: 16,
+  },
+  emptyDescription: {
+    fontSize: 14,
+    opacity: 0.7,
+    textAlign: 'center',
+    marginTop: 8,
+    marginBottom: 24,
+  },
+  createButton: {
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    borderRadius: 8,
+  },
+  createButtonText: {
+    color: '#FFFFFF',
+    fontWeight: '600',
+  },
+});

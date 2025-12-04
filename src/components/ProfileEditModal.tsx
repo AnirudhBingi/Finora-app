@@ -11,6 +11,7 @@ import {
   Platform,
   ScrollView,
   Image,
+  StyleSheet,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -18,9 +19,17 @@ import { useTheme } from '../context/ThemeContext';
 import { settingsService, ProfileData } from '../services/SettingsService';
 import { User } from '../types';
 import * as ImagePicker from 'expo-image-picker';
-import { storage } from '../services/firebase';
+import { 
+  safePickImageFromLibrary, 
+  safePickImageFromCamera,
+  requestMediaLibraryPermissions,
+  requestCameraPermissions,
+  validateImageUri 
+} from "../utils/imageUtils";
+import { storage } from '../lib/firebase';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import Animated, { FadeInUp } from 'react-native-reanimated';
+import TopBar from './TopBar';
 
 interface ProfileEditModalProps {
   visible: boolean;
@@ -67,10 +76,24 @@ export default function ProfileEditModal({
     email: user?.email || '',
     phoneNumber: user?.phoneNumber || '',
     profilePicture: user?.profilePicture || '',
+    // Enhanced fields
+    phone: user?.phone || '',
+    location: user?.location || '',
+    useCase: user?.useCase || 'personal',
+    profileImage: user?.profileImage || null,
   });
   const [selectedCurrency, setSelectedCurrency] = useState(user?.preferences?.currency || 'USD');
   const [selectedLanguage, setSelectedLanguage] = useState(user?.preferences?.language || 'en');
-  const [notifications, setNotifications] = useState(user?.preferences?.notifications ?? true);
+  const [notifications, setNotifications] = useState({
+    email: user?.preferences?.notifications?.email ?? true,
+    sms: user?.preferences?.notifications?.sms ?? true,
+    push: user?.preferences?.notifications?.push ?? true,
+  });
+  const [privacySettings, setPrivacySettings] = useState({
+    profileVisibility: user?.preferences?.privacySettings?.profileVisibility || 'friends',
+    expenseVisibility: user?.preferences?.privacySettings?.expenseVisibility || 'friends',
+    showInCommunity: user?.preferences?.privacySettings?.showInCommunity ?? true,
+  });
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<Partial<ProfileData>>({});
   const [showCurrencyPicker, setShowCurrencyPicker] = useState(false);
@@ -151,16 +174,24 @@ export default function ProfileEditModal({
 
   const handleChangePhoto = async () => {
     try {
-      const result = await ImagePicker.launchImageLibraryAsync({
+      const hasPermission = await requestMediaLibraryPermissions();
+      
+      if (!hasPermission) {
+        Alert.alert('Permission Required', 'Please allow access to your photo library.');
+        return;
+      }
+
+      const imageUri = await safePickImageFromLibrary({
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
         allowsEditing: true,
         aspect: [1, 1],
         quality: 0.8,
       });
 
-      if (!result.canceled && result.assets[0]) {
-        const imageUri = result.assets[0].uri;
+      if (imageUri && validateImageUri(imageUri)) {
         await handleUploadPhoto(imageUri);
+      } else {
+        Alert.alert('Error', 'Failed to select image. Please try again.');
       }
     } catch (error) {
       Alert.alert('Error', 'Failed to pick image. Please try again.');
@@ -169,21 +200,23 @@ export default function ProfileEditModal({
 
   const handleTakePhoto = async () => {
     try {
-      const { status } = await ImagePicker.requestCameraPermissionsAsync();
-      if (status !== 'granted') {
+      const hasPermission = await requestCameraPermissions();
+      
+      if (!hasPermission) {
         Alert.alert('Permission Required', 'Camera permission is required to take photos.');
         return;
       }
 
-      const result = await ImagePicker.launchCameraAsync({
+      const imageUri = await safePickImageFromCamera({
         allowsEditing: true,
         aspect: [1, 1],
         quality: 0.8,
       });
 
-      if (!result.canceled && result.assets[0]) {
-        const imageUri = result.assets[0].uri;
+      if (imageUri && validateImageUri(imageUri)) {
         await handleUploadPhoto(imageUri);
+      } else {
+        Alert.alert('Error', 'Failed to take photo. Please try again.');
       }
     } catch (error) {
       Alert.alert('Error', 'Failed to take photo. Please try again.');
@@ -227,20 +260,19 @@ export default function ProfileEditModal({
   };
 
   const renderProfilePicture = () => (
-    <View className="items-center mb-6">
-      <View className="relative">
-        <View 
-          className="w-24 h-24 rounded-full items-center justify-center mb-4"
-          style={{ 
+    <View style={styles.profilePictureContainer}>
+      <View style={styles.profileImageWrapper}>
+        <View style={[
+          styles.profileImageContainer,
+          { 
             backgroundColor: formData.profilePicture ? 'transparent' : colors.primary + '20',
-            borderWidth: 2,
             borderColor: colors.primary
-          }}
-        >
+          }
+        ]}>
           {formData.profilePicture ? (
             <Image 
               source={{ uri: formData.profilePicture }} 
-              className="w-24 h-24 rounded-full"
+              style={styles.profileImage}
             />
           ) : (
             <Ionicons name="person" size={48} color={colors.primary} />
@@ -249,18 +281,16 @@ export default function ProfileEditModal({
         
         <Pressable
           onPress={handleRemovePhoto}
-          className="absolute -top-2 -right-2 w-8 h-8 rounded-full items-center justify-center"
-          style={{ backgroundColor: colors.error }}
+          style={[styles.removeButton, { backgroundColor: colors.error }]}
         >
           <Ionicons name="close" size={16} color="white" />
         </Pressable>
       </View>
       
-      <View className="flex-row gap-3">
+      <View style={styles.photoButtonsContainer}>
         <Pressable
           onPress={handleChangePhoto}
-          className="flex-row items-center py-2 px-4 rounded-xl"
-          style={{ backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border }}
+          style={[styles.photoButton, { backgroundColor: colors.surface, borderColor: colors.border }]}
         >
           <Ionicons name="images" size={16} color={colors.textPrimary} style={{ marginRight: 8 }} />
           <Text style={{ color: colors.textPrimary }}>Gallery</Text>
@@ -268,8 +298,7 @@ export default function ProfileEditModal({
         
         <Pressable
           onPress={handleTakePhoto}
-          className="flex-row items-center py-2 px-4 rounded-xl"
-          style={{ backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border }}
+          style={[styles.photoButton, { backgroundColor: colors.surface, borderColor: colors.border }]}
         >
           <Ionicons name="camera" size={16} color={colors.textPrimary} style={{ marginRight: 8 }} />
           <Text style={{ color: colors.textPrimary }}>Camera</Text>
@@ -286,8 +315,8 @@ export default function ProfileEditModal({
     error?: string,
     keyboardType: 'default' | 'email-address' | 'phone-pad' = 'default'
   ) => (
-    <View className="mb-4">
-      <Text className="text-sm font-medium mb-2" style={{ color: colors.textSecondary }}>
+    <View style={styles.inputContainer}>
+      <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
         {label}
       </Text>
       <TextInput
@@ -296,16 +325,17 @@ export default function ProfileEditModal({
         placeholder={placeholder}
         placeholderTextColor={colors.textTertiary}
         keyboardType={keyboardType}
-        className="py-3 px-4 rounded-xl"
-        style={{ 
-          backgroundColor: colors.input,
-          borderWidth: 1,
-          borderColor: error ? colors.error : colors.border,
-          color: colors.textPrimary
-        }}
+        style={[
+          styles.textInput,
+          { 
+            backgroundColor: colors.input,
+            borderColor: error ? colors.error : colors.border,
+            color: colors.textPrimary
+          }
+        ]}
       />
       {error && (
-        <Text className="text-sm mt-1" style={{ color: colors.error }}>
+        <Text style={[styles.errorText, { color: colors.error }]}>
           {error}
         </Text>
       )}
@@ -321,29 +351,25 @@ export default function ProfileEditModal({
   ) => (
     <Pressable
       onPress={onPress}
-      className="flex-row items-center justify-between py-3 border-b border-gray-200 dark:border-gray-700"
-      style={{ borderColor: colors.border }}
+      style={[styles.preferenceItem, { borderBottomColor: colors.border }]}
     >
-      <View className="flex-row items-center flex-1">
-        <View 
-          className="w-8 h-8 rounded-full items-center justify-center mr-3"
-          style={{ backgroundColor: colors.primary + '20' }}
-        >
+      <View style={styles.preferenceLeft}>
+        <View style={[styles.preferenceIcon, { backgroundColor: colors.primary + '20' }]}>
           <Ionicons name={icon} size={16} color={colors.primary} />
         </View>
-        <View className="flex-1">
-          <Text className="font-medium" style={{ color: colors.textPrimary }}>
+        <View style={styles.preferenceContent}>
+          <Text style={[styles.preferenceTitle, { color: colors.textPrimary }]}>
             {title}
           </Text>
-          <Text className="text-sm mt-1" style={{ color: colors.textSecondary }}>
+          <Text style={[styles.preferenceDescription, { color: colors.textSecondary }]}>
             {description}
           </Text>
         </View>
       </View>
       
-      <View className="flex-row items-center">
+      <View style={styles.preferenceRight}>
         {value && (
-          <Text className="text-sm mr-2" style={{ color: colors.textSecondary }}>
+          <Text style={[styles.preferenceValue, { color: colors.textSecondary }]}>
             {value}
           </Text>
         )}
@@ -363,66 +389,40 @@ export default function ProfileEditModal({
         backgroundColor: colors.background,
         paddingTop: insets.top 
       }}>
-        {/* Header */}
-        <View className="flex-row items-center px-6 py-4 border-b border-gray-200 dark:border-gray-700" style={{ borderColor: colors.border }}>
-          <Pressable 
-            onPress={handleCancel} 
-            className="mr-4 p-2 rounded-full"
-            style={{ backgroundColor: colors.surface }}
-          >
-            <Ionicons name="close" size={24} color={colors.textPrimary} />
-          </Pressable>
-          <View className="flex-1">
-            <Text className="text-2xl font-bold" style={{ color: colors.textPrimary }}>
-              Edit Profile
-            </Text>
-            <Text className="text-sm mt-1" style={{ color: colors.textSecondary }}>
-              Update your personal information
-            </Text>
-          </View>
-          <Pressable
-            onPress={handleSave}
-            disabled={loading}
-            className="px-6 py-2 rounded-xl"
-            style={{ backgroundColor: colors.primary }}
-          >
-            {loading ? (
-              <ActivityIndicator size="small" color="white" />
-            ) : (
-              <Text className="text-white font-semibold">Save</Text>
-            )}
-          </Pressable>
-        </View>
+        <TopBar
+          variant="modal"
+          title="Edit Profile"
+          subtitle="Update your personal information"
+          showBack={false}
+          showSettings={false}
+          showProfile={false}
+          showNotifications={false}
+          leftIcon="close"
+          onLeftPress={handleCancel}
+          rightIcon="checkmark"
+          onRightPress={!loading ? handleSave : undefined}
+        />
 
         <ScrollView 
-          className="flex-1 px-6" 
+          style={styles.scrollView}
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ paddingBottom: 100 }}
+          contentContainerStyle={styles.scrollContent}
         >
           {/* Profile Picture */}
-          <Animated.View entering={FadeInUp} className="mb-6">
-            <View 
-              className="p-6 rounded-2xl"
-              style={{ backgroundColor: colors.surface }}
-            >
+          <Animated.View entering={FadeInUp} style={styles.sectionContainer}>
+            <View style={[styles.sectionCard, { backgroundColor: colors.surface }]}>
               {renderProfilePicture()}
             </View>
           </Animated.View>
 
           {/* Basic Information */}
-          <Animated.View entering={FadeInUp.delay(100)} className="mb-6">
-            <View 
-              className="p-6 rounded-2xl"
-              style={{ backgroundColor: colors.surface }}
-            >
-              <View className="flex-row items-center mb-4">
-                <View 
-                  className="w-10 h-10 rounded-full items-center justify-center mr-3"
-                  style={{ backgroundColor: colors.primary + '20' }}
-                >
+          <Animated.View entering={FadeInUp.delay(100)} style={styles.sectionContainer}>
+            <View style={[styles.sectionCard, { backgroundColor: colors.surface }]}>
+              <View style={styles.sectionHeader}>
+                <View style={[styles.sectionIcon, { backgroundColor: colors.primary + '20' }]}>
                   <Ionicons name="person" size={20} color={colors.primary} />
                 </View>
-                <Text className="text-lg font-semibold" style={{ color: colors.textPrimary }}>
+                <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
                   Basic Information
                 </Text>
               </View>
@@ -452,23 +452,69 @@ export default function ProfileEditModal({
                 errors.phoneNumber,
                 'phone-pad'
               )}
+
+              {/* Enhanced Phone Field */}
+              {renderInputField(
+                'Phone (Enhanced)',
+                formData.phone,
+                (text) => setFormData(prev => ({ ...prev, phone: text })),
+                'Enter your phone number',
+                undefined,
+                'phone-pad'
+              )}
+
+              {/* Location Field */}
+              {renderInputField(
+                'Location/City',
+                formData.location,
+                (text) => setFormData(prev => ({ ...prev, location: text })),
+                'Enter your city or location',
+                undefined
+              )}
+
+              {/* Use Case Field */}
+              <View style={styles.useCaseContainer}>
+                <Text style={[styles.useCaseLabel, { color: colors.textSecondary }]}>
+                  Primary Use Case
+                </Text>
+                <View style={styles.useCaseOptions}>
+                  {['personal', 'roommate', 'group', 'business'].map((useCase) => (
+                    <Pressable
+                      key={useCase}
+                      onPress={() => setFormData(prev => ({ ...prev, useCase }))}
+                      style={[
+                        styles.useCaseOption,
+                        { 
+                          backgroundColor: formData.useCase === useCase ? colors.primary + '20' : colors.surface,
+                          borderColor: formData.useCase === useCase ? colors.primary : colors.border
+                        }
+                      ]}
+                    >
+                      <Text 
+                        style={[
+                          styles.useCaseText,
+                          { 
+                            color: formData.useCase === useCase ? colors.primary : colors.textSecondary 
+                          }
+                        ]}
+                      >
+                        {useCase}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
             </View>
           </Animated.View>
 
           {/* Preferences */}
-          <Animated.View entering={FadeInUp.delay(200)} className="mb-6">
-            <View 
-              className="p-6 rounded-2xl"
-              style={{ backgroundColor: colors.surface }}
-            >
-              <View className="flex-row items-center mb-4">
-                <View 
-                  className="w-10 h-10 rounded-full items-center justify-center mr-3"
-                  style={{ backgroundColor: colors.secondary + '20' }}
-                >
+          <Animated.View entering={FadeInUp.delay(200)} style={styles.sectionContainer}>
+            <View style={[styles.sectionCard, { backgroundColor: colors.surface }]}>
+              <View style={styles.sectionHeader}>
+                <View style={[styles.sectionIcon, { backgroundColor: colors.secondary + '20' }]}>
                   <Ionicons name="settings" size={20} color={colors.secondary} />
                 </View>
-                <Text className="text-lg font-semibold" style={{ color: colors.textPrimary }}>
+                <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
                   Preferences
                 </Text>
               </View>
@@ -489,38 +535,32 @@ export default function ProfileEditModal({
                 LANGUAGES.find(l => l.code === selectedLanguage)?.name
               )}
               
-              <View className="flex-row items-center justify-between py-3">
-                <View className="flex-row items-center flex-1">
-                  <View 
-                    className="w-8 h-8 rounded-full items-center justify-center mr-3"
-                    style={{ backgroundColor: colors.success + '20' }}
-                  >
+              <View style={styles.notificationToggleContainer}>
+                <View style={styles.notificationToggleLeft}>
+                  <View style={[styles.notificationIcon, { backgroundColor: colors.success + '20' }]}>
                     <Ionicons name="notifications" size={16} color={colors.success} />
                   </View>
-                  <View className="flex-1">
-                    <Text className="font-medium" style={{ color: colors.textPrimary }}>
+                  <View style={styles.notificationContent}>
+                    <Text style={[styles.notificationTitle, { color: colors.textPrimary }]}>
                       Notifications
                     </Text>
-                    <Text className="text-sm mt-1" style={{ color: colors.textSecondary }}>
+                    <Text style={[styles.notificationDescription, { color: colors.textSecondary }]}>
                       Receive app notifications
                     </Text>
                   </View>
                 </View>
                 
-                <View 
-                  className="w-12 h-6 rounded-full items-center justify-center"
-                  style={{ 
-                    backgroundColor: notifications ? colors.success : colors.border,
-                    paddingHorizontal: 2
-                  }}
-                >
-                  <View 
-                    className="w-5 h-5 rounded-full"
-                    style={{ 
+                <View style={[
+                  styles.notificationToggle,
+                  { backgroundColor: notifications ? colors.success : colors.border }
+                ]}>
+                  <View style={[
+                    styles.notificationToggleThumb,
+                    { 
                       backgroundColor: 'white',
                       transform: [{ translateX: notifications ? 14 : 0 }]
-                    }}
-                  />
+                    }
+                  ]} />
                 </View>
               </View>
             </View>
@@ -538,20 +578,19 @@ export default function ProfileEditModal({
             backgroundColor: colors.background,
             paddingTop: insets.top 
           }}>
-            <View className="flex-row items-center px-6 py-4 border-b border-gray-200 dark:border-gray-700" style={{ borderColor: colors.border }}>
+            <View style={[styles.modalHeader, { borderBottomColor: colors.border }]}>
               <Pressable 
                 onPress={() => setShowCurrencyPicker(false)} 
-                className="mr-4 p-2 rounded-full"
-                style={{ backgroundColor: colors.surface }}
+                style={[styles.modalCloseButton, { backgroundColor: colors.surface }]}
               >
                 <Ionicons name="close" size={24} color={colors.textPrimary} />
               </Pressable>
-              <Text className="text-xl font-bold" style={{ color: colors.textPrimary }}>
+              <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>
                 Select Currency
               </Text>
             </View>
             
-            <ScrollView className="flex-1 px-6">
+            <ScrollView style={styles.modalScrollView}>
               {CURRENCIES.map((currency) => (
                 <Pressable
                   key={currency.code}
@@ -559,16 +598,15 @@ export default function ProfileEditModal({
                     setSelectedCurrency(currency.code);
                     setShowCurrencyPicker(false);
                   }}
-                  className="flex-row items-center justify-between py-4 border-b border-gray-200 dark:border-gray-700"
-                  style={{ borderColor: colors.border }}
+                  style={[styles.currencyItem, { borderBottomColor: colors.border }]}
                 >
-                  <View className="flex-row items-center">
-                    <Text className="text-2xl mr-3">{currency.symbol}</Text>
+                  <View style={styles.currencyItemLeft}>
+                    <Text style={styles.currencySymbol}>{currency.symbol}</Text>
                     <View>
-                      <Text className="font-medium" style={{ color: colors.textPrimary }}>
+                      <Text style={[styles.currencyName, { color: colors.textPrimary }]}>
                         {currency.name}
                       </Text>
-                      <Text className="text-sm" style={{ color: colors.textSecondary }}>
+                      <Text style={[styles.currencyCode, { color: colors.textSecondary }]}>
                         {currency.code}
                       </Text>
                     </View>
@@ -594,20 +632,19 @@ export default function ProfileEditModal({
             backgroundColor: colors.background,
             paddingTop: insets.top 
           }}>
-            <View className="flex-row items-center px-6 py-4 border-b border-gray-200 dark:border-gray-700" style={{ borderColor: colors.border }}>
+            <View style={[styles.modalHeader, { borderBottomColor: colors.border }]}>
               <Pressable 
                 onPress={() => setShowLanguagePicker(false)} 
-                className="mr-4 p-2 rounded-full"
-                style={{ backgroundColor: colors.surface }}
+                style={[styles.modalCloseButton, { backgroundColor: colors.surface }]}
               >
                 <Ionicons name="close" size={24} color={colors.textPrimary} />
               </Pressable>
-              <Text className="text-xl font-bold" style={{ color: colors.textPrimary }}>
+              <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>
                 Select Language
               </Text>
             </View>
             
-            <ScrollView className="flex-1 px-6">
+            <ScrollView style={styles.modalScrollView}>
               {LANGUAGES.map((language) => (
                 <Pressable
                   key={language.code}
@@ -615,10 +652,9 @@ export default function ProfileEditModal({
                     setSelectedLanguage(language.code);
                     setShowLanguagePicker(false);
                   }}
-                  className="flex-row items-center justify-between py-4 border-b border-gray-200 dark:border-gray-700"
-                  style={{ borderColor: colors.border }}
+                  style={[styles.languageItem, { borderBottomColor: colors.border }]}
                 >
-                  <Text className="font-medium" style={{ color: colors.textPrimary }}>
+                  <Text style={[styles.languageName, { color: colors.textPrimary }]}>
                     {language.name}
                   </Text>
                   
@@ -633,4 +669,258 @@ export default function ProfileEditModal({
       </View>
     </Modal>
   );
-} 
+}
+
+const styles = StyleSheet.create({
+  profilePictureContainer: {
+    alignItems: 'center',
+    marginBottom: 24,
+  },
+  profileImageWrapper: {
+    position: 'relative',
+  },
+  profileImageContainer: {
+    width: 96,
+    height: 96,
+    borderRadius: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 16,
+    borderWidth: 2,
+  },
+  profileImage: {
+    width: 96,
+    height: 96,
+    borderRadius: 48,
+  },
+  removeButton: {
+    position: 'absolute',
+    top: -8,
+    right: -8,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  photoButtonsContainer: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  photoButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  inputContainer: {
+    marginBottom: 16,
+  },
+  inputLabel: {
+    fontSize: 14,
+    fontWeight: '500',
+    marginBottom: 8,
+  },
+  textInput: {
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    borderWidth: 1,
+    fontSize: 16,
+  },
+  errorText: {
+    fontSize: 14,
+    marginTop: 4,
+  },
+  preferenceItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+  },
+  preferenceLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+  },
+  preferenceIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  preferenceContent: {
+    flex: 1,
+  },
+  preferenceTitle: {
+    fontWeight: '500',
+    fontSize: 16,
+  },
+  preferenceDescription: {
+    fontSize: 14,
+    marginTop: 2,
+  },
+  preferenceRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  preferenceValue: {
+    fontSize: 14,
+    marginRight: 8,
+  },
+  scrollView: {
+    flex: 1,
+    paddingHorizontal: 24,
+  },
+  scrollContent: {
+    paddingBottom: 100,
+  },
+  sectionContainer: {
+    marginBottom: 24,
+  },
+  sectionCard: {
+    padding: 24,
+    borderRadius: 16,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  sectionIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  sectionTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+  },
+  useCaseContainer: {
+    marginBottom: 16,
+  },
+  useCaseLabel: {
+    fontSize: 14,
+    fontWeight: '500',
+    marginBottom: 8,
+  },
+  useCaseOptions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  useCaseOption: {
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    borderWidth: 2,
+  },
+  useCaseText: {
+    textTransform: 'capitalize',
+    fontWeight: '500',
+  },
+  notificationToggleContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 12,
+  },
+  notificationToggleLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+  },
+  notificationIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  notificationContent: {
+    flex: 1,
+  },
+  notificationTitle: {
+    fontWeight: '500',
+    fontSize: 16,
+  },
+  notificationDescription: {
+    fontSize: 14,
+    marginTop: 2,
+  },
+  notificationToggle: {
+    width: 48,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 2,
+  },
+  notificationToggleThumb: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 24,
+    paddingVertical: 16,
+    borderBottomWidth: 1,
+  },
+  modalCloseButton: {
+    marginRight: 16,
+    padding: 8,
+    borderRadius: 20,
+  },
+  modalTitle: {
+    fontSize: 20,
+    fontWeight: 'bold',
+  },
+  modalScrollView: {
+    flex: 1,
+    paddingHorizontal: 24,
+  },
+  currencyItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 16,
+    borderBottomWidth: 1,
+  },
+  currencyItemLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  currencySymbol: {
+    fontSize: 24,
+    marginRight: 12,
+  },
+  currencyName: {
+    fontWeight: '500',
+    fontSize: 16,
+  },
+  currencyCode: {
+    fontSize: 14,
+  },
+  languageItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 16,
+    borderBottomWidth: 1,
+  },
+  languageName: {
+    fontWeight: '500',
+    fontSize: 16,
+  },
+}); 

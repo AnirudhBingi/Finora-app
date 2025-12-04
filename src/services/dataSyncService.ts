@@ -4,2239 +4,2201 @@ import {
   setDoc,
   getDoc,
   getDocs,
+  updateDoc,
+  deleteDoc,
+  addDoc,
+  onSnapshot,
+  writeBatch,
+  Timestamp,
+  serverTimestamp,
   query,
   where,
   orderBy,
   limit,
-  updateDoc,
-  deleteDoc,
-  addDoc,
-  serverTimestamp,
-  onSnapshot,
-  writeBatch,
-  Timestamp,
 } from "firebase/firestore";
-import { db, getAuthInstance } from "./firebase";
-
-// Lazy load Firebase db instance to prevent module-level initialization
-function getFirestoreDb() {
-  return db;
-}
-import {
-  User,
-  Group,
-  Expense,
-  Chore,
-  Transaction,
-  RideShare,
-  PersonalExpense,
-  Budget,
-  FinancialGoal,
-  ChatMessage,
-  CommunityMember,
-  DependencyScore,
-  CommunityInsight,
-  Friendship,
-  FriendRequest,
-} from "../types";
+import { firestore as db, auth } from "../lib/firebase";
 import { sanitizeForFirestore } from "../utils/firestoreSanitizer";
+import { 
+  getSafeTimestamp,
+  getSafeCreatedAt,
+  getSafeUpdatedAt,
+  getSafeLastActiveAt,
+  getSafeDataSyncTimestamp,
+} from "../utils/timestampUtils";
 
 class DataSyncService {
-  // User Management
-  async createUser(user: User): Promise<string> {
-    try {
-      const userRef = doc(getFirestoreDb(), "users", user.id);
-      await setDoc(
-        userRef,
-        sanitizeForFirestore({
-          ...user,
-          createdAt: serverTimestamp(),
-          joinedAt: serverTimestamp(),
-        }),
-      );
+  // Development utility removed for production
 
-      // Also create community member entry for new users
-      await this.createCommunityMemberForNewUser(user);
-      return user.id;
+  // Development utility removed for production
+
+  // Enhanced user data synchronization
+  async updateUserProfile(userId: string, profileData: Partial<any>): Promise<void> {
+    try {
+      const userRef = doc(db, "users", userId);
+      await updateDoc(userRef, {
+        ...profileData,
+        updatedAt: getSafeUpdatedAt(),
+      });
     } catch (error) {
-      console.warn("⚠️ Error creating user:", error);
-      // Return temporary ID for offline functionality
-      return `temp_${Date.now()}`;
+      console.error('❌ Failed to update user profile:', error);
+      throw error;
     }
   }
 
-  // Create community member entry for new users
-  private async createCommunityMemberForNewUser(user: User): Promise<void> {
+  async updateUserPreferences(userId: string, preferences: any): Promise<void> {
     try {
-      const communityMember: CommunityMember = {
-        id: user.id,
-        userId: user.id,
-        userName: user.name,
-        userEmail: user.email,
-        profilePicture: user.profilePicture,
-        isVisible: true,
-        showInDirectory: true,
-        showDependencyScore: true,
-        lastActiveAt: new Date(),
-        totalExpenses: 0,
-        totalChores: 0,
-        totalPoints: 0,
-        dependencyScore: 0.5, // Default score
-        reliabilityScore: 0.8, // Default score
-        responseTime: 24, // Default response time in hours
-        completionRate: 0.9, // Default completion rate
-        groupsJoined: 0,
-        friendsCount: 0,
-        reputation: 100, // Default reputation score
-        location: user.location,
-        preferences: {
-          lookingFor: ["shared_accommodation", "travel", "social"],
-          maxDistance: 50,
-          activityLevel: "medium",
-          budgetRange: "medium",
-        },
-      };
-
-      await this.createCommunityMember(communityMember);
-      console.log(`Created community member entry for user: ${user.name}`);
+      console.log('🔄 Updating user preferences:', userId, preferences);
+      
+      const userRef = doc(db, "users", userId);
+      await updateDoc(userRef, {
+        preferences: preferences,
+        updatedAt: getSafeUpdatedAt(),
+      });
+      
+      console.log('✅ User preferences updated in Firebase');
     } catch (error) {
-      console.warn("⚠️ Error creating community member for user:", error);
-      // Don't throw error here to avoid breaking user creation
+      console.error('❌ Failed to update user preferences:', error);
+      throw error;
     }
   }
 
-  async getUser(userId: string): Promise<User | null> {
+  async updateUserLocation(userId: string, location: string): Promise<void> {
     try {
-      const userRef = doc(getFirestoreDb(), "users", userId);
+      console.log('🔄 Updating user location:', userId, location);
+      
+      const userRef = doc(db, "users", userId);
+      await updateDoc(userRef, {
+        location: location,
+        updatedAt: getSafeUpdatedAt(),
+      });
+      
+      console.log('✅ User location updated in Firebase');
+    } catch (error) {
+      console.error('❌ Failed to update user location:', error);
+      throw error;
+    }
+  }
+
+  async updateUserCurrency(userId: string, currency: string): Promise<void> {
+    try {
+      console.log('🔄 Updating user currency in Firebase:', userId, currency);
+      
+      const userRef = doc(db, "users", userId);
+      // ✅ FIX: Update ALL currency-related fields in Firebase
+      await updateDoc(userRef, {
+        'preferences.currency': currency,      // ✅ Preferences path
+        'preferredCurrency': currency,         // ✅ Top-level field
+        updatedAt: serverTimestamp(),
+      });
+      
+      console.log('✅ User currency updated in Firebase - all fields');
+    } catch (error) {
+      console.error('❌ Failed to update user currency:', error);
+      throw error;
+    }
+  }
+
+  async updateUserProfileImage(userId: string, imageUrl: string): Promise<void> {
+    try {
+      console.log('🔄 Updating user profile image:', userId, imageUrl);
+      
+      const userRef = doc(db, "users", userId);
+      await updateDoc(userRef, {
+        profileImage: imageUrl,
+        updatedAt: serverTimestamp(),
+      });
+      
+      console.log('✅ User profile image updated in Firebase');
+    } catch (error) {
+      console.error('❌ Failed to update user profile image:', error);
+      throw error;
+    }
+  }
+
+  async updateUserUseCase(userId: string, useCase: string): Promise<void> {
+    try {
+      console.log('🔄 Updating user use case:', userId, useCase);
+      
+      const userRef = doc(db, "users", userId);
+      await updateDoc(userRef, {
+        useCase: useCase,
+        updatedAt: serverTimestamp(),
+      });
+      
+      console.log('✅ User use case updated in Firebase');
+    } catch (error) {
+      console.error('❌ Failed to update user use case:', error);
+      throw error;
+    }
+  }
+
+  // Get user data with all enhanced fields
+  async getUserProfile(userId: string): Promise<any | null> {
+    try {
+      console.log('🔄 Getting user profile:', userId);
+      
+      const userRef = doc(db, "users", userId);
       const userSnap = await getDoc(userRef);
-
+      
       if (userSnap.exists()) {
-        const data = userSnap.data();
-        return {
-          ...data,
-          createdAt: data.createdAt?.toDate() || new Date(),
-          joinedAt: data.joinedAt?.toDate() || new Date(),
-        } as User;
+        const userData = userSnap.data();
+        console.log('✅ User profile retrieved from Firebase');
+        return userData;
+      } else {
+        console.log('ℹ️ User profile not found');
+        return null;
       }
-
-      return null;
     } catch (error) {
-      console.warn("⚠️ Error fetching user:", error);
-      return null;
+      console.error('❌ Failed to get user profile:', error);
+      throw error;
     }
   }
 
-  async updateUser(userId: string, updates: Partial<User>): Promise<void> {
+  // Get users by location for community features
+  async getUsersByLocation(location: string): Promise<any[]> {
     try {
-      const userRef = doc(getFirestoreDb(), "users", userId);
-      await updateDoc(userRef, updates);
-    } catch (error) {
-      console.warn("⚠️ Error updating user:", error);
-      // Don't throw error, just log it
-    }
-  }
-
-  // Enhanced Settle Up functionality
-  async createSettlement(settlement: {
-    fromUserId: string;
-    toUserId: string;
-    amount: number;
-    currency: string;
-    description: string;
-    type: "manual" | "automatic" | "partial";
-    groupId?: string;
-    expenseId?: string;
-  }): Promise<string> {
-    try {
-      const settlementsRef = collection(getFirestoreDb(), "settlements");
-      const docRef = await addDoc(
-        settlementsRef,
-        sanitizeForFirestore({
-          ...settlement,
-          status: "pending",
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        }),
+      console.log('🔄 Getting users by location:', location);
+      
+      const usersRef = collection(db, "users");
+      const q = query(
+        usersRef,
+        where("location", "==", location),
+        where("isActive", "==", true)
       );
-      return docRef.id;
-    } catch (error) {
-      console.warn("⚠️ Error creating settlement:", error);
-      // Don't throw error, just log it
-    }
-  }
-
-  async updateSettlement(
-    settlementId: string,
-    updates: {
-      status?: "pending" | "completed" | "cancelled" | "disputed";
-      completedAt?: Date;
-      notes?: string;
-    },
-  ): Promise<void> {
-    try {
-      const settlementRef = doc(getFirestoreDb(), "settlements", settlementId);
-      await updateDoc(
-        settlementRef,
-        sanitizeForFirestore({
-          ...updates,
-          updatedAt: serverTimestamp(),
-        }),
-      );
-    } catch (error) {
-      console.warn("⚠️ Error updating settlement:", error);
-      // Don't throw error, just log it
-    }
-  }
-
-  async getSettlements(userId: string): Promise<any[]> {
-    try {
-      const settlementsRef = collection(getFirestoreDb(), "settlements");
-      const q = query(settlementsRef, where("fromUserId", "==", userId), orderBy("createdAt", "desc"));
+      
       const querySnapshot = await getDocs(q);
-
-      return querySnapshot.docs.map((doc) => {
-        const data = doc.data();
-        return {
-          ...data,
-          id: doc.id,
-          createdAt: data.createdAt?.toDate() || new Date(),
-          updatedAt: data.updatedAt?.toDate() || new Date(),
-          completedAt: data.completedAt?.toDate() || undefined,
-        };
+      const users: any[] = [];
+      
+      querySnapshot.forEach((doc) => {
+        users.push({ id: doc.id, ...doc.data() });
       });
+      
+      console.log('✅ Users by location retrieved:', users.length);
+      return users;
     } catch (error) {
-      console.warn("⚠️ Error fetching settlements:", error);
-      return [];
+      console.error('❌ Failed to get users by location:', error);
+      throw error;
     }
   }
 
-  // Enhanced Balance calculation with Firebase
-  async calculateUserBalance(userId: string): Promise<{
-    totalOwed: number;
-    totalOwing: number;
-    netBalance: number;
-    balancesByPerson: Array<{
-      userId: string;
-      amount: number;
-      type: "owes" | "owed";
-    }>;
-  }> {
+  // Get users by use case for matching
+  async getUsersByUseCase(useCase: string): Promise<any[]> {
     try {
-      // Get all expenses where user is involved
-      const expensesRef = collection(getFirestoreDb(), "expenses");
-      const userExpensesQuery = query(expensesRef, where("splitBetween", "array-contains", userId));
-      const userExpensesSnapshot = await getDocs(userExpensesQuery);
-
-      const expenses = userExpensesSnapshot.docs.map((doc) => {
-        const data = doc.data();
-        return {
-          ...data,
-          id: doc.id,
-          createdAt: data.createdAt?.toDate() || new Date(),
-          date: data.date?.toDate() || new Date(),
-        } as Expense;
-      });
-
-      // Calculate balances
-      let totalOwed = 0;
-      let totalOwing = 0;
-      const balancesByPerson: Array<{ userId: string; amount: number; type: "owes" | "owed" }> = [];
-
-      expenses.forEach((expense) => {
-        if (!expense.isDraft && expense.splitBetween.includes(userId)) {
-          const splitAmount = expense.amount / expense.splitBetween.length;
-
-          if (expense.paidBy === userId) {
-            // User paid, others owe them
-            expense.splitBetween.forEach((splitUserId) => {
-              if (splitUserId !== userId) {
-                totalOwed += splitAmount;
-                balancesByPerson.push({
-                  userId: splitUserId,
-                  amount: splitAmount,
-                  type: "owed",
-                });
-              }
-            });
-          } else {
-            // User owes the payer
-            totalOwing += splitAmount;
-            balancesByPerson.push({
-              userId: expense.paidBy,
-              amount: splitAmount,
-              type: "owes",
-            });
-          }
-        }
-      });
-
-      // Consolidate balances by person
-      const consolidatedBalances = balancesByPerson.reduce(
-        (acc, balance) => {
-          const existing = acc.find((b) => b.userId === balance.userId);
-          if (existing) {
-            if (balance.type === "owes") {
-              existing.amount += balance.amount;
-            } else {
-              existing.amount -= balance.amount;
-            }
-          } else {
-            acc.push({
-              userId: balance.userId,
-              amount: balance.type === "owes" ? balance.amount : -balance.amount,
-              type: balance.type,
-            });
-          }
-          return acc;
-        },
-        [] as Array<{ userId: string; amount: number; type: "owes" | "owed" }>,
+      console.log('🔄 Getting users by use case:', useCase);
+      
+      const usersRef = collection(db, "users");
+      const q = query(
+        usersRef,
+        where("useCase", "==", useCase),
+        where("isActive", "==", true)
       );
-
-      return {
-        totalOwed,
-        totalOwing,
-        netBalance: totalOwed - totalOwing,
-        balancesByPerson: consolidatedBalances,
-      };
+      
+      const querySnapshot = await getDocs(q);
+      const users: any[] = [];
+      
+      querySnapshot.forEach((doc) => {
+        users.push({ id: doc.id, ...doc.data() });
+      });
+      
+      console.log('✅ Users by use case retrieved:', users.length);
+      return users;
     } catch (error) {
-      console.warn("⚠️ Error calculating user balance:", error);
-      return {
-        totalOwed: 0,
-        totalOwing: 0,
-        netBalance: 0,
-        balancesByPerson: [],
-      };
+      console.error('❌ Failed to get users by use case:', error);
+      throw error;
     }
   }
 
-  // Enhanced Group balance calculation
-  async calculateGroupBalance(groupId: string): Promise<{
-    groupId: string;
-    groupName: string;
-    totalExpenses: number;
-    balancesByMember: Array<{
-      userId: string;
-      userName: string;
-      amount: number;
-      type: "owes" | "owed";
-    }>;
-  }> {
+  // Get users by currency preference
+  async getUsersByCurrency(currency: string): Promise<any[]> {
     try {
-      // Get group details
-      const groupRef = doc(getFirestoreDb(), "groups", groupId);
-      const groupSnap = await getDoc(groupRef);
-      if (!groupSnap.exists()) {
-        throw new Error("Group not found");
+      console.log('🔄 Getting users by currency:', currency);
+      
+      const usersRef = collection(db, "users");
+      const q = query(
+        usersRef,
+        where("preferences.currency", "==", currency),
+        where("isActive", "==", true)
+      );
+      
+      const querySnapshot = await getDocs(q);
+      const users: any[] = [];
+      
+      querySnapshot.forEach((doc) => {
+        users.push({ id: doc.id, ...doc.data() });
+      });
+      
+      console.log('✅ Users by currency retrieved:', users.length);
+      return users;
+    } catch (error) {
+      console.error('❌ Failed to get users by currency:', error);
+      throw error;
+    }
+  }
+
+  // Enhanced community matching by location and use case (consolidated method)
+  async getCommunityMatches(userId: string, location: string, useCase: string): Promise<any[]> {
+    try {
+      console.log('🔄 Getting community matches for user:', userId, 'Location:', location, 'Use Case:', useCase);
+      
+      const usersRef = collection(db, "users");
+      let q = query(
+        usersRef,
+        where("isActive", "==", true)
+      );
+      
+      // Add location filter if available
+      if (location) {
+        q = query(q, where("location", "==", location));
       }
-      const groupData = groupSnap.data();
-
-      // Get all expenses for this group
-      const expensesRef = collection(getFirestoreDb(), "expenses");
-      const groupExpensesQuery = query(expensesRef, where("groupId", "==", groupId), where("isDraft", "==", false));
-      const groupExpensesSnapshot = await getDocs(groupExpensesQuery);
-
-      const expenses = groupExpensesSnapshot.docs.map((doc) => {
-        const data = doc.data();
-        return {
-          ...data,
-          id: doc.id,
-          createdAt: data.createdAt?.toDate() || new Date(),
-          date: data.date?.toDate() || new Date(),
-        } as Expense;
-      });
-
-      // Calculate group balances
-      const balancesByMember: Array<{ userId: string; userName: string; amount: number; type: "owes" | "owed" }> = [];
-      const memberBalances: { [userId: string]: number } = {};
-
-      expenses.forEach((expense) => {
-        const splitAmount = expense.amount / expense.splitBetween.length;
-
-        expense.splitBetween.forEach((splitUserId) => {
-          if (!memberBalances[splitUserId]) {
-            memberBalances[splitUserId] = 0;
-          }
-
-          if (expense.paidBy === splitUserId) {
-            // This person paid, they're owed money
-            memberBalances[splitUserId] += expense.amount - splitAmount;
-          } else {
-            // This person owes money
-            memberBalances[splitUserId] -= splitAmount;
-          }
-        });
-      });
-
-      // Convert to the expected format
-      Object.entries(memberBalances).forEach(([userId, amount]) => {
-        if (amount !== 0) {
-          balancesByMember.push({
-            userId,
-            userName: "", // Will be filled by the calling function
-            amount: Math.abs(amount),
-            type: amount > 0 ? "owed" : "owes",
+      
+      const querySnapshot = await getDocs(q);
+      const users: any[] = [];
+      
+      querySnapshot.forEach((doc) => {
+        if (doc.id !== userId) { // Exclude current user
+          const userData = doc.data();
+          users.push({ 
+            id: doc.id, 
+            ...userData,
+            matchScore: this.calculateMatchScore(userData, location, useCase)
           });
         }
       });
-
-      return {
-        groupId,
-        groupName: groupData.name,
-        totalExpenses: expenses.reduce((sum, expense) => sum + expense.amount, 0),
-        balancesByMember,
-      };
+      
+      // Sort by match score and return top matches
+      const sortedUsers = users.sort((a, b) => b.matchScore - a.matchScore);
+      const topMatches = sortedUsers.slice(0, 10); // Top 10 matches
+      
+      console.log('✅ Community matches retrieved:', topMatches.length);
+      return topMatches;
     } catch (error) {
-      console.warn("⚠️ Error calculating group balance:", error);
-      return {
-        groupId,
-        groupName: "",
-        totalExpenses: 0,
-        balancesByMember: [],
-      };
+      console.error('❌ Failed to get community matches:', error);
+      return [];
     }
   }
 
-  // Enhanced Chores with Firebase
-  async createChore(chore: Chore): Promise<string> {
+  // Calculate match score for community suggestions
+  private calculateMatchScore(userData: any, location: string, useCase: string): number {
+    let score = 0;
+    
+    // Location match (highest weight)
+    if (userData.location === location) {
+      score += 50;
+    }
+    
+    // Use case match
+    if (userData.useCase === useCase) {
+      score += 30;
+    }
+    
+    // Currency compatibility
+    if (userData.preferences?.currency === 'USD') {
+      score += 10;
+    }
+    
+    // Activity level (if available)
+    if (userData.communityStats?.activityLevel === 'high') {
+      score += 10;
+    }
+    
+    return score;
+  }
+
+  // Enhanced location-based expense suggestions (consolidated method)
+  async getLocationBasedExpenseSuggestions(location: string, useCase: string): Promise<any[]> {
     try {
-      const choresRef = collection(getFirestoreDb(), "chores");
-      const choreData = {
-        title: chore.title,
-        description: chore.description,
-        category: chore.category,
-        assignedTo: chore.assignedTo,
-        groupId: chore.groupId,
-        points: chore.points,
-        dueDate: chore.dueDate && chore.dueDate instanceof Date ? Timestamp.fromDate(chore.dueDate) : null,
-        isRecurring: chore.isRecurring,
-        recurringPattern: chore.recurringPattern,
-        status: chore.status,
-        createdBy: chore.createdBy,
+      console.log('🔄 Getting location-based expense suggestions for:', location, 'Use Case:', useCase);
+      
+      const suggestions: any[] = [];
+      
+      // Base suggestions for all locations
+      const baseSuggestions = [
+        { title: 'Local Transport', amount: 25, currency: 'USD', category: 'Transportation' },
+        { title: 'Local Food', amount: 15, currency: 'USD', category: 'Food & Dining' },
+        { title: 'Entertainment', amount: 30, currency: 'USD', category: 'Entertainment' }
+      ];
+      
+      // Location-specific suggestions
+      const locationSuggestions: { [key: string]: any[] } = {
+        'New York': [
+          { title: 'Subway Pass', amount: 33, currency: 'USD', category: 'Transportation' },
+          { title: 'Broadway Show', amount: 150, currency: 'USD', category: 'Entertainment' },
+          { title: 'Museum Entry', amount: 25, currency: 'USD', category: 'Entertainment' }
+        ],
+        'Mumbai': [
+          { title: 'Local Train Pass', amount: 500, currency: 'INR', category: 'Transportation' },
+          { title: 'Street Food Tour', amount: 800, currency: 'INR', category: 'Food & Dining' },
+          { title: 'Shopping Mall', amount: 2000, currency: 'INR', category: 'Shopping' }
+        ],
+        'London': [
+          { title: 'Oyster Card', amount: 25, currency: 'GBP', category: 'Transportation' },
+          { title: 'Pub Visit', amount: 20, currency: 'GBP', category: 'Food & Dining' },
+          { title: 'Museum Entry', amount: 0, currency: 'GBP', category: 'Entertainment' }
+        ]
+      };
+      
+      // Use case specific suggestions
+      const useCaseSuggestions: { [key: string]: any[] } = {
+        'roommate': [
+          { title: 'Shared Utilities', amount: 80, currency: 'USD', category: 'Utilities' },
+          { title: 'Shared Groceries', amount: 120, currency: 'USD', category: 'Food & Dining' },
+          { title: 'Shared Rent', amount: 800, currency: 'USD', category: 'Housing' }
+        ],
+        'group': [
+          { title: 'Group Dinner', amount: 45, currency: 'USD', category: 'Food & Dining' },
+          { title: 'Group Activity', amount: 35, currency: 'USD', category: 'Entertainment' },
+          { title: 'Shared Transport', amount: 20, currency: 'USD', category: 'Transportation' }
+        ],
+        'business': [
+          { title: 'Business Lunch', amount: 60, currency: 'USD', category: 'Food & Dining' },
+          { title: 'Client Entertainment', amount: 100, currency: 'USD', category: 'Entertainment' },
+          { title: 'Business Travel', amount: 200, currency: 'USD', category: 'Travel' }
+        ]
+      };
+      
+      // Combine suggestions
+      suggestions.push(...baseSuggestions);
+      
+      if (locationSuggestions[location]) {
+        suggestions.push(...locationSuggestions[location]);
+      }
+      
+      if (useCaseSuggestions[useCase]) {
+        suggestions.push(...useCaseSuggestions[useCase]);
+      }
+      
+      console.log('✅ Location-based suggestions retrieved:', suggestions.length);
+      return suggestions;
+    } catch (error) {
+      console.error('❌ Failed to get location-based suggestions:', error);
+      return [];
+    }
+  }
+
+  // Get location-based expense categories (enhanced existing method)
+  async getLocationBasedExpenseCategories(location: string): Promise<string[]> {
+    try {
+      console.log('🔄 Getting location-based expense categories for:', location);
+      
+      // Define location-specific expense categories
+      const locationCategories: { [key: string]: string[] } = {
+        'New York': ['Subway/Metro', 'Taxi/Uber', 'Broadway Shows', 'Museum Passes', 'Central Park Activities'],
+        'London': ['Tube/Transport', 'Pubs', 'Museums', 'Theatre Shows', 'Tourist Attractions'],
+        'Mumbai': ['Local Trains', 'Auto Rickshaws', 'Street Food', 'Shopping Malls', 'Beach Activities'],
+        'Tokyo': ['Metro/Subway', 'Convenience Stores', 'Ramen Shops', 'Temples', 'Shopping Districts'],
+        'Paris': ['Metro', 'Cafes', 'Museums', 'Eiffel Tower', 'Shopping'],
+        'Berlin': ['Public Transport', 'Beer Gardens', 'Museums', 'Street Food', 'Historical Sites'],
+        'San Francisco': ['BART', 'Ride Shares', 'Tech Events', 'Restaurants', 'Tourist Spots'],
+        'Toronto': ['TTC', 'Restaurants', 'Entertainment', 'Shopping', 'Tourist Attractions']
+      };
+      
+      // Return location-specific categories or default ones
+      const categories = locationCategories[location] || [
+        'Local Transport', 'Restaurants', 'Entertainment', 'Shopping', 'Tourist Activities'
+      ];
+      
+      console.log('✅ Location-based categories retrieved:', categories);
+      return categories;
+    } catch (error) {
+      console.error('❌ Failed to get location-based categories:', error);
+      return ['Local Transport', 'Restaurants', 'Entertainment', 'Shopping', 'Tourist Activities'];
+    }
+  }
+
+  // Basic CRUD operations (placeholder methods)
+  async createUser(userData: any): Promise<string> {
+    try {
+      const usersRef = collection(db, "users");
+      const docRef = await addDoc(usersRef, sanitizeForFirestore({
+        ...userData,
         createdAt: serverTimestamp(),
-      };
-
-      const sanitizedData = sanitizeForFirestore(choreData);
-      const docRef = await addDoc(choresRef, sanitizedData);
+      }));
       return docRef.id;
     } catch (error) {
-      console.warn("⚠️ Error creating chore:", error);
-      // Return temporary ID for offline functionality
-      return `temp_${Date.now()}`;
+      console.error("❌ Error creating user:", error);
+      throw error;
     }
   }
 
-  async getChores(groupId: string): Promise<Chore[]> {
+  async updateUser(userId: string, userData: any): Promise<void> {
     try {
-      const choresRef = collection(getFirestoreDb(), "chores");
-      const q = query(choresRef, where("groupId", "==", groupId), orderBy("createdAt", "desc"));
-      const querySnapshot = await getDocs(q);
-
-      return querySnapshot.docs.map((doc) => {
-        const data = doc.data();
-        return {
-          ...data,
-          id: doc.id,
-          createdAt: data.createdAt?.toDate() || new Date(),
-          dueDate: data.dueDate?.toDate() || undefined,
-          completedAt: data.completedAt?.toDate() || undefined,
-        } as Chore;
-      });
+      const userRef = doc(db, "users", userId);
+      await updateDoc(userRef, sanitizeForFirestore({
+        ...userData,
+        updatedAt: serverTimestamp(),
+      }));
     } catch (error) {
-      console.warn("⚠️ Error fetching chores:", error);
-      return [];
+      console.error("❌ Error updating user:", error);
+      throw error;
     }
   }
 
-  async updateChore(choreId: string, updates: Partial<Chore>): Promise<void> {
+  async deleteUser(userId: string): Promise<void> {
     try {
-      const choreRef = doc(getFirestoreDb(), "chores", choreId);
-      const updateData = { ...updates };
+      const userRef = doc(db, "users", userId);
+      await deleteDoc(userRef);
+    } catch (error) {
+      console.error("❌ Error deleting user:", error);
+      throw error;
+    }
+  }
 
-      // Handle date fields
-      if (updates.dueDate && updates.dueDate instanceof Date) {
-        (updateData as any).dueDate = Timestamp.fromDate(updates.dueDate);
+  async getUser(userId: string): Promise<any | null> {
+    try {
+      const userRef = doc(db, "users", userId);
+      const userSnap = await getDoc(userRef);
+      
+      if (userSnap.exists()) {
+        return { id: userSnap.id, ...userSnap.data() };
       }
-      if (updates.completedAt && updates.completedAt instanceof Date) {
-        (updateData as any).completedAt = Timestamp.fromDate(updates.completedAt);
-      }
-
-      // Always maintain updatedAt
-      (updateData as any).updatedAt = serverTimestamp();
-
-      // Upsert behavior: if chore doc doesn't exist yet, create it with provided fields
-      const snap = await getDoc(choreRef);
-      if (!snap.exists()) {
-        await setDoc(
-          choreRef,
-          sanitizeForFirestore({
-            ...updateData,
-            createdAt: serverTimestamp(),
-          }),
-          { merge: true } as any,
-        );
-        return;
-      }
-
-      await updateDoc(choreRef, sanitizeForFirestore(updateData));
-    } catch (error) {
-      console.warn("⚠️ Error updating chore:", error);
-      // Don't throw error, just log it
-    }
-  }
-
-  async deleteChore(choreId: string): Promise<void> {
-    try {
-      const choreRef = doc(getFirestoreDb(), "chores", choreId);
-      await deleteDoc(choreRef);
-    } catch (error) {
-      console.warn("⚠️ Error deleting chore:", error);
-      // Don't throw error, just log it
-    }
-  }
-
-  // Enhanced Groups with Firebase
-  async createGroup(group: Group): Promise<string> {
-    try {
-      // Ensure we have a valid group with createdBy field
-      if (!group.createdBy) {
-        throw new Error("Group must have a createdBy field");
-      }
-
-      // Check Firebase authentication state
-      const auth = getAuthInstance();
-      const currentUser = auth.currentUser;
-
-      if (!currentUser) {
-        throw new Error("User not authenticated with Firebase");
-      }
-
-      // Ensure the createdBy field matches the Firebase UID for security rules
-      const groupData = {
-        ...group,
-        createdBy: currentUser.uid, // Use Firebase UID for security rules
-        members: group.members.map((memberId) => (memberId === group.createdBy ? currentUser.uid : memberId)), // Update member IDs to use Firebase UIDs
-        createdAt: serverTimestamp(),
-      };
-
-      console.log("🔐 Creating group in Firestore:", {
-        name: groupData.name,
-        createdBy: groupData.createdBy,
-        members: groupData.members,
-        firebaseUID: currentUser.uid,
-      });
-
-      const groupsRef = collection(getFirestoreDb(), "groups");
-      const docRef = await addDoc(groupsRef, sanitizeForFirestore(groupData));
-
-      console.log("✅ Group created successfully with ID:", docRef.id);
-      return docRef.id;
-    } catch (error) {
-      console.warn("⚠️ Error creating group in Firestore:", error);
-      // Return a temporary ID for offline functionality
-      return `temp_${Date.now()}`;
-    }
-  }
-
-  async getGroups(userId: string): Promise<Group[]> {
-    try {
-      const groupsRef = collection(getFirestoreDb(), "groups");
-      const q = query(groupsRef, where("members", "array-contains", userId), orderBy("createdAt", "desc"));
-      const querySnapshot = await getDocs(q);
-
-      return querySnapshot.docs.map((doc) => {
-        const data = doc.data();
-        return {
-          ...data,
-          id: doc.id,
-          createdAt: data.createdAt?.toDate() || new Date(),
-        } as Group;
-      });
-    } catch (error) {
-      console.warn("⚠️ Error fetching groups:", error);
-      return [];
-    }
-  }
-
-  async updateGroup(groupId: string, updates: Partial<Group>): Promise<void> {
-    try {
-      const groupRef = doc(getFirestoreDb(), "groups", groupId);
-      await updateDoc(groupRef, sanitizeForFirestore(updates));
-    } catch (error) {
-      console.warn("⚠️ Error updating group:", error);
-      // Don't throw error, just log it
-    }
-  }
-
-  async deleteGroup(groupId: string): Promise<void> {
-    try {
-      const groupRef = doc(getFirestoreDb(), "groups", groupId);
-      await deleteDoc(groupRef);
-    } catch (error) {
-      console.warn("⚠️ Error deleting group:", error);
-      // Don't throw error, just log it
-    }
-  }
-
-  // Enhanced Expenses with Firebase
-  async createExpense(expense: Expense): Promise<string> {
-    try {
-      const expensesRef = collection(getFirestoreDb(), "expenses");
-      const expenseData = {
-        title: expense.title,
-        description: expense.description,
-        amount: expense.amount,
-        currency: expense.currency,
-        category: expense.category,
-        paidBy: expense.paidBy,
-        splitBetween: expense.splitBetween,
-        groupId: expense.groupId,
-        date: expense.date instanceof Date ? Timestamp.fromDate(expense.date) : serverTimestamp(),
-        isDraft: expense.isDraft,
-        receipt: expense.receipt,
-        splitMethod: expense.splitMethod,
-        splitPercentages: expense.splitPercentages,
-        splitAmounts: expense.splitAmounts,
-        isRideShare: expense.isRideShare,
-        rideDetails: expense.rideDetails,
-        createdAt: serverTimestamp(),
-      };
-
-      const sanitizedData = sanitizeForFirestore(expenseData);
-      const docRef = await addDoc(expensesRef, sanitizedData);
-      return docRef.id;
-    } catch (error) {
-      console.warn("⚠️ Error creating expense:", error);
-      // Return temporary ID for offline functionality
-      return `temp_${Date.now()}`;
-    }
-  }
-
-  async getExpenses(userId: string, groupId?: string): Promise<Expense[]> {
-    try {
-      const expensesRef = collection(getFirestoreDb(), "expenses");
-      let q;
-
-      if (groupId) {
-        q = query(expensesRef, where("groupId", "==", groupId), orderBy("createdAt", "desc"));
-      } else {
-        q = query(expensesRef, where("splitBetween", "array-contains", userId), orderBy("createdAt", "desc"));
-      }
-
-      const querySnapshot = await getDocs(q);
-
-      return querySnapshot.docs.map((doc) => {
-        const data = doc.data();
-        return {
-          ...data,
-          id: doc.id,
-          createdAt: data.createdAt?.toDate() || new Date(),
-          date: data.date?.toDate() || new Date(),
-        } as Expense;
-      });
-    } catch (error) {
-      console.warn("⚠️ Error fetching expenses:", error);
-      return [];
-    }
-  }
-
-  async updateExpense(expenseId: string, updates: Partial<Expense>): Promise<void> {
-    try {
-      const expenseRef = doc(getFirestoreDb(), "expenses", expenseId);
-      const updateData = { ...updates };
-
-      // Handle date fields
-      if (updates.date && updates.date instanceof Date) {
-        (updateData as any).date = Timestamp.fromDate(updates.date);
-      }
-
-      await updateDoc(expenseRef, sanitizeForFirestore(updateData));
-    } catch (error) {
-      console.warn("⚠️ Error updating expense:", error);
-      // Don't throw error, just log it
-    }
-  }
-
-  async deleteExpense(expenseId: string): Promise<void> {
-    try {
-      const expenseRef = doc(getFirestoreDb(), "expenses", expenseId);
-      await deleteDoc(expenseRef);
-    } catch (error) {
-      console.warn("⚠️ Error deleting expense:", error);
-      // Don't throw error, just log it
-    }
-  }
-
-  // Enhanced Ride Share Management
-  async createRideShare(ride: RideShare): Promise<string> {
-    try {
-      const ridesRef = collection(getFirestoreDb(), "rides");
-      const docRef = await addDoc(
-        ridesRef,
-        sanitizeForFirestore({
-          ...ride,
-          createdAt: serverTimestamp(),
-          date: Timestamp.fromDate(ride.date),
-        }),
-      );
-      return docRef.id;
-    } catch (error) {
-      console.warn("⚠️ Error creating ride share:", error);
-      // Return temporary ID for offline functionality
-      return `temp_${Date.now()}`;
-    }
-  }
-
-  async getRideShares(userId: string): Promise<RideShare[]> {
-    try {
-      const ridesRef = collection(getFirestoreDb(), "rides");
-      const q = query(ridesRef, where("passengers", "array-contains", userId), orderBy("createdAt", "desc"));
-      const querySnapshot = await getDocs(q);
-
-      return querySnapshot.docs.map((doc) => {
-        const data = doc.data();
-        return {
-          ...data,
-          id: doc.id,
-          createdAt: data.createdAt?.toDate() || new Date(),
-          date: data.date?.toDate() || new Date(),
-        } as RideShare;
-      });
-    } catch (error) {
-      console.warn("⚠️ Error fetching ride shares:", error);
-      return [];
-    }
-  }
-
-  // Enhanced Budget Management
-  async createBudget(budget: Budget): Promise<string> {
-    try {
-      // Check Firebase authentication state to ensure proper UID usage
-      const auth = getAuthInstance();
-      const currentUser = auth.currentUser;
-
-      if (!currentUser) {
-        throw new Error("User not authenticated with Firebase");
-      }
-
-      // Ensure the userId field matches the Firebase UID for security rules
-      const budgetData = {
-        ...budget,
-        userId: currentUser.uid, // Always use Firebase UID
-        createdAt: serverTimestamp(),
-      };
-
-      console.log("🔐 Creating budget in Firestore:", {
-        name: budgetData.name,
-        amount: budgetData.amount,
-        userId: budgetData.userId,
-        firebaseUID: currentUser.uid,
-      });
-
-      const budgetsRef = collection(getFirestoreDb(), "budgets");
-      const docRef = await addDoc(budgetsRef, sanitizeForFirestore(budgetData));
-
-      console.log("✅ Budget created successfully with ID:", docRef.id);
-      return docRef.id;
-    } catch (error) {
-      console.warn("⚠️ Error creating budget in Firestore:", error);
-      // Return a temporary ID for offline functionality
-      return `temp_${Date.now()}`;
-    }
-  }
-
-  async getBudgets(userId: string): Promise<Budget[]> {
-    try {
-      const budgetsRef = collection(getFirestoreDb(), "budgets");
-      const q = query(budgetsRef, where("userId", "==", userId), orderBy("createdAt", "desc"));
-      const querySnapshot = await getDocs(q);
-
-      return querySnapshot.docs.map((doc) => {
-        const data = doc.data();
-        return {
-          ...data,
-          id: doc.id,
-          createdAt: data.createdAt?.toDate() || new Date(),
-        } as Budget;
-      });
-    } catch (error) {
-      console.warn("⚠️ Error fetching budgets:", error);
-      return [];
-    }
-  }
-
-  async updateBudget(budgetId: string, updates: Partial<Budget>): Promise<void> {
-    try {
-      const ref = doc(getFirestoreDb(), "budgets", budgetId);
-      await updateDoc(ref, sanitizeForFirestore(updates));
-    } catch (error) {
-      console.warn("⚠️ Error updating budget:", error);
-      // Don't throw error, just log it
-    }
-  }
-
-  async deleteBudget(budgetId: string): Promise<void> {
-    try {
-      const ref = doc(getFirestoreDb(), "budgets", budgetId);
-      await deleteDoc(ref);
-    } catch (error) {
-      console.warn("⚠️ Error deleting budget:", error);
-      // Don't throw error, just log it
-    }
-  }
-
-  // Enhanced Financial Goals Management
-  async createFinancialGoal(goal: FinancialGoal): Promise<string> {
-    try {
-      // Check Firebase authentication state to ensure proper UID usage
-      const auth = getAuthInstance();
-      const currentUser = auth.currentUser;
-
-      if (!currentUser) {
-        throw new Error("User not authenticated with Firebase");
-      }
-
-      // Ensure the userId field matches the Firebase UID for security rules
-      const goalData = {
-        ...goal,
-        userId: currentUser.uid, // Always use Firebase UID
-        createdAt: serverTimestamp(),
-        targetDate: Timestamp.fromDate(goal.targetDate),
-      };
-
-      console.log("🔐 Creating financial goal in Firestore:", {
-        name: goalData.name,
-        targetAmount: goalData.targetAmount,
-        userId: goalData.userId,
-        firebaseUID: currentUser.uid,
-      });
-
-      const goalsRef = collection(getFirestoreDb(), "financialGoals");
-      const docRef = await addDoc(goalsRef, sanitizeForFirestore(goalData));
-
-      console.log("✅ Financial goal created successfully with ID:", docRef.id);
-      return docRef.id;
-    } catch (error) {
-      console.warn("⚠️ Error creating financial goal in Firestore:", error);
-      // Return a temporary ID for offline functionality
-      return `temp_${Date.now()}`;
-    }
-  }
-
-  async getFinancialGoals(userId: string): Promise<FinancialGoal[]> {
-    try {
-      const goalsRef = collection(getFirestoreDb(), "financialGoals");
-      const q = query(goalsRef, where("userId", "==", userId), orderBy("createdAt", "desc"));
-      const querySnapshot = await getDocs(q);
-
-      return querySnapshot.docs.map((doc) => {
-        const data = doc.data();
-        return {
-          ...data,
-          id: doc.id,
-          createdAt: data.createdAt?.toDate() || new Date(),
-          targetDate: data.targetDate?.toDate() || new Date(),
-        } as FinancialGoal;
-      });
-    } catch (error) {
-      console.warn("⚠️ Error fetching financial goals:", error);
-      return [];
-    }
-  }
-
-  // Enhanced Chat Messages Management
-  async createChatMessage(message: ChatMessage): Promise<string> {
-    try {
-      const messagesRef = collection(getFirestoreDb(), "chatMessages");
-      const docRef = await addDoc(
-        messagesRef,
-        sanitizeForFirestore({
-          ...message,
-          timestamp: serverTimestamp(),
-        }),
-      );
-      return docRef.id;
-    } catch (error) {
-      console.warn("⚠️ Error creating chat message:", error);
-      // Return temporary ID for offline functionality
-      return `temp_${Date.now()}`;
-    }
-  }
-
-  async getChatMessages(limitCount: number = 50): Promise<ChatMessage[]> {
-    try {
-      const messagesRef = collection(getFirestoreDb(), "chatMessages");
-      const q = query(messagesRef, orderBy("timestamp", "desc"), limit(limitCount));
-      const querySnapshot = await getDocs(q);
-
-      return querySnapshot.docs.map((doc) => {
-        const data = doc.data();
-        return {
-          ...data,
-          id: doc.id,
-          timestamp: data.timestamp?.toDate() || new Date(),
-        } as ChatMessage;
-      });
-    } catch (error) {
-      console.warn("⚠️ Error fetching chat messages:", error);
-      return [];
-    }
-  }
-
-  // Enhanced Notification Management
-  async createNotification(notification: any): Promise<void> {
-    try {
-      const notificationsRef = collection(getFirestoreDb(), "notifications");
-      await setDoc(doc(notificationsRef, notification.id), sanitizeForFirestore(notification));
-    } catch (error) {
-      console.warn("⚠️ Error creating notification:", error);
-      // Return temporary ID for offline functionality
-      return `temp_${Date.now()}`;
-    }
-  }
-
-  async deleteNotification(notificationId: string): Promise<void> {
-    try {
-      const notificationRef = doc(getFirestoreDb(), "notifications", notificationId);
-      await deleteDoc(notificationRef);
-    } catch (error) {
-      console.warn("⚠️ Error deleting notification:", error);
-      // Don't throw error, just log it
-    }
-  }
-
-  async clearUserNotifications(userId: string): Promise<void> {
-    try {
-      const notificationsRef = collection(getFirestoreDb(), "notifications");
-      const q = query(notificationsRef, where("userId", "==", userId));
-      const querySnapshot = await getDocs(q);
-      const batch = writeBatch(getFirestoreDb());
-      querySnapshot.forEach((docSnap) => {
-        batch.delete(docSnap.ref);
-      });
-      await batch.commit();
-    } catch (error) {
-      console.warn("⚠️ Error clearing user notifications:", error);
-      // Don't throw error, just log it
-    }
-  }
-
-  // Enhanced Community Management
-  async createCommunityMember(member: CommunityMember): Promise<string> {
-    try {
-      const membersRef = collection(getFirestoreDb(), "community_members");
-      const sanitizedData = sanitizeForFirestore({
-        ...member,
-        createdAt: serverTimestamp(),
-      });
-      const docRef = await addDoc(membersRef, sanitizedData);
-      return docRef.id;
-    } catch (error) {
-      console.warn("⚠️ Error creating community member:", error);
-      // Return temporary ID for offline functionality
-      return `temp_${Date.now()}`;
-    }
-  }
-
-  async getCommunityMembers(limitCount: number = 50): Promise<CommunityMember[]> {
-    try {
-      const membersRef = collection(getFirestoreDb(), "community_members");
-      // Simplified query to avoid composite index requirement
-      const q = query(membersRef, limit(limitCount));
-      const querySnapshot = await getDocs(q);
-
-      return querySnapshot.docs
-        .map((doc) => {
-          const data = doc.data();
-          return {
-            ...data,
-            id: doc.id,
-            lastActiveAt: data.lastActiveAt?.toDate() || new Date(),
-          } as CommunityMember;
-        })
-        .filter((member) => member.isVisible) // Filter in memory instead
-        .sort((a, b) => b.lastActiveAt.getTime() - a.lastActiveAt.getTime()); // Sort in memory
-    } catch (error) {
-      console.warn("⚠️ Error fetching community members:", error);
-      return [];
-    }
-  }
-
-  async updateCommunityMember(memberId: string, updates: Partial<CommunityMember>): Promise<void> {
-    try {
-      const memberRef = doc(getFirestoreDb(), "community_members", memberId);
-      await updateDoc(memberRef, sanitizeForFirestore(updates));
-    } catch (error) {
-      console.warn("⚠️ Error updating community member:", error);
-      // Don't throw error, just log it
-    }
-  }
-
-  async updateCommunityMemberByUserId(userId: string, updates: Partial<CommunityMember>): Promise<void> {
-    try {
-      const membersRef = collection(getFirestoreDb(), "community_members");
-      const q = query(membersRef, where("userId", "==", userId));
-      const snap = await getDocs(q);
-      if (snap.empty) return;
-      const target = snap.docs[0];
-      await updateDoc(target.ref, sanitizeForFirestore(updates));
-    } catch (error) {
-      console.warn("⚠️ Error updating community member by userId:", error);
-      // Don't throw error, just log it
-    }
-  }
-
-  async createDependencyScore(score: DependencyScore): Promise<string> {
-    try {
-      const scoresRef = collection(getFirestoreDb(), "dependency_scores");
-      const sanitizedData = sanitizeForFirestore({
-        ...score,
-        lastUpdated: serverTimestamp(),
-        nextUpdate: serverTimestamp(),
-      });
-      const docRef = await addDoc(scoresRef, sanitizedData);
-      return docRef.id;
-    } catch (error) {
-      console.warn("⚠️ Error creating dependency score:", error);
-      // Return temporary ID for offline functionality
-      return `temp_${Date.now()}`;
-    }
-  }
-
-  async getDependencyScore(userId: string): Promise<DependencyScore | null> {
-    try {
-      const scoresRef = collection(getFirestoreDb(), "dependency_scores");
-      const q = query(scoresRef, where("userId", "==", userId));
-      const querySnapshot = await getDocs(q);
-
-      if (querySnapshot.empty) return null;
-
-      const doc = querySnapshot.docs[0];
-      const data = doc.data();
-      return {
-        ...data,
-        id: doc.id,
-        lastUpdated: data.lastUpdated?.toDate() || new Date(),
-        nextUpdate: data.nextUpdate?.toDate() || new Date(),
-      } as DependencyScore;
-    } catch (error) {
-      console.warn("⚠️ Error fetching dependency score:", error);
       return null;
-    }
-  }
-
-  async updateDependencyScore(scoreId: string, updates: Partial<DependencyScore>): Promise<void> {
-    try {
-      const scoreRef = doc(getFirestoreDb(), "dependency_scores", scoreId);
-      await updateDoc(scoreRef, sanitizeForFirestore(updates));
     } catch (error) {
-      console.warn("⚠️ Error updating dependency score:", error);
-      // Don't throw error, just log it
+      console.error("❌ Error getting user:", error);
+      throw error;
     }
   }
 
-  async createFriendship(friendship: Friendship): Promise<string> {
+  async getAllUsers(): Promise<any[]> {
     try {
-      const friendshipsRef = collection(getFirestoreDb(), "friendships");
-      const sanitizedData = sanitizeForFirestore({
-        ...friendship,
-        createdAt: serverTimestamp(),
-        lastInteractionAt: serverTimestamp(),
+      const usersRef = collection(db, "users");
+      const querySnapshot = await getDocs(usersRef);
+      const users: any[] = [];
+      
+      querySnapshot.forEach((doc) => {
+        users.push({ id: doc.id, ...doc.data() });
       });
-      const docRef = await addDoc(friendshipsRef, sanitizedData);
-      return docRef.id;
-    } catch (error) {
-      console.warn("⚠️ Error creating friendship:", error);
-      // Return temporary ID for offline functionality
-      return `temp_${Date.now()}`;
-    }
-  }
-
-  async getFriendships(userId: string): Promise<Friendship[]> {
-    try {
-      const friendshipsRef = collection(getFirestoreDb(), "friendships");
-      const q = query(friendshipsRef, where("user1Id", "==", userId), orderBy("lastInteractionAt", "desc"));
-      const querySnapshot = await getDocs(q);
-
-      const friendships1 = querySnapshot.docs.map((doc) => {
-        const data = doc.data();
-        return {
-          ...data,
-          id: doc.id,
-          createdAt: data.createdAt?.toDate() || new Date(),
-          lastInteractionAt: data.lastInteractionAt?.toDate() || new Date(),
-        } as Friendship;
-      });
-
-      // Also get friendships where user is user2Id
-      const q2 = query(friendshipsRef, where("user2Id", "==", userId), orderBy("lastInteractionAt", "desc"));
-      const querySnapshot2 = await getDocs(q2);
-
-      const friendships2 = querySnapshot2.docs.map((doc) => {
-        const data = doc.data();
-        return {
-          ...data,
-          id: doc.id,
-          createdAt: data.createdAt?.toDate() || new Date(),
-          lastInteractionAt: data.lastInteractionAt?.toDate() || new Date(),
-        } as Friendship;
-      });
-
-      return [...friendships1, ...friendships2];
-    } catch (error) {
-      console.warn("⚠️ Error fetching friendships:", error);
-      return [];
-    }
-  }
-
-  async updateFriendship(friendshipId: string, updates: Partial<Friendship>): Promise<void> {
-    try {
-      const friendshipRef = doc(getFirestoreDb(), "friendships", friendshipId);
-      await updateDoc(friendshipRef, sanitizeForFirestore(updates));
-    } catch (error) {
-      console.warn("⚠️ Error updating friendship:", error);
-      // Don't throw error, just log it
-    }
-  }
-
-  async createCommunityInsight(insight: CommunityInsight): Promise<string> {
-    try {
-      const insightsRef = collection(getFirestoreDb(), "community_insights");
-      const sanitizedData = sanitizeForFirestore({
-        ...insight,
-        createdAt: serverTimestamp(),
-        expiresAt: serverTimestamp(),
-      });
-      const docRef = await addDoc(insightsRef, sanitizedData);
-      return docRef.id;
-    } catch (error) {
-      console.warn("⚠️ Error creating community insight:", error);
-      // Return temporary ID for offline functionality
-      return `temp_${Date.now()}`;
-    }
-  }
-
-  async getCommunityInsights(limitCount: number = 10): Promise<CommunityInsight[]> {
-    try {
-      const insightsRef = collection(getFirestoreDb(), "community_insights");
-      // Simplified query to avoid composite index requirement
-      const q = query(insightsRef, limit(limitCount));
-      const querySnapshot = await getDocs(q);
-
-      const now = new Date();
-      return querySnapshot.docs
-        .map((doc) => {
-          const data = doc.data();
-          return {
-            ...data,
-            id: doc.id,
-            createdAt: data.createdAt?.toDate() || new Date(),
-            expiresAt: data.expiresAt?.toDate() || new Date(),
-          } as CommunityInsight;
-        })
-        .filter((insight) => insight.isPublic && insight.expiresAt > now) // Filter in memory
-        .sort((a, b) => b.expiresAt.getTime() - a.expiresAt.getTime()); // Sort in memory
-    } catch (error) {
-      console.warn("⚠️ Error fetching community insights:", error);
-      return [];
-    }
-  }
-
-  // Enhanced Friend Request Management
-  async createFriendRequest(request: any): Promise<string> {
-    try {
-      const requestsRef = collection(getFirestoreDb(), "friendRequests");
-      const docRef = await addDoc(
-        requestsRef,
-        sanitizeForFirestore({
-          ...request,
-          createdAt: serverTimestamp(),
-        }),
-      );
-      return docRef.id;
-    } catch (error) {
-      console.warn("⚠️ Error creating friend request:", error);
-      // Return temporary ID for offline functionality
-      return `temp_${Date.now()}`;
-    }
-  }
-
-  async getAllFriendRequests(userId: string): Promise<any[]> {
-    try {
-      const requestsRef = collection(getFirestoreDb(), "friendRequests");
-      const q = query(requestsRef, where("toUserId", "==", userId), orderBy("createdAt", "desc"));
-      const querySnapshot = await getDocs(q);
-
-      return querySnapshot.docs.map((doc) => {
-        const data = doc.data();
-        return {
-          ...data,
-          id: doc.id,
-          createdAt: data.createdAt?.toDate() || new Date(),
-        };
-      });
-    } catch (error) {
-      console.warn("⚠️ Error fetching friend requests:", error);
-      return [];
-    }
-  }
-
-  async updateFriendRequest(requestId: string, updates: any): Promise<void> {
-    try {
-      const requestRef = doc(getFirestoreDb(), "friendRequests", requestId);
-      await updateDoc(requestRef, updates);
-    } catch (error) {
-      console.warn("⚠️ Error updating friend request:", error);
-      // Don't throw error, just log it
-    }
-  }
-
-  async deleteFriendRequest(requestId: string): Promise<void> {
-    try {
-      const requestRef = doc(getFirestoreDb(), "friendRequests", requestId);
-      await deleteDoc(requestRef);
-    } catch (error) {
-      console.warn("⚠️ Error deleting friend request:", error);
-      // Don't throw error, just log it
-    }
-  }
-
-  // Enhanced Ride Logger Management
-  async createFavoriteRider(rider: any): Promise<string> {
-    try {
-      const ridersRef = collection(getFirestoreDb(), "favoriteRiders");
-      const docRef = await addDoc(
-        ridersRef,
-        sanitizeForFirestore({
-          ...rider,
-          createdAt: serverTimestamp(),
-        }),
-      );
-      return docRef.id;
-    } catch (error) {
-      console.warn("⚠️ Error creating favorite rider:", error);
-      // Return temporary ID for offline functionality
-      return `temp_${Date.now()}`;
-    }
-  }
-
-  async getFavoriteRiders(userId: string): Promise<any[]> {
-    try {
-      const ridersRef = collection(getFirestoreDb(), "favoriteRiders");
-      const q = query(ridersRef, where("userId", "==", userId), orderBy("createdAt", "desc"));
-      const querySnapshot = await getDocs(q);
-
-      return querySnapshot.docs.map((doc) => {
-        const data = doc.data();
-        return {
-          ...data,
-          id: doc.id,
-          createdAt: data.createdAt?.toDate() || new Date(),
-        };
-      });
-    } catch (error) {
-      console.warn("⚠️ Error fetching favorite riders:", error);
-      return [];
-    }
-  }
-
-  async updateFavoriteRider(riderId: string, updates: any): Promise<void> {
-    try {
-      const riderRef = doc(getFirestoreDb(), "favoriteRiders", riderId);
-      await updateDoc(riderRef, updates);
-    } catch (error) {
-      console.warn("⚠️ Error updating favorite rider:", error);
-      // Don't throw error, just log it
-    }
-  }
-
-  async deleteFavoriteRider(riderId: string): Promise<void> {
-    try {
-      const riderRef = doc(getFirestoreDb(), "favoriteRiders", riderId);
-      await deleteDoc(riderRef);
-    } catch (error) {
-      console.warn("⚠️ Error deleting favorite rider:", error);
-      // Don't throw error, just log it
-    }
-  }
-
-  async createActiveRide(ride: any): Promise<string> {
-    try {
-      const ridesRef = collection(getFirestoreDb(), "activeRides");
-      const docRef = await addDoc(
-        ridesRef,
-        sanitizeForFirestore({
-          ...ride,
-          createdAt: serverTimestamp(),
-          startTime: Timestamp.fromDate(ride.startTime),
-        }),
-      );
-      return docRef.id;
-    } catch (error) {
-      console.warn("⚠️ Error creating active ride:", error);
-      // Return temporary ID for offline functionality
-      return `temp_${Date.now()}`;
-    }
-  }
-
-  async getActiveRides(userId: string): Promise<any[]> {
-    try {
-      const ridesRef = collection(getFirestoreDb(), "activeRides");
-      const q = query(ridesRef, where("userId", "==", userId), orderBy("createdAt", "desc"));
-      const querySnapshot = await getDocs(q);
-
-      return querySnapshot.docs.map((doc) => {
-        const data = doc.data();
-        return {
-          ...data,
-          id: doc.id,
-          createdAt: data.createdAt?.toDate() || new Date(),
-          startTime: data.startTime?.toDate() || new Date(),
-        };
-      });
-    } catch (error) {
-      console.warn("⚠️ Error fetching active rides:", error);
-      return [];
-    }
-  }
-
-  async updateActiveRide(rideId: string, updates: any): Promise<void> {
-    try {
-      const rideRef = doc(getFirestoreDb(), "activeRides", rideId);
-      const updateData: any = { ...updates };
-
-      if (updates.startTime) {
-        updateData.startTime = Timestamp.fromDate(updates.startTime);
-      }
-
-      await updateDoc(rideRef, updateData);
-    } catch (error) {
-      console.warn("⚠️ Error updating active ride:", error);
-      // Don't throw error, just log it
-    }
-  }
-
-  async deleteActiveRide(rideId: string): Promise<void> {
-    try {
-      const rideRef = doc(getFirestoreDb(), "activeRides", rideId);
-      await deleteDoc(rideRef);
-    } catch (error) {
-      console.warn("⚠️ Error deleting active ride:", error);
-      // Don't throw error, just log it
-    }
-  }
-
-  async createRideHistory(history: any): Promise<string> {
-    try {
-      const historyRef = collection(getFirestoreDb(), "rideHistory");
-      const docRef = await addDoc(
-        historyRef,
-        sanitizeForFirestore({
-          ...history,
-          createdAt: serverTimestamp(),
-          startTime: Timestamp.fromDate(history.startTime),
-          endTime: Timestamp.fromDate(history.endTime),
-          date: Timestamp.fromDate(history.date),
-        }),
-      );
-      return docRef.id;
-    } catch (error) {
-      console.warn("⚠️ Error creating ride history:", error);
-      // Return temporary ID for offline functionality
-      return `temp_${Date.now()}`;
-    }
-  }
-
-  async getRideHistory(userId: string): Promise<any[]> {
-    try {
-      const historyRef = collection(getFirestoreDb(), "rideHistory");
-      const q = query(historyRef, where("userId", "==", userId), orderBy("date", "desc"));
-      const querySnapshot = await getDocs(q);
-
-      return querySnapshot.docs.map((doc) => {
-        const data = doc.data();
-        return {
-          ...data,
-          id: doc.id,
-          createdAt: data.createdAt?.toDate() || new Date(),
-          startTime: data.startTime?.toDate() || new Date(),
-          endTime: data.endTime?.toDate() || new Date(),
-          date: data.date?.toDate() || new Date(),
-        };
-      });
-    } catch (error) {
-      console.warn("⚠️ Error fetching ride history:", error);
-      return [];
-    }
-  }
-
-  async updateRideHistory(historyId: string, updates: any): Promise<void> {
-    try {
-      const historyRef = doc(getFirestoreDb(), "rideHistory", historyId);
-      const updateData: any = { ...updates };
-
-      if (updates.startTime) {
-        updateData.startTime = Timestamp.fromDate(updates.startTime);
-      }
-      if (updates.endTime) {
-        updateData.endTime = Timestamp.fromDate(updates.endTime);
-      }
-      if (updates.date) {
-        updateData.date = Timestamp.fromDate(updates.date);
-      }
-
-      await updateDoc(historyRef, updateData);
-    } catch (error) {
-      console.warn("⚠️ Error updating ride history:", error);
-      // Don't throw error, just log it
-    }
-  }
-
-  async deleteRideHistory(historyId: string): Promise<void> {
-    try {
-      const historyRef = doc(getFirestoreDb(), "rideHistory", historyId);
-      await deleteDoc(historyRef);
-    } catch (error) {
-      console.warn("⚠️ Error deleting ride history:", error);
-      // Don't throw error, just log it
-    }
-  }
-
-  // Real-time Listeners
-  onExpensesChange(userId: string, callback: (expenses: Expense[]) => void, onError?: (error: any) => void) {
-    try {
-      // Get Firebase authentication state to ensure proper UID usage
-      const auth = getAuthInstance();
-      const currentUser = auth.currentUser;
-
-      if (!currentUser) {
-        console.warn("⚠️ User not authenticated with Firebase, cannot listen to expenses");
-        onError?.({ message: "User not authenticated" });
-        return () => {}; // Return empty unsubscribe function
-      }
-
-      // Use Firebase UID for the query to match security rules
-      const firebaseUID = currentUser.uid;
-      console.log("🔐 Setting up expenses listener with Firebase UID:", firebaseUID);
-
-      const expensesRef = collection(getFirestoreDb(), "expenses");
-      const q = query(expensesRef, where("splitBetween", "array-contains", firebaseUID), orderBy("createdAt", "desc"));
-
-      return onSnapshot(
-        q,
-        (querySnapshot) => {
-          // Check if user is still authenticated before processing data
-          try {
-            if (!getAuthInstance().currentUser) {
-              console.log("⚠️ User no longer authenticated, ignoring expenses update");
-              return;
-            }
-            const expenses = querySnapshot.docs.map((doc) => {
-              const data = doc.data();
-              return {
-                ...data,
-                id: doc.id,
-                createdAt: data.createdAt?.toDate() || new Date(),
-                date: data.date?.toDate() || new Date(),
-              } as Expense;
-            });
-            callback(expenses);
-          } catch (error) {
-            console.warn("⚠️ Expenses listener - user not authenticated, ignoring update");
-          }
-        },
-        (error) => {
-          // Only log permission errors if they're not due to sign-out
-          if (error.code !== "permission-denied") {
-            console.warn("⚠️ Expenses listener error:", error);
-            onError?.(error);
-          } else {
-            console.log("ℹ️ Expenses listener permission denied - likely user signed out");
-          }
-        },
-      );
-    } catch (error) {
-      console.warn("⚠️ Error setting up expenses listener:", error);
-      onError?.(error);
-      return () => {}; // Return empty unsubscribe function
-    }
-  }
-
-  onGroupsChange(userId: string, callback: (groups: Group[]) => void, onError?: (error: any) => void) {
-    try {
-      // Get Firebase authentication state to ensure proper UID usage
-      const auth = getAuthInstance();
-      const currentUser = auth.currentUser;
-
-      if (!currentUser) {
-        console.warn("⚠️ User not authenticated with Firebase, cannot listen to groups");
-        onError?.({ message: "User not authenticated" });
-        return () => {}; // Return empty unsubscribe function
-      }
-
-      // Use Firebase UID for the query to match security rules
-      const firebaseUID = currentUser.uid;
-      console.log("🔐 Setting up groups listener with Firebase UID:", firebaseUID);
-
-      const groupsRef = collection(getFirestoreDb(), "groups");
-      const q = query(groupsRef, where("members", "array-contains", firebaseUID), orderBy("createdAt", "desc"));
-
-      return onSnapshot(
-        q,
-        (querySnapshot) => {
-          // Check if user is still authenticated before processing data
-          try {
-            if (!getAuthInstance().currentUser) {
-              console.log("⚠️ User no longer authenticated, ignoring groups update");
-              return;
-            }
-            const groups = querySnapshot.docs.map((doc) => {
-              const data = doc.data();
-              return {
-                ...data,
-                id: doc.id,
-                createdAt: data.createdAt?.toDate() || new Date(),
-              } as Group;
-            });
-            callback(groups);
-          } catch (error) {
-            console.warn("⚠️ Groups listener - user not authenticated, ignoring update");
-          }
-        },
-        (error) => {
-          // Only log permission errors if they're not due to sign-out
-          if (error.code !== "permission-denied") {
-            console.warn("⚠️ Groups listener error:", error);
-            onError?.(error);
-          } else {
-            console.log("ℹ️ Groups listener permission denied - likely user signed out");
-          }
-        },
-      );
-    } catch (error) {
-      console.warn("⚠️ Error setting up groups listener:", error);
-      onError?.(error);
-      return () => {}; // Return empty unsubscribe function
-    }
-  }
-
-  // Subscriptions for personal expenses
-  onPersonalExpensesChange(
-    userId: string,
-    callback: (expenses: PersonalExpense[]) => void,
-    onError?: (error: any) => void,
-  ) {
-    try {
-      // Get Firebase authentication state to ensure proper UID usage
-      const auth = getAuthInstance();
-      const currentUser = auth.currentUser;
-
-      if (!currentUser) {
-        console.warn("⚠️ User not authenticated with Firebase, cannot listen to personal expenses");
-        onError?.({ message: "User not authenticated" });
-        return () => {}; // Return empty unsubscribe function
-      }
-
-      // Use Firebase UID for the query to match security rules
-      const firebaseUID = currentUser.uid;
-      console.log("🔐 Setting up personal expenses listener with Firebase UID:", firebaseUID);
-
-      const ref = collection(getFirestoreDb(), "personalExpenses");
-      const q = query(ref, where("userId", "==", firebaseUID), orderBy("date", "desc"));
-      return onSnapshot(
-        q,
-        (snap) => {
-          // Check if user is still authenticated before processing data
-          try {
-            if (!getAuthInstance().currentUser) {
-              console.log("⚠️ User no longer authenticated, ignoring personal expenses update");
-              return;
-            }
-            const items = snap.docs.map((doc) => {
-              const d = doc.data();
-              return {
-                ...d,
-                id: doc.id,
-                createdAt: d.createdAt?.toDate() || new Date(),
-                date: d.date?.toDate() || new Date(),
-              } as PersonalExpense;
-            });
-            callback(items);
-          } catch (error) {
-            console.warn("⚠️ Personal expenses listener - user not authenticated, ignoring update");
-          }
-        },
-        (error) => {
-          // Only log permission errors if they're not due to sign-out
-          if (error.code !== "permission-denied") {
-            console.warn("⚠️ Personal expenses listener error:", error);
-            onError?.(error);
-          } else {
-            console.log("ℹ️ Personal expenses listener permission denied - likely user signed out");
-          }
-        },
-      );
-    } catch (error) {
-      console.warn("⚠️ Error setting up personal expenses listener:", error);
-      onError?.(error);
-      return () => {}; // Return empty unsubscribe function
-    }
-  }
-
-  // Subscriptions for budgets
-  onBudgetsChange(userId: string, callback: (budgets: Budget[]) => void, onError?: (error: any) => void) {
-    try {
-      // Get Firebase authentication state to ensure proper UID usage
-      const auth = getAuthInstance();
-      const currentUser = auth.currentUser;
-
-      if (!currentUser) {
-        console.warn("⚠️ User not authenticated with Firebase, cannot listen to budgets");
-        onError?.({ message: "User not authenticated" });
-        return () => {}; // Return empty unsubscribe function
-      }
-
-      // Use Firebase UID for the query to match security rules
-      const firebaseUID = currentUser.uid;
-      console.log("🔐 Setting up budgets listener with Firebase UID:", firebaseUID);
-
-      const ref = collection(getFirestoreDb(), "budgets");
-      const q = query(ref, where("userId", "==", firebaseUID), orderBy("createdAt", "desc"));
-      return onSnapshot(
-        q,
-        (snap) => {
-          // Check if user is still authenticated before processing data
-          try {
-            if (!getAuthInstance().currentUser) {
-              console.log("⚠️ User no longer authenticated, ignoring budgets update");
-              return;
-            }
-            const items = snap.docs.map((doc) => {
-              const d = doc.data();
-              return {
-                ...d,
-                id: doc.id,
-                createdAt: d.createdAt?.toDate() || new Date(),
-              } as Budget;
-            });
-            callback(items);
-          } catch (error) {
-            console.warn("⚠️ Budgets listener - user not authenticated, ignoring update");
-          }
-        },
-        (error) => {
-          // Only log permission errors if they're not due to sign-out
-          if (error.code !== "permission-denied") {
-            console.warn("⚠️ Budgets listener error:", error);
-            onError?.(error);
-          } else {
-            console.log("ℹ️ Budgets listener permission denied - likely user signed out");
-          }
-        },
-      );
-    } catch (error) {
-      console.warn("⚠️ Error setting up budgets listener:", error);
-      onError?.(error);
-      return () => {}; // Return empty unsubscribe function
-    }
-  }
-
-  // Subscriptions for financial goals
-  onFinancialGoalsChange(userId: string, callback: (goals: FinancialGoal[]) => void, onError?: (error: any) => void) {
-    try {
-      // Get Firebase authentication state to ensure proper UID usage
-      const auth = getAuthInstance();
-      const currentUser = auth.currentUser;
-
-      if (!currentUser) {
-        console.warn("⚠️ User not authenticated with Firebase, cannot listen to financial goals");
-        onError?.({ message: "User not authenticated" });
-        return () => {}; // Return empty unsubscribe function
-      }
-
-      // Use Firebase UID for the query to match security rules
-      const firebaseUID = currentUser.uid;
-      console.log("🔐 Setting up financial goals listener with Firebase UID:", firebaseUID);
-
-      const ref = collection(getFirestoreDb(), "financialGoals");
-      const q = query(ref, where("userId", "==", firebaseUID), orderBy("createdAt", "desc"));
-      return onSnapshot(
-        q,
-        (snap) => {
-          // Check if user is still authenticated before processing data
-          try {
-            if (!getAuthInstance().currentUser) {
-              console.log("⚠️ User no longer authenticated, ignoring financial goals update");
-              return;
-            }
-            const items = snap.docs.map((doc) => {
-              const d = doc.data();
-              return {
-                ...d,
-                id: doc.id,
-                createdAt: d.createdAt?.toDate() || new Date(),
-                targetDate: d.targetDate?.toDate() || new Date(),
-              } as FinancialGoal;
-            });
-            callback(items);
-          } catch (error) {
-            console.warn("⚠️ Financial goals listener - user not authenticated, ignoring update");
-          }
-        },
-        (error) => {
-          // Only log permission errors if they're not due to sign-out
-          if (error.code !== "permission-denied") {
-            console.warn("⚠️ Financial goals listener error:", error);
-            onError?.(error);
-          } else {
-            console.log("ℹ️ Financial goals listener permission denied - likely user signed out");
-          }
-        },
-      );
-    } catch (error) {
-      console.warn("⚠️ Error setting up financial goals listener:", error);
-      onError?.(error);
-      return () => {}; // Return empty unsubscribe function
-    }
-  }
-
-  // Subscriptions for settlements (both directions)
-  onSettlementsChange(userId: string, callback: (transactions: Transaction[]) => void, onError?: (error: any) => void) {
-    try {
-      // Get Firebase authentication state to ensure proper UID usage
-      const auth = getAuthInstance();
-      const currentUser = auth.currentUser;
-
-      if (!currentUser) {
-        console.warn("⚠️ User not authenticated with Firebase, cannot listen to settlements");
-        onError?.({ message: "User not authenticated" });
-        return () => {}; // Return empty unsubscribe function
-      }
-
-      // Use Firebase UID for the query to match security rules
-      const firebaseUID = currentUser.uid;
-      console.log("🔐 Setting up settlements listener with Firebase UID:", firebaseUID);
-
-      const ref = collection(getFirestoreDb(), "settlements");
-      const qFrom = query(ref, where("fromUserId", "==", firebaseUID), orderBy("createdAt", "desc"));
-      const qTo = query(ref, where("toUserId", "==", firebaseUID), orderBy("createdAt", "desc"));
-
-      const toTx = (docSnap: any): Transaction => {
-        const d = docSnap.data();
-        return {
-          ...d,
-          id: docSnap.id,
-          date: d.createdAt?.toDate() || new Date(),
-          createdAt: d.createdAt?.toDate() || new Date(),
-          type: "settlement",
-        } as Transaction;
-      };
-
-      const txMap: Record<string, Transaction> = {};
-
-      const unsubFrom = onSnapshot(
-        qFrom,
-        (snap) => {
-          // Check if user is still authenticated before processing data
-          try {
-            if (!getAuthInstance().currentUser) {
-              console.log("⚠️ User no longer authenticated, ignoring settlements update");
-              return;
-            }
-            snap.docs.forEach((ds) => {
-              txMap[ds.id] = toTx(ds);
-            });
-            callback(Object.values(txMap));
-          } catch (error) {
-            console.warn("⚠️ Settlements listener - user not authenticated, ignoring update");
-          }
-        },
-        (error) => {
-          // Only log permission errors if they're not due to sign-out
-          if (error.code !== "permission-denied") {
-            console.warn("⚠️ Settlements from listener error:", error);
-            onError?.(error);
-          } else {
-            console.log("ℹ️ Settlements listener permission denied - likely user signed out");
-          }
-        },
-      );
-
-      const unsubTo = onSnapshot(
-        qTo,
-        (snap) => {
-          // Check if user is still authenticated before processing data
-          try {
-            if (!getAuthInstance().currentUser) {
-              console.log("⚠️ User no longer authenticated, ignoring settlements update");
-              return;
-            }
-            snap.docs.forEach((ds) => {
-              txMap[ds.id] = toTx(ds);
-            });
-            callback(Object.values(txMap));
-          } catch (error) {
-            console.warn("⚠️ Settlements listener - user not authenticated, ignoring update");
-          }
-        },
-        (error) => {
-          // Only log permission errors if they're not due to sign-out
-          if (error.code !== "permission-denied") {
-            console.warn("⚠️ Settlements to listener error:", error);
-            onError?.(error);
-          } else {
-            console.log("ℹ️ Settlements listener permission denied - likely user signed out");
-          }
-        },
-      );
-
-      return () => {
-        unsubFrom();
-        unsubTo();
-      };
-    } catch (error) {
-      console.warn("⚠️ Error setting up settlements listener:", error);
-      onError?.(error);
-      return () => {}; // Return empty unsubscribe function
-    }
-  }
-
-  // Enhanced Batch Operations
-  async batchCreateExpenses(expenses: Expense[]): Promise<void> {
-    try {
-      const batch = writeBatch(getFirestoreDb());
-
-      expenses.forEach((expense) => {
-        const expenseRef = doc(collection(getFirestoreDb(), "expenses"));
-        batch.set(
-          expenseRef,
-          sanitizeForFirestore({
-            ...expense,
-            createdAt: serverTimestamp(),
-            date: Timestamp.fromDate(expense.date),
-          }),
-        );
-      });
-
-      await batch.commit();
-    } catch (error) {
-      console.warn("⚠️ Error batch creating expenses:", error);
-      // Don't throw error, just log it
-    }
-  }
-
-  async batchUpdateExpenses(expenseUpdates: { id: string; updates: Partial<Expense> }[]): Promise<void> {
-    try {
-      const batch = writeBatch(getFirestoreDb());
-
-      expenseUpdates.forEach(({ id, updates }) => {
-        const expenseRef = doc(getFirestoreDb(), "expenses", id);
-        const updateData: any = { ...updates };
-
-        if (updates.date) {
-          updateData.date = Timestamp.fromDate(updates.date);
-        }
-
-        batch.update(expenseRef, updateData);
-      });
-
-      await batch.commit();
-    } catch (error) {
-      console.warn("⚠️ Error batch updating expenses:", error);
-      // Don't throw error, just log it
-    }
-  }
-
-  // Utility function to ensure a chore exists in Firebase
-  async ensureChoreExists(chore: Chore): Promise<string> {
-    try {
-      // First try to get the chore to see if it exists
-      const choreRef = doc(getFirestoreDb(), "chores", chore.id);
-      const choreSnap = await getDoc(choreRef);
-
-      if (choreSnap.exists()) {
-        console.log(`Chore ${chore.id} already exists in Firebase`);
-        return chore.id;
-      } else {
-        console.log(`Chore ${chore.id} does not exist in Firebase. Creating it...`);
-        return await this.createChore(chore);
-      }
-    } catch (error) {
-      console.warn("⚠️ Error ensuring chore exists:", error);
-      // If there's any error, try to create the chore
-      console.log("Attempting to create chore as fallback...");
-      return await this.createChore(chore);
-    }
-  }
-
-  // Enhanced Friends System Management
-  async createSimpleFriendship(
-    userId: string,
-    friendId: string,
-    status: "pending" | "accepted" | "blocked" = "pending",
-  ): Promise<string> {
-    try {
-      const friendsRef = collection(getFirestoreDb(), "friends");
-      const docRef = await addDoc(
-        friendsRef,
-        sanitizeForFirestore({
-          userId,
-          friendId,
-          status,
-          createdAt: serverTimestamp(),
-          acceptedAt: status === "accepted" ? serverTimestamp() : null,
-        }),
-      );
-      return docRef.id;
-    } catch (error) {
-      console.warn("⚠️ Error creating friendship:", error);
-      // Return temporary ID for offline functionality
-      return `temp_${Date.now()}`;
-    }
-  }
-
-  async getFriendsList(userId: string): Promise<User[]> {
-    try {
-      const friendsRef = collection(getFirestoreDb(), "friends");
-      const q = query(friendsRef, where("userId", "==", userId), where("status", "==", "accepted"));
-      const querySnapshot = await getDocs(q);
-
-      const friendIds = querySnapshot.docs.map((doc) => doc.data().friendId);
-
-      // Fetch friend user data
-      const users: User[] = [];
-      for (const friendId of friendIds) {
-        try {
-          const user = await this.getUser(friendId);
-          if (user) {
-            users.push(user);
-          }
-        } catch (error) {
-          console.warn(`⚠️ Failed to fetch friend ${friendId}:`, error);
-        }
-      }
-
+      
       return users;
     } catch (error) {
-      console.warn("⚠️ Error fetching friends list:", error);
-      return [];
+      console.error("❌ Error getting all users:", error);
+      throw error;
+    }
+  }
+
+  // ===== FRIENDSHIP MANAGEMENT =====
+  async createFriendRequest(request: any): Promise<string> {
+    try {
+      console.log('🔄 Creating friend request:', request);
+      const requestsRef = collection(db, "friendRequests");
+      const docRef = await addDoc(requestsRef, sanitizeForFirestore({
+        ...request,
+        createdAt: serverTimestamp(),
+        status: 'pending'
+      }));
+      console.log('✅ Friend request created:', docRef.id);
+      return docRef.id;
+    } catch (error) {
+      console.error('❌ Failed to create friend request:', error);
+      throw error;
+    }
+  }
+
+  async getFriendsList(userId: string): Promise<any[]> {
+    try {
+      console.log('🔄 Getting friends list for user:', userId);
+      const friendshipsRef = collection(db, "friendships");
+      const q = query(
+        friendshipsRef,
+        where("userId", "==", userId),
+        where("status", "==", "accepted")
+      );
+      
+      const querySnapshot = await getDocs(q);
+      const friends: any[] = [];
+      
+      querySnapshot.forEach((doc) => {
+        friends.push({ id: doc.id, ...doc.data() });
+      });
+      
+      console.log('✅ Friends list retrieved:', friends.length);
+      return friends;
+    } catch (error) {
+      console.error('❌ Failed to get friends list:', error);
+      throw error;
     }
   }
 
   async validateFriendship(userId: string, friendId: string): Promise<boolean> {
     try {
-      const friendsRef = collection(getFirestoreDb(), "friends");
+      console.log('🔄 Validating friendship:', userId, friendId);
+      const friendshipsRef = collection(db, "friendships");
       const q = query(
-        friendsRef,
+        friendshipsRef,
         where("userId", "==", userId),
         where("friendId", "==", friendId),
-        where("status", "==", "accepted"),
+        where("status", "==", "accepted")
       );
+      
       const querySnapshot = await getDocs(q);
-      return !querySnapshot.empty;
+      const isValid = !querySnapshot.empty;
+      
+      console.log('✅ Friendship validation result:', isValid);
+      return isValid;
     } catch (error) {
-      console.warn("⚠️ Error validating friendship:", error);
+      console.error('❌ Failed to validate friendship:', error);
       return false;
     }
   }
 
-  async updateSimpleFriendship(friendshipId: string, updates: any): Promise<void> {
+  async createSimpleFriendship(userId: string, friendId: string, status: string): Promise<string> {
     try {
-      const friendshipRef = doc(getFirestoreDb(), "friends", friendshipId);
-      await updateDoc(friendshipRef, sanitizeForFirestore(updates));
-    } catch (error) {
-      console.warn("⚠️ Error updating friendship:", error);
-      // Don't throw error, just log it
-    }
-  }
-
-  async deleteSimpleFriendship(friendshipId: string): Promise<void> {
-    try {
-      const friendshipRef = doc(getFirestoreDb(), "friends", friendshipId);
-      await deleteDoc(friendshipRef);
-    } catch (error) {
-      console.warn("⚠️ Error deleting friendship:", error);
-      // Don't throw error, just log it
-    }
-  }
-
-  async getFriendRequests(userId: string): Promise<FriendRequest[]> {
-    try {
-      const requestsRef = collection(getFirestoreDb(), "friendRequests");
-      const q = query(requestsRef, where("toUserId", "==", userId), where("status", "==", "pending"));
-      const querySnapshot = await getDocs(q);
-
-      return querySnapshot.docs.map((doc) => {
-        const data = doc.data();
-        return {
-          ...data,
-          id: doc.id,
-          createdAt: data.createdAt?.toDate() || new Date(),
-          respondedAt: data.respondedAt?.toDate() || undefined,
-        } as FriendRequest;
-      });
-    } catch (error) {
-      console.warn("⚠️ Error fetching friend requests:", error);
-      return [];
-    }
-  }
-
-  // Enhanced Personal Expenses with Firebase
-  async createPersonalExpense(expense: PersonalExpense): Promise<string> {
-    try {
-      // Check Firebase authentication state to ensure proper UID usage
-      const auth = getAuthInstance();
-      const currentUser = auth.currentUser;
-
-      if (!currentUser) {
-        throw new Error("User not authenticated with Firebase");
-      }
-
-      // Ensure the userId field matches the Firebase UID for security rules
-      const expenseData = {
-        ...expense,
-        userId: currentUser.uid, // Always use Firebase UID
-        createdAt: serverTimestamp(),
-      };
-
-      console.log("🔐 Creating personal expense in Firestore:", {
-        title: expenseData.title,
-        amount: expenseData.amount,
-        userId: expenseData.userId,
-        firebaseUID: currentUser.uid,
-      });
-
-      const personalExpensesRef = collection(getFirestoreDb(), "personalExpenses");
-      const docRef = await addDoc(personalExpensesRef, sanitizeForFirestore(expenseData));
-
-      console.log("✅ Personal expense created successfully with ID:", docRef.id);
+      console.log('🔄 Creating simple friendship:', userId, friendId, status);
+      const friendshipsRef = collection(db, "friendships");
+      const docRef = await addDoc(friendshipsRef, sanitizeForFirestore({
+        userId,
+        friendId,
+        status,
+        createdAt: serverTimestamp()
+      }));
+      console.log('✅ Simple friendship created:', docRef.id);
       return docRef.id;
     } catch (error) {
-      console.warn("⚠️ Error creating personal expense in Firestore:", error);
-      // Return a temporary ID for offline functionality
-      return `temp_${Date.now()}`;
+      console.error('❌ Failed to create simple friendship:', error);
+      throw error;
     }
   }
 
-  async getPersonalExpenses(userId: string): Promise<PersonalExpense[]> {
+  async updateFriendRequest(requestId: string, updates: any): Promise<void> {
     try {
-      const personalExpensesRef = collection(getFirestoreDb(), "personalExpenses");
-      const q = query(personalExpensesRef, where("userId", "==", userId), orderBy("date", "desc"));
-      const querySnapshot = await getDocs(q);
-
-      return querySnapshot.docs.map((doc) => {
-        const data = doc.data();
-        return {
-          ...data,
-          id: doc.id,
-          createdAt: data.createdAt?.toDate() || new Date(),
-          date: data.date?.toDate() || new Date(),
-        } as PersonalExpense;
+      console.log('🔄 Updating friend request:', requestId, updates);
+      const requestRef = doc(db, "friendRequests", requestId);
+      await updateDoc(requestRef, {
+        ...updates,
+        updatedAt: serverTimestamp()
       });
+      console.log('✅ Friend request updated');
     } catch (error) {
-      console.warn("⚠️ Error fetching personal expenses:", error);
+      console.error('❌ Failed to update friend request:', error);
+      throw error;
+    }
+  }
+
+  // ===== COMMUNITY FEATURES =====
+  async getCommunityMembers(limitCount: number = 50): Promise<any[]> {
+    try {
+      console.log('🔄 Getting community members, limit:', limitCount);
+      const membersRef = collection(db, "communityMembers");
+      const q = query(
+        membersRef,
+        where("isVisible", "==", true),
+        orderBy("lastActiveAt", "desc"),
+        limit(limitCount)
+      );
+      
+      const querySnapshot = await getDocs(q);
+      const members: any[] = [];
+      
+      querySnapshot.forEach((doc) => {
+        members.push({ id: doc.id, ...doc.data() });
+      });
+      
+      console.log('✅ Community members retrieved:', members.length);
+      return members;
+    } catch (error) {
+      console.error('❌ Failed to get community members:', error);
       return [];
     }
   }
 
-  async updatePersonalExpense(expenseId: string, updates: Partial<PersonalExpense>): Promise<void> {
+  async createCommunityMember(member: any): Promise<string> {
     try {
-      const expenseRef = doc(getFirestoreDb(), "personalExpenses", expenseId);
-      await updateDoc(expenseRef, sanitizeForFirestore(updates));
+      console.log('🔄 Creating community member:', member);
+      const membersRef = collection(db, "communityMembers");
+      const docRef = await addDoc(membersRef, sanitizeForFirestore({
+        ...member,
+        createdAt: serverTimestamp(),
+        lastActiveAt: serverTimestamp()
+      }));
+      console.log('✅ Community member created:', docRef.id);
+      return docRef.id;
     } catch (error) {
-      console.warn("⚠️ Error updating personal expense:", error);
-      // Don't throw error, just log it
+      console.error('❌ Failed to create community member:', error);
+      throw error;
+    }
+  }
+
+  async getDependencyScore(userId: string): Promise<number> {
+    try {
+      console.log('🔄 Getting dependency score for user:', userId);
+      // Calculate dependency score based on user's activity and reliability
+      const userRef = doc(db, "users", userId);
+      const userSnap = await getDoc(userRef);
+      
+      if (userSnap.exists()) {
+        const userData = userSnap.data();
+        // Simple scoring algorithm - can be enhanced
+        let score = 0.5; // Base score
+        
+        if (userData.communityStats?.activityLevel === 'high') score += 0.2;
+        if (userData.communityStats?.completionRate && userData.communityStats.completionRate > 0.8) score += 0.2;
+        if (userData.communityStats?.responseTime && userData.communityStats.responseTime < 24) score += 0.1;
+        
+        console.log('✅ Dependency score calculated:', score);
+        return Math.min(score, 1.0);
+      }
+      
+      return 0.5; // Default score
+    } catch (error) {
+      console.error('❌ Failed to get dependency score:', error);
+      return 0.5;
+    }
+  }
+
+  async getCommunityInsights(limitCount: number = 10): Promise<any[]> {
+    try {
+      console.log('🔄 Getting community insights, limit:', limitCount);
+      const insightsRef = collection(db, "communityInsights");
+      const q = query(
+        insightsRef,
+        orderBy("createdAt", "desc"),
+        limit(limitCount)
+      );
+      
+      const querySnapshot = await getDocs(q);
+      const insights: any[] = [];
+      
+      querySnapshot.forEach((doc) => {
+        insights.push({ id: doc.id, ...doc.data() });
+      });
+      
+      console.log('✅ Community insights retrieved:', insights.length);
+      return insights;
+    } catch (error) {
+      console.error('❌ Failed to get community insights:', error);
+      return [];
+    }
+  }
+
+  async updateCommunityMemberByUserId(userId: string, updates: any): Promise<void> {
+    try {
+      console.log('🔄 Updating community member by user ID:', userId, updates);
+      const membersRef = collection(db, "communityMembers");
+      const q = query(membersRef, where("userId", "==", userId));
+      const querySnapshot = await getDocs(q);
+      
+      if (!querySnapshot.empty) {
+        const memberDoc = querySnapshot.docs[0];
+        await updateDoc(memberDoc.ref, {
+          ...updates,
+          updatedAt: serverTimestamp()
+        });
+        console.log('✅ Community member updated');
+      }
+    } catch (error) {
+      console.error('❌ Failed to update community member:', error);
+      throw error;
+    }
+  }
+
+  // ===== RIDE SHARING =====
+  async createFavoriteRider(rider: any): Promise<string> {
+    try {
+      console.log('🔄 Creating favorite rider:', rider);
+      const ridersRef = collection(db, "favoriteRiders");
+      const docRef = await addDoc(ridersRef, sanitizeForFirestore({
+        ...rider,
+        createdAt: serverTimestamp()
+      }));
+      console.log('✅ Favorite rider created:', docRef.id);
+      return docRef.id;
+    } catch (error) {
+      console.error('❌ Failed to create favorite rider:', error);
+      throw error;
+    }
+  }
+
+  async deleteFavoriteRider(riderId: string): Promise<void> {
+    try {
+      console.log('🔄 Deleting favorite rider:', riderId);
+      const riderRef = doc(db, "favoriteRiders", riderId);
+      await deleteDoc(riderRef);
+      console.log('✅ Favorite rider deleted');
+    } catch (error) {
+      console.error('❌ Failed to delete favorite rider:', error);
+      throw error;
+    }
+  }
+
+  async updateFavoriteRider(riderId: string, updates: any): Promise<void> {
+    try {
+      console.log('🔄 Updating favorite rider:', riderId, updates);
+      const riderRef = doc(db, "favoriteRiders", riderId);
+      await updateDoc(riderRef, {
+        ...updates,
+        updatedAt: serverTimestamp()
+      });
+      console.log('✅ Favorite rider updated');
+    } catch (error) {
+      console.error('❌ Failed to update favorite rider:', error);
+      throw error;
+    }
+  }
+
+  async createActiveRide(ride: any): Promise<string> {
+    try {
+      console.log('🔄 Creating active ride:', ride);
+      const ridesRef = collection(db, "activeRides");
+      const docRef = await addDoc(ridesRef, sanitizeForFirestore({
+        ...ride,
+        createdAt: serverTimestamp(),
+        status: 'active'
+      }));
+      console.log('✅ Active ride created:', docRef.id);
+      return docRef.id;
+    } catch (error) {
+      console.error('❌ Failed to create active ride:', error);
+      throw error;
+    }
+  }
+
+  async deleteActiveRide(rideId: string): Promise<void> {
+    try {
+      console.log('🔄 Deleting active ride:', rideId);
+      const rideRef = doc(db, "activeRides", rideId);
+      await deleteDoc(rideRef);
+      console.log('✅ Active ride deleted');
+    } catch (error) {
+      console.error('❌ Failed to delete active ride:', error);
+      throw error;
+    }
+  }
+
+  async createRideHistory(historyEntry: any): Promise<string> {
+    try {
+      console.log('🔄 Creating ride history entry:', historyEntry);
+      const historyRef = collection(db, "rideHistory");
+      const docRef = await addDoc(historyRef, sanitizeForFirestore({
+        ...historyEntry,
+        createdAt: serverTimestamp()
+      }));
+      console.log('✅ Ride history entry created:', docRef.id);
+      return docRef.id;
+    } catch (error) {
+      console.error('❌ Failed to create ride history entry:', error);
+      throw error;
+    }
+  }
+
+  // ===== CORE DATA OPERATIONS =====
+  async createExpense(expense: any): Promise<string> {
+    try {
+      console.log('🔄 Creating expense:', expense);
+      const expensesRef = collection(db, "expenses");
+      const docRef = await addDoc(expensesRef, sanitizeForFirestore({
+        ...expense,
+        createdAt: getSafeCreatedAt()
+      }));
+      console.log('✅ Expense created:', docRef.id);
+      return docRef.id;
+    } catch (error) {
+      console.error('❌ Failed to create expense:', error);
+      throw error;
+    }
+  }
+
+  async updateExpense(expenseId: string, updates: any): Promise<void> {
+    try {
+      console.log('🔄 Updating expense:', expenseId, updates);
+      const expenseRef = doc(db, "expenses", expenseId);
+      await updateDoc(expenseRef, {
+        ...updates,
+        updatedAt: getSafeUpdatedAt()
+      });
+      console.log('✅ Expense updated');
+    } catch (error) {
+      console.error('❌ Failed to update expense:', error);
+      throw error;
+    }
+  }
+
+  async deleteExpense(expenseId: string): Promise<void> {
+    try {
+      console.log('🔄 Deleting expense:', expenseId);
+      const expenseRef = doc(db, "expenses", expenseId);
+      await deleteDoc(expenseRef);
+      console.log('✅ Expense deleted');
+    } catch (error) {
+      console.error('❌ Failed to delete expense:', error);
+      throw error;
+    }
+  }
+
+  async createTransaction(transaction: any): Promise<string> {
+    try {
+      console.log('🔄 Creating transaction:', transaction);
+      const transactionsRef = collection(db, "transactions");
+      const docRef = await addDoc(transactionsRef, sanitizeForFirestore({
+        ...transaction,
+        createdAt: getSafeCreatedAt(),
+        updatedAt: getSafeUpdatedAt()
+      }));
+      console.log('✅ Transaction created:', docRef.id);
+      return docRef.id;
+    } catch (error) {
+      console.error('❌ Failed to create transaction:', error);
+      throw error;
+    }
+  }
+
+  async createGroup(group: any): Promise<string> {
+    try {
+      console.log('🔄 Creating group:', group);
+      const groupsRef = collection(db, "groups");
+      const docRef = await addDoc(groupsRef, sanitizeForFirestore({
+        ...group,
+        createdAt: getSafeCreatedAt()
+      }));
+      console.log('✅ Group created:', docRef.id);
+      return docRef.id;
+    } catch (error) {
+      console.error('❌ Failed to create group:', error);
+      throw error;
+    }
+  }
+
+  async updateGroup(groupId: string, updates: any): Promise<void> {
+    try {
+      console.log('🔄 Updating group:', groupId, updates);
+      const groupRef = doc(db, "groups", groupId);
+      await updateDoc(groupRef, {
+        ...updates,
+        updatedAt: serverTimestamp()
+      });
+      console.log('✅ Group updated');
+    } catch (error) {
+      console.error('❌ Failed to update group:', error);
+      throw error;
+    }
+  }
+
+  async deleteGroup(groupId: string): Promise<void> {
+    try {
+      console.log('🔄 Deleting group:', groupId);
+      const groupRef = doc(db, "groups", groupId);
+      await deleteDoc(groupRef);
+      console.log('✅ Group deleted');
+    } catch (error) {
+      console.error('❌ Failed to delete group:', error);
+      throw error;
+    }
+  }
+
+  async createPersonalExpense(expense: any): Promise<string> {
+    try {
+      console.log('🔄 Creating personal expense:', expense);
+      console.log('🔄 Firebase connection status - db instance:', !!db);
+      console.log('🔄 Firebase connection status - auth instance:', !!auth.currentUser);
+      
+      const expensesRef = collection(db, "personalExpenses");
+      console.log('🔄 Collection reference created:', expensesRef.path);
+      
+      const sanitizedData = sanitizeForFirestore({
+        ...expense,
+        createdAt: serverTimestamp()
+      });
+      console.log('🔄 Sanitized data:', sanitizedData);
+      
+      console.log('🔄 Attempting to write to Firestore...');
+      const docRef = await addDoc(expensesRef, sanitizedData);
+      console.log('✅ Personal expense created successfully in Firestore with ID:', docRef.id);
+      
+      // Verify the document was actually written
+      console.log('🔄 Verifying document creation...');
+      const verifyDoc = await getDoc(docRef);
+      if (verifyDoc.exists()) {
+        console.log('✅ Document verification successful:', verifyDoc.data());
+      } else {
+        console.error('❌ Document verification failed - document does not exist after creation');
+        throw new Error('Document verification failed');
+      }
+      
+      return docRef.id;
+    } catch (error: any) {
+      console.error('❌ Failed to create personal expense:', error);
+      console.error('❌ Error details:', {
+        code: error.code,
+        message: error.message,
+        stack: error.stack,
+        name: error.name
+      });
+      
+      // Check if it's a Firebase-specific error
+      if (error.code === 'permission-denied') {
+        console.error('🚨 PERMISSION DENIED: Check Firebase security rules');
+      } else if (error.code === 'unavailable') {
+        console.error('🚨 UNAVAILABLE: Check Firebase connection and rules');
+      } else if (error.code === 'invalid-argument') {
+        console.error('🚨 INVALID ARGUMENT: Check data structure');
+      }
+      
+      throw error;
+    }
+  }
+
+  async updatePersonalExpense(expenseId: string, updates: any): Promise<void> {
+    try {
+      console.log('🔄 Updating personal expense:', expenseId, updates);
+      const expenseRef = doc(db, "personalExpenses", expenseId);
+      await updateDoc(expenseRef, {
+        ...updates,
+        updatedAt: serverTimestamp()
+      });
+      console.log('✅ Personal expense updated');
+    } catch (error) {
+      console.error('❌ Failed to update personal expense:', error);
+      throw error;
     }
   }
 
   async deletePersonalExpense(expenseId: string): Promise<void> {
     try {
-      const expenseRef = doc(getFirestoreDb(), "personalExpenses", expenseId);
+      console.log('🔄 Deleting personal expense:', expenseId);
+      const expenseRef = doc(db, "personalExpenses", expenseId);
       await deleteDoc(expenseRef);
+      console.log('✅ Personal expense deleted');
     } catch (error) {
-      console.warn("⚠️ Error deleting personal expense:", error);
-      // Don't throw error, just log it
+      console.error('❌ Failed to delete personal expense:', error);
+      throw error;
     }
   }
 
-  // Enhanced Analytics and Insights
-  async createSpendingInsight(insight: any): Promise<string> {
+  async createBudget(budget: any): Promise<string> {
     try {
-      const insightsRef = collection(getFirestoreDb(), "spendingInsights");
-      const docRef = await addDoc(
-        insightsRef,
-        sanitizeForFirestore({
-          ...insight,
-          createdAt: serverTimestamp(),
-        }),
-      );
+      console.log('🔄 Creating budget:', budget);
+      const budgetsRef = collection(db, "budgets");
+      const docRef = await addDoc(budgetsRef, sanitizeForFirestore({
+        ...budget,
+        createdAt: serverTimestamp()
+      }));
+      console.log('✅ Budget created:', docRef.id);
       return docRef.id;
     } catch (error) {
-      console.warn("⚠️ Error creating spending insight:", error);
-      // Don't throw error, just log it
+      console.error('❌ Failed to create budget:', error);
+      throw error;
     }
   }
 
-  async getSpendingInsights(userId: string): Promise<any[]> {
+  async createFinancialGoal(goal: any): Promise<string> {
     try {
-      const insightsRef = collection(getFirestoreDb(), "spendingInsights");
-      const q = query(insightsRef, where("userId", "==", userId), orderBy("createdAt", "desc"));
-      const querySnapshot = await getDocs(q);
-
-      return querySnapshot.docs.map((doc) => {
-        const data = doc.data();
-        return {
-          ...data,
-          id: doc.id,
-          createdAt: data.createdAt?.toDate() || new Date(),
-        };
-      });
-    } catch (error) {
-      console.warn("⚠️ Error fetching spending insights:", error);
-      return [];
-    }
-  }
-
-  async createAnalytics(analytics: any): Promise<string> {
-    try {
-      const analyticsRef = collection(getFirestoreDb(), "analytics");
-      const docRef = await addDoc(
-        analyticsRef,
-        sanitizeForFirestore({
-          ...analytics,
-          createdAt: serverTimestamp(),
-        }),
-      );
+      console.log('🔄 Creating financial goal:', goal);
+      const goalsRef = collection(db, "financialGoals");
+      const docRef = await addDoc(goalsRef, sanitizeForFirestore({
+        ...goal,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      }));
+      console.log('✅ Financial goal created:', docRef.id);
       return docRef.id;
     } catch (error) {
-      console.warn("⚠️ Error creating analytics:", error);
-      // Don't throw error, just log it
+      console.error('❌ Failed to create financial goal:', error);
+      throw error;
     }
   }
 
-  async getAnalytics(userId: string): Promise<any[]> {
+  async updateFinancialGoal(goalId: string, updates: any): Promise<void> {
     try {
-      const analyticsRef = collection(getFirestoreDb(), "analytics");
-      const q = query(analyticsRef, where("userId", "==", userId), orderBy("createdAt", "desc"));
-      const querySnapshot = await getDocs(q);
-
-      return querySnapshot.docs.map((doc) => {
-        const data = doc.data();
-        return {
-          ...data,
-          id: doc.id,
-          createdAt: data.createdAt?.toDate() || new Date(),
-        };
-      });
+      console.log('🔄 Updating financial goal:', goalId);
+      const goalRef = doc(db, "financialGoals", goalId);
+      await updateDoc(goalRef, sanitizeForFirestore({
+        ...updates,
+        updatedAt: serverTimestamp()
+      }));
+      console.log('✅ Financial goal updated:', goalId);
     } catch (error) {
-      console.warn("⚠️ Error fetching analytics:", error);
-      return [];
+      console.error('❌ Failed to update financial goal:', error);
+      throw error;
     }
   }
 
-  async createPrediction(prediction: any): Promise<string> {
+  async deleteFinancialGoal(goalId: string): Promise<void> {
     try {
-      const predictionsRef = collection(getFirestoreDb(), "predictions");
-      const docRef = await addDoc(
-        predictionsRef,
-        sanitizeForFirestore({
-          ...prediction,
-          createdAt: serverTimestamp(),
-        }),
-      );
+      console.log('🔄 Deleting financial goal:', goalId);
+      const goalRef = doc(db, "financialGoals", goalId);
+      await deleteDoc(goalRef);
+      console.log('✅ Financial goal deleted:', goalId);
+    } catch (error) {
+      console.error('❌ Failed to delete financial goal:', error);
+      throw error;
+    }
+  }
+
+  async createChore(chore: any): Promise<string> {
+    try {
+      console.log('🔄 Creating chore:', chore);
+      const choresRef = collection(db, "chores");
+      const docRef = await addDoc(choresRef, sanitizeForFirestore({
+        ...chore,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      }));
+      console.log('✅ Chore created:', docRef.id);
       return docRef.id;
     } catch (error) {
-      console.warn("⚠️ Error creating prediction:", error);
-      // Don't throw error, just log it
+      console.error('❌ Failed to create chore:', error);
+      throw error;
     }
   }
 
-  async getPredictions(userId: string): Promise<any[]> {
+  async updateFinancialGoal(goalId: string, updates: any): Promise<void> {
     try {
-      const predictionsRef = collection(getFirestoreDb(), "predictions");
-      const q = query(predictionsRef, where("userId", "==", userId), orderBy("createdAt", "desc"));
-      const querySnapshot = await getDocs(q);
-
-      return querySnapshot.docs.map((doc) => {
-        const data = doc.data();
-        return {
-          ...data,
-          id: doc.id,
-          createdAt: data.createdAt?.toDate() || new Date(),
-        };
+      console.log('🔄 Updating financial goal:', goalId, updates);
+      const goalRef = doc(db, "financialGoals", goalId);
+      await updateDoc(goalRef, {
+        ...updates,
+        updatedAt: serverTimestamp()
       });
+      console.log('✅ Financial goal updated');
     } catch (error) {
-      console.warn("⚠️ Error fetching predictions:", error);
-      return [];
+      console.error('❌ Failed to update financial goal:', error);
+      throw error;
     }
   }
 
-  // Community member location queries
-  async getCommunityMembersByLocation(city: string, country: string): Promise<CommunityMember[]> {
+  async updateChore(choreId: string, updates: any): Promise<void> {
     try {
-      const membersRef = collection(getFirestoreDb(), "community_members");
-      const q = query(
-        membersRef,
-        where("location.city", "==", city),
-        where("location.country", "==", country),
-        where("isVisible", "==", true),
-      );
-      const querySnapshot = await getDocs(q);
-
-      return querySnapshot.docs.map((doc) => {
-        const data = doc.data();
-        return {
-          ...data,
-          id: doc.id,
-          lastActiveAt: data.lastActiveAt?.toDate() || new Date(),
-        } as CommunityMember;
+      console.log('🔄 Updating chore:', choreId, updates);
+      const choreRef = doc(db, "chores", choreId);
+      await updateDoc(choreRef, {
+        ...updates,
+        updatedAt: serverTimestamp()
       });
+      console.log('✅ Chore updated');
     } catch (error) {
-      console.warn("⚠️ Error fetching community members by location:", error);
-      return [];
+      console.error('❌ Failed to update chore:', error);
+      throw error;
     }
   }
 
-  // Delete user completely
-  async deleteUser(userId: string): Promise<void> {
+  async deleteFinancialGoal(goalId: string): Promise<void> {
     try {
-      const batch = writeBatch(getFirestoreDb());
+      console.log('🔄 Deleting financial goal:', goalId);
+      const goalRef = doc(db, "financialGoals", goalId);
+      await deleteDoc(goalRef);
+      console.log('✅ Financial goal deleted');
+    } catch (error) {
+      console.error('❌ Failed to delete financial goal:', error);
+      throw error;
+    }
+  }
 
-      // Delete from all collections
-      const collections = [
-        "users",
-        "community_members",
-        "dependencyScores",
-        "reliability_scores",
-        "personalExpenses",
-        "budgets",
-        "financialGoals",
-        "spendingInsights",
-        "analytics",
-        "predictions",
-      ];
+  async deleteChore(choreId: string): Promise<void> {
+    try {
+      console.log('🔄 Deleting chore:', choreId);
+      const choreRef = doc(db, "chores", choreId);
+      await deleteDoc(choreRef);
+      console.log('✅ Chore deleted');
+    } catch (error) {
+      console.error('❌ Failed to delete chore:', error);
+      throw error;
+    }
+  }
 
-      for (const collectionName of collections) {
-        const docRef = doc(getFirestoreDb(), collectionName, userId);
-        batch.delete(docRef);
-      }
+  async createSettlement(settlement: any): Promise<string> {
+    try {
+      console.log('🔄 Creating settlement:', settlement);
+      const settlementsRef = collection(db, "settlements");
+      const docRef = await addDoc(settlementsRef, sanitizeForFirestore({
+        ...settlement,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      }));
+      console.log('✅ Settlement created:', docRef.id);
+      return docRef.id;
+    } catch (error) {
+      console.error('❌ Failed to create settlement:', error);
+      throw error;
+    }
+  }
 
-      // Delete related documents where user is referenced
-      const expensesRef = collection(getFirestoreDb(), "expenses");
-      const userExpensesQuery = query(expensesRef, where("paidBy", "==", userId));
-      const userExpensesSnapshot = await getDocs(userExpensesQuery);
+  async createFriendship(friendship: any): Promise<string> {
+    try {
+      console.log('🔄 Creating friendship:', friendship);
+      const friendshipsRef = collection(db, "friends");
+      const docRef = await addDoc(friendshipsRef, sanitizeForFirestore({
+        ...friendship,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      }));
+      console.log('✅ Friendship created:', docRef.id);
+      return docRef.id;
+    } catch (error) {
+      console.error('❌ Failed to create friendship:', error);
+      throw error;
+    }
+  }
 
-      userExpensesSnapshot.docs.forEach((doc) => {
+  async updateBudget(budgetId: string, updates: any): Promise<void> {
+    try {
+      console.log('🔄 Updating budget:', budgetId, updates);
+      const budgetRef = doc(db, "budgets", budgetId);
+      await updateDoc(budgetRef, {
+        ...updates,
+        updatedAt: serverTimestamp()
+      });
+      console.log('✅ Budget updated');
+    } catch (error) {
+      console.error('❌ Failed to update budget:', error);
+      throw error;
+    }
+  }
+
+  async deleteBudget(budgetId: string): Promise<void> {
+    try {
+      console.log('🔄 Deleting budget:', budgetId);
+      const budgetRef = doc(db, "budgets", budgetId);
+      await deleteDoc(budgetRef);
+      console.log('✅ Budget deleted');
+    } catch (error) {
+      console.error('❌ Failed to delete budget:', error);
+      throw error;
+    }
+  }
+
+  // ===== NOTIFICATIONS =====
+  async createNotification(notification: any): Promise<string> {
+    try {
+      console.log('🔄 Creating notification:', notification);
+      const notificationsRef = collection(db, "notifications");
+      const docRef = await addDoc(notificationsRef, sanitizeForFirestore({
+        ...notification,
+        createdAt: serverTimestamp(),
+        isRead: false
+      }));
+      console.log('✅ Notification created:', docRef.id);
+      return docRef.id;
+    } catch (error) {
+      console.error('❌ Failed to create notification:', error);
+      throw error;
+    }
+  }
+
+  async deleteNotification(notificationId: string): Promise<void> {
+    try {
+      console.log('🔄 Deleting notification:', notificationId);
+      const notificationRef = doc(db, "notifications", notificationId);
+      await deleteDoc(notificationRef);
+      console.log('✅ Notification deleted');
+    } catch (error) {
+      console.error('❌ Failed to delete notification:', error);
+      throw error;
+    }
+  }
+
+  async clearUserNotifications(userId: string): Promise<void> {
+    try {
+      console.log('🔄 Clearing notifications for user:', userId);
+      const notificationsRef = collection(db, "notifications");
+      const q = query(notificationsRef, where("userId", "==", userId));
+      const querySnapshot = await getDocs(q);
+      
+      const batch = writeBatch(db);
+      querySnapshot.docs.forEach((doc) => {
         batch.delete(doc.ref);
       });
-
+      
       await batch.commit();
-      console.log(`Successfully deleted all data for user: ${userId}`);
+      console.log('✅ User notifications cleared');
     } catch (error) {
-      console.warn("⚠️ Error deleting user data:", error);
-      // Don't throw error, just log it
+      console.error('❌ Failed to clear user notifications:', error);
+      throw error;
+    }
+  }
+
+  // ===== DATA RETRIEVAL =====
+  /**
+   * Get all expenses where user is involved (paid OR participant)
+   * Uses two queries: paidBy and splitBetween for comprehensive results
+   * @param userId - Current user's Firebase UID
+   * @returns Array of all relevant expenses
+   */
+  async getExpenses(userId: string): Promise<any[]> {
+    try {
+      console.log('🔄 [getExpenses] Starting for user:', userId);
+      const expensesRef = collection(db, "expenses");
+      
+      // Query 1: Get expenses where user is the payer
+      console.log('📊 [getExpenses] Query 1: Fetching expenses where paidBy ==', userId);
+      const paidByQuery = query(
+        expensesRef,
+        where("paidBy", "==", userId),
+        orderBy("createdAt", "desc")
+      );
+      
+      // Query 2: Get expenses where user is a participant (splitBetween)
+      console.log('📊 [getExpenses] Query 2: Fetching expenses where splitBetween contains', userId);
+      const participantQuery = query(
+        expensesRef,
+        where("splitBetween", "array-contains", userId),
+        orderBy("createdAt", "desc")
+      );
+      
+      // Execute both queries in parallel for performance
+      console.log('⚡ [getExpenses] Executing parallel queries...');
+      const [paidBySnapshot, participantSnapshot] = await Promise.all([
+        getDocs(paidByQuery),
+        getDocs(participantQuery)
+      ]);
+      
+      console.log(`📊 [getExpenses] Results: ${paidBySnapshot.size} as payer, ${participantSnapshot.size} as participant`);
+      
+      // Merge and deduplicate by document ID
+      const expenseMap = new Map<string, any>();
+      
+      paidBySnapshot.forEach((doc) => {
+        const data = doc.data();
+        console.log(`  ✓ [paidBy] ${doc.id}: ${data.title || 'Untitled'} - $${data.amount || 0}`);
+        expenseMap.set(doc.id, { id: doc.id, ...data });
+      });
+      
+      participantSnapshot.forEach((doc) => {
+        if (!expenseMap.has(doc.id)) {
+          const data = doc.data();
+          console.log(`  ✓ [participant] ${doc.id}: ${data.title || 'Untitled'} - $${data.amount || 0}`);
+          expenseMap.set(doc.id, { id: doc.id, ...data });
+        }
+      });
+      
+      const expenses = Array.from(expenseMap.values());
+      
+      // Sort by date (most recent first)
+      expenses.sort((a, b) => {
+        const dateA = a.createdAt?.toDate?.() || a.createdAt || new Date(0);
+        const dateB = b.createdAt?.toDate?.() || b.createdAt || new Date(0);
+        return dateB.getTime() - dateA.getTime();
+      });
+      
+      console.log(`✅ [getExpenses] Total unique expenses retrieved: ${expenses.length}`);
+      console.log(`📋 [getExpenses] Expense IDs:`, expenses.map(e => e.id).join(', '));
+      
+      return expenses;
+    } catch (error) {
+      console.error('❌ [getExpenses] Failed to get expenses:', error);
+      console.error('❌ [getExpenses] Error details:', {
+        message: error instanceof Error ? error.message : String(error),
+        code: (error as any)?.code,
+        userId: userId,
+      });
+      return [];
+    }
+  }
+
+  async getGroups(userId: string): Promise<any[]> {
+    try {
+      console.log('🔄 Getting groups for user:', userId);
+      const groupsRef = collection(db, "groups");
+      const q = query(
+        groupsRef,
+        where("members", "array-contains", userId),
+        orderBy("createdAt", "desc")
+      );
+      
+      const querySnapshot = await getDocs(q);
+      const groups: any[] = [];
+      
+      querySnapshot.forEach((doc) => {
+        groups.push({ id: doc.id, ...doc.data() });
+      });
+      
+      console.log('✅ Groups retrieved:', groups.length);
+      return groups;
+    } catch (error) {
+      console.error('❌ Failed to get groups:', error);
+      return [];
+    }
+  }
+
+  async getChores(groupId: string): Promise<any[]> {
+    try {
+      console.log('🔄 Getting chores for group:', groupId);
+      const choresRef = collection(db, "chores");
+      const q = query(
+        choresRef,
+        where("groupId", "==", groupId),
+        orderBy("createdAt", "desc")
+      );
+      
+      const querySnapshot = await getDocs(q);
+      const chores: any[] = [];
+      
+      querySnapshot.forEach((doc) => {
+        chores.push({ id: doc.id, ...doc.data() });
+      });
+      
+      console.log('✅ Chores retrieved:', chores.length);
+      return chores;
+    } catch (error) {
+      console.error('❌ Failed to get chores:', error);
+      return [];
+    }
+  }
+
+  async getChoresByUser(userId: string): Promise<any[]> {
+    try {
+      console.log('🔄 Getting chores for user:', userId);
+      const choresRef = collection(db, "chores");
+      const q = query(
+        choresRef,
+        where("assignedTo", "==", userId),
+        orderBy("createdAt", "desc")
+      );
+      
+      const querySnapshot = await getDocs(q);
+      const chores: any[] = [];
+      
+      querySnapshot.forEach((doc) => {
+        chores.push({ id: doc.id, ...doc.data() });
+      });
+      
+      console.log('✅ User chores retrieved:', chores.length);
+      return chores;
+    } catch (error) {
+      console.error('❌ Failed to get user chores:', error);
+      return [];
+    }
+  }
+
+  async getPersonalExpenses(userId: string): Promise<any[]> {
+    try {
+      console.log('🔄 Getting personal expenses for user:', userId);
+      const expensesRef = collection(db, "personalExpenses");
+      const q = query(
+        expensesRef,
+        where("userId", "==", userId),
+        orderBy("createdAt", "desc")
+      );
+      
+      const querySnapshot = await getDocs(q);
+      const expenses: any[] = [];
+      
+      querySnapshot.forEach((doc) => {
+        const data = doc.data();
+        // ✅ ENHANCED: Convert ALL Firestore Timestamps to JavaScript Dates
+        if (data.date && data.date.toDate) {
+          data.date = data.date.toDate();
+        }
+        if (data.createdAt && data.createdAt.toDate) {
+          data.createdAt = data.createdAt.toDate();
+        }
+        // ✅ NEW: Convert recurring pattern dates
+        if (data.recurringPattern) {
+          if (data.recurringPattern.endDate && data.recurringPattern.endDate.toDate) {
+            data.recurringPattern.endDate = data.recurringPattern.endDate.toDate();
+          }
+          if (data.recurringPattern.nextDueDate && data.recurringPattern.nextDueDate.toDate) {
+            data.recurringPattern.nextDueDate = data.recurringPattern.nextDueDate.toDate();
+          }
+        }
+        expenses.push({ id: doc.id, ...data });
+      });
+      
+      console.log('✅ Personal expenses retrieved:', expenses.length);
+      return expenses;
+    } catch (error) {
+      console.error('❌ Failed to get personal expenses:', error);
+      return [];
+    }
+  }
+
+  async getBudgets(userId: string): Promise<any[]> {
+    try {
+      console.log('🔄 Getting budgets for user:', userId);
+      const budgetsRef = collection(db, "budgets");
+      const q = query(
+        budgetsRef,
+        where("userId", "==", userId),
+        orderBy("createdAt", "desc")
+      );
+      
+      const querySnapshot = await getDocs(q);
+      const budgets: any[] = [];
+      
+      querySnapshot.forEach((doc) => {
+        const data = doc.data();
+        // ✅ FIXED: Convert Firestore Timestamps to JavaScript Dates
+        if (data.createdAt && data.createdAt.toDate) {
+          data.createdAt = data.createdAt.toDate();
+        }
+        budgets.push({ id: doc.id, ...data });
+      });
+      
+      console.log('✅ Budgets retrieved:', budgets.length);
+      return budgets;
+    } catch (error) {
+      console.error('❌ Failed to get budgets:', error);
+      return [];
+    }
+  }
+
+  async getFinancialGoals(userId: string): Promise<any[]> {
+    try {
+      console.log('🔄 Getting financial goals for user:', userId);
+      const goalsRef = collection(db, "financialGoals");
+      const q = query(
+        goalsRef,
+        where("userId", "==", userId),
+        orderBy("createdAt", "desc")
+      );
+      
+      const querySnapshot = await getDocs(q);
+      const goals: any[] = [];
+      
+      querySnapshot.forEach((doc) => {
+        const data = doc.data();
+        // ✅ FIXED: Convert Firestore Timestamps to JavaScript Dates
+        if (data.createdAt && data.createdAt.toDate) {
+          data.createdAt = data.createdAt.toDate();
+        }
+        if (data.updatedAt && data.updatedAt.toDate) {
+          data.updatedAt = data.updatedAt.toDate();
+        }
+        if (data.targetDate && data.targetDate.toDate) {
+          data.targetDate = data.targetDate.toDate();
+        }
+        goals.push({ id: doc.id, ...data });
+      });
+      
+      console.log('✅ Financial goals retrieved:', goals.length);
+      return goals;
+    } catch (error) {
+      console.error('❌ Failed to get financial goals:', error);
+      return [];
+    }
+  }
+
+  async getSettlements(userId: string): Promise<any[]> {
+    try {
+      console.log('🔄 Getting settlements for user:', userId);
+      const settlementsRef = collection(db, "settlements");
+      const q = query(
+        settlementsRef,
+        where("userId", "==", userId),
+        orderBy("createdAt", "desc")
+      );
+      
+      const querySnapshot = await getDocs(q);
+      const settlements: any[] = [];
+      
+      querySnapshot.forEach((doc) => {
+        settlements.push({ id: doc.id, ...doc.data() });
+      });
+      
+      console.log('✅ Settlements retrieved:', settlements.length);
+      return settlements;
+    } catch (error) {
+      console.error('❌ Failed to get settlements:', error);
+      return [];
+    }
+  }
+
+  async getUserExpenses(userId: string): Promise<any[]> {
+    try {
+      console.log('🔄 Getting user expenses:', userId);
+      const [expenses, personalExpenses] = await Promise.all([
+        this.getExpenses(userId),
+        this.getPersonalExpenses(userId)
+      ]);
+      
+      const allExpenses = [...expenses, ...personalExpenses];
+      console.log('✅ User expenses retrieved:', allExpenses.length);
+      return allExpenses;
+    } catch (error) {
+      console.error('❌ Failed to get user expenses:', error);
+      return [];
+    }
+  }
+
+  async getUserChores(userId: string): Promise<any[]> {
+    try {
+      console.log('🔄 Getting user chores:', userId);
+      const userGroups = await this.getGroups(userId);
+      const allChores: any[] = [];
+      
+      for (const group of userGroups) {
+        const groupChores = await this.getChores(group.id);
+        allChores.push(...groupChores);
+      }
+      
+      console.log('✅ User chores retrieved:', allChores.length);
+      return allChores;
+    } catch (error) {
+      console.error('❌ Failed to get user chores:', error);
+      return [];
+    }
+  }
+
+  async getUserBudgets(userId: string): Promise<any[]> {
+    try {
+      console.log('🔄 Getting user budgets:', userId);
+      return await this.getBudgets(userId);
+    } catch (error) {
+      console.error('❌ Failed to get user budgets:', error);
+      return [];
+    }
+  }
+
+  async getUserGoals(userId: string): Promise<any[]> {
+    try {
+      console.log('🔄 Getting user goals:', userId);
+      return await this.getFinancialGoals(userId);
+    } catch (error) {
+      console.error('❌ Failed to get user goals:', error);
+      return [];
+    }
+  }
+
+  async getUserGroups(userId: string): Promise<any[]> {
+    try {
+      console.log('🔄 Getting user groups:', userId);
+      return await this.getGroups(userId);
+    } catch (error) {
+      console.error('❌ Failed to get user groups:', error);
+      return [];
+    }
+  }
+
+  async getFriendships(userId: string): Promise<any[]> {
+    try {
+      console.log('🔄 Getting friendships for user:', userId);
+      const friendshipsRef = collection(db, "friendships");
+      const q = query(
+        friendshipsRef,
+        where("userId", "==", userId),
+        where("status", "==", "accepted")
+      );
+      
+      const querySnapshot = await getDocs(q);
+      const friendships: any[] = [];
+      
+      querySnapshot.forEach((doc) => {
+        friendships.push({ id: doc.id, ...doc.data() });
+      });
+      
+      console.log('✅ Friendships retrieved:', friendships.length);
+      return friendships;
+    } catch (error) {
+      console.error('❌ Failed to get friendships:', error);
+      return [];
+    }
+  }
+
+  // ===== REAL-TIME LISTENERS =====
+  /**
+   * Subscribe to real-time expense changes where user is involved
+   * Uses two listeners: paidBy and splitBetween for comprehensive updates
+   * @param userId - Current user's Firebase UID
+   * @param callback - Function called with updated expenses
+   * @returns Combined unsubscribe function
+   */
+  onExpensesChange(userId: string, callback: (expenses: any[]) => void): () => void {
+    try {
+      console.log('🔄 [onExpensesChange] Setting up real-time listeners for user:', userId);
+      const expensesRef = collection(db, "expenses");
+      
+      // Shared expense map for both listeners
+      const expenseMap = new Map<string, any>();
+      
+      // Helper to merge and send updated expenses
+      const sendUpdatedExpenses = () => {
+        const expenses = Array.from(expenseMap.values());
+        
+        // Sort by date (most recent first)
+        expenses.sort((a, b) => {
+          const dateA = a.createdAt?.toDate?.() || a.createdAt || new Date(0);
+          const dateB = b.createdAt?.toDate?.() || b.createdAt || new Date(0);
+          return dateB.getTime() - dateA.getTime();
+        });
+        
+        console.log(`🔔 [onExpensesChange] Sending ${expenses.length} expenses to callback`);
+        callback(expenses);
+      };
+      
+      // Listener 1: Expenses where user is the payer
+      console.log('📡 [onExpensesChange] Setting up paidBy listener...');
+      const paidByQuery = query(
+        expensesRef,
+        where("paidBy", "==", userId),
+        orderBy("createdAt", "desc")
+      );
+      
+      const unsubPaidBy = onSnapshot(paidByQuery, (snapshot) => {
+        console.log(`📊 [paidBy listener] Received ${snapshot.size} expenses, ${snapshot.docChanges().length} changes`);
+        
+        snapshot.docChanges().forEach((change) => {
+          const doc = change.doc;
+          const data = doc.data();
+          
+          if (change.type === 'added') {
+            console.log(`  + [paidBy] Added: ${doc.id} - ${data.title || 'Untitled'}`);
+            expenseMap.set(doc.id, { id: doc.id, ...data });
+          } else if (change.type === 'modified') {
+            console.log(`  ~ [paidBy] Modified: ${doc.id} - ${data.title || 'Untitled'}`);
+            expenseMap.set(doc.id, { id: doc.id, ...data });
+          } else if (change.type === 'removed') {
+            console.log(`  - [paidBy] Removed: ${doc.id}`);
+            expenseMap.delete(doc.id);
+          }
+        });
+        
+        sendUpdatedExpenses();
+      }, (error) => {
+        console.error('❌ [paidBy listener] Error:', error);
+      });
+      
+      // Listener 2: Expenses where user is a participant
+      console.log('📡 [onExpensesChange] Setting up splitBetween listener...');
+      const participantQuery = query(
+        expensesRef,
+        where("splitBetween", "array-contains", userId),
+        orderBy("createdAt", "desc")
+      );
+      
+      const unsubParticipant = onSnapshot(participantQuery, (snapshot) => {
+        console.log(`📊 [participant listener] Received ${snapshot.size} expenses, ${snapshot.docChanges().length} changes`);
+        
+        snapshot.docChanges().forEach((change) => {
+          const doc = change.doc;
+          const data = doc.data();
+          
+          if (change.type === 'added') {
+            if (!expenseMap.has(doc.id)) {
+              console.log(`  + [participant] Added: ${doc.id} - ${data.title || 'Untitled'}`);
+              expenseMap.set(doc.id, { id: doc.id, ...data });
+            }
+          } else if (change.type === 'modified') {
+            console.log(`  ~ [participant] Modified: ${doc.id} - ${data.title || 'Untitled'}`);
+            expenseMap.set(doc.id, { id: doc.id, ...data });
+          } else if (change.type === 'removed') {
+            console.log(`  - [participant] Removed: ${doc.id}`);
+            expenseMap.delete(doc.id);
+          }
+        });
+        
+        sendUpdatedExpenses();
+      }, (error) => {
+        console.error('❌ [participant listener] Error:', error);
+      });
+      
+      console.log('✅ [onExpensesChange] Both listeners set up successfully');
+      
+      // Return combined unsubscribe function
+      return () => {
+        console.log('🔌 [onExpensesChange] Unsubscribing both listeners');
+        unsubPaidBy();
+        unsubParticipant();
+      };
+    } catch (error) {
+      console.error('❌ [onExpensesChange] Failed to set up listeners:', error);
+      return () => {};
+    }
+  }
+
+  onPersonalExpensesChange(userId: string, callback: (expenses: any[]) => void): () => void {
+    try {
+      console.log('🔄 Setting up personal expenses listener for user:', userId);
+      const expensesRef = collection(db, "personalExpenses");
+      const q = query(
+        expensesRef,
+        where("userId", "==", userId),
+        orderBy("createdAt", "desc")
+      );
+      
+      const unsubscribe = onSnapshot(q, (querySnapshot) => {
+        const expenses: any[] = [];
+        querySnapshot.forEach((doc) => {
+          const data = doc.data();
+          // Convert Firestore Timestamps to JavaScript Dates
+          if (data.date && data.date.toDate) {
+            data.date = data.date.toDate();
+          }
+          if (data.createdAt && data.createdAt.toDate) {
+            data.createdAt = data.createdAt.toDate();
+          }
+          expenses.push({ id: doc.id, ...data });
+        });
+        callback(expenses);
+      });
+      
+      console.log('✅ Personal expenses listener set up');
+      return unsubscribe;
+    } catch (error) {
+      console.error('❌ Failed to set up personal expenses listener:', error);
+      return () => {};
+    }
+  }
+
+  onBudgetsChange(userId: string, callback: (budgets: any[]) => void): () => void {
+    try {
+      console.log('🔄 Setting up budgets listener for user:', userId);
+      const budgetsRef = collection(db, "budgets");
+      const q = query(
+        budgetsRef,
+        where("userId", "==", userId),
+        orderBy("createdAt", "desc")
+      );
+      
+      const unsubscribe = onSnapshot(q, (querySnapshot) => {
+        const budgets: any[] = [];
+        querySnapshot.forEach((doc) => {
+          budgets.push({ id: doc.id, ...doc.data() });
+        });
+        callback(budgets);
+      });
+      
+      console.log('✅ Budgets listener set up');
+      return unsubscribe;
+    } catch (error) {
+      console.error('❌ Failed to set up budgets listener:', error);
+      return () => {};
+    }
+  }
+
+  onFinancialGoalsChange(userId: string, callback: (goals: any[]) => void): () => void {
+    try {
+      console.log('🔄 Setting up financial goals listener for user:', userId);
+      const goalsRef = collection(db, "financialGoals");
+      const q = query(
+        goalsRef,
+        where("userId", "==", userId),
+        orderBy("createdAt", "desc")
+      );
+      
+      const unsubscribe = onSnapshot(q, (querySnapshot) => {
+        const goals: any[] = [];
+        querySnapshot.forEach((doc) => {
+          goals.push({ id: doc.id, ...doc.data() });
+        });
+        callback(goals);
+      });
+      
+      console.log('✅ Financial goals listener set up');
+      return unsubscribe;
+    } catch (error) {
+      console.error('❌ Failed to set up financial goals listener:', error);
+      return () => {};
+    }
+  }
+
+  onSettlementsChange(userId: string, callback: (settlements: any[]) => void): () => void {
+    try {
+      console.log('🔄 Setting up settlements listener for user:', userId);
+      const settlementsRef = collection(db, "settlements");
+      const q = query(
+        settlementsRef,
+        where("userId", "==", userId),
+        orderBy("createdAt", "desc")
+      );
+      
+      const unsubscribe = onSnapshot(q, (querySnapshot) => {
+        const settlements: any[] = [];
+        querySnapshot.forEach((doc) => {
+          settlements.push({ id: doc.id, ...doc.data() });
+        });
+        callback(settlements);
+      });
+      
+      console.log('✅ Settlements listener set up');
+      return unsubscribe;
+    } catch (error) {
+      console.error('❌ Failed to set up settlements listener:', error);
+      return () => {};
+    }
+  }
+
+  // ===== UTILITY METHODS =====
+  async ensureChoreExists(chore: any): Promise<string> {
+    try {
+      console.log('🔄 Ensuring chore exists:', chore);
+      // Check if chore already exists
+      const choresRef = collection(db, "chores");
+      const q = query(
+        choresRef,
+        where("title", "==", chore.title),
+        where("groupId", "==", chore.groupId)
+      );
+      
+      const querySnapshot = await getDocs(q);
+      if (!querySnapshot.empty) {
+        const existingChore = querySnapshot.docs[0];
+        console.log('✅ Chore already exists:', existingChore.id);
+        return existingChore.id;
+      }
+      
+      // Create new chore if it doesn't exist
+      const docRef = await addDoc(choresRef, sanitizeForFirestore({
+        ...chore,
+        createdAt: serverTimestamp()
+      }));
+      console.log('✅ New chore created:', docRef.id);
+      return docRef.id;
+    } catch (error) {
+      console.error('❌ Failed to ensure chore exists:', error);
+      throw error;
+    }
+  }
+
+  // Get Firebase connection status
+  getFirebaseConnectionStatus(): any {
+    try {
+      // auth is already imported from ../lib/firebase
+      console.log('🔄 Firebase connection status - auth instance:', !!auth);
+      
+      return {
+        firestore: !!db,
+        auth: !!auth,
+        timestamp: new Date().toISOString()
+      };
+    } catch (error) {
+      console.error('❌ Error getting Firebase connection status:', error);
+      return {
+        firestore: false,
+        auth: false,
+        error: error instanceof Error ? error.message : 'Unknown error',
+        timestamp: new Date().toISOString()
+      };
+    }
+  }
+
+  // ==================== RIDES MANAGEMENT ====================
+
+  /**
+   * Create a new ride in Firestore
+   */
+  async createRide(ride: any): Promise<string> {
+    try {
+      const sanitized = sanitizeForFirestore(ride);
+      const ridesRef = collection(db, "rides");
+      const docRef = await addDoc(ridesRef, {
+        ...sanitized,
+        createdAt: getSafeCreatedAt(),
+        updatedAt: getSafeUpdatedAt(),
+      });
+      
+      console.log('✅ Ride created in Firebase:', docRef.id);
+      return docRef.id;
+    } catch (error) {
+      console.error('❌ Failed to create ride in Firebase:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Create an active ride (ride in progress)
+   */
+  async createActiveRide(ride: any): Promise<string> {
+    try {
+      const sanitized = sanitizeForFirestore(ride);
+      const activeRidesRef = collection(db, "activeRides");
+      const docRef = await addDoc(activeRidesRef, {
+        ...sanitized,
+        createdAt: getSafeCreatedAt(),
+      });
+      
+      console.log('✅ Active ride created in Firebase:', docRef.id);
+      return docRef.id;
+    } catch (error) {
+      console.error('❌ Failed to create active ride:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Delete an active ride
+   */
+  async deleteActiveRide(rideId: string): Promise<void> {
+    try {
+      const rideRef = doc(db, "activeRides", rideId);
+      await deleteDoc(rideRef);
+      console.log('✅ Active ride deleted from Firebase');
+    } catch (error) {
+      console.error('❌ Failed to delete active ride:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Create ride history entry
+   */
+  async createRideHistory(rideHistory: any): Promise<string> {
+    try {
+      const sanitized = sanitizeForFirestore(rideHistory);
+      const historyRef = collection(db, "rideHistory");
+      const docRef = await addDoc(historyRef, {
+        ...sanitized,
+        createdAt: getSafeCreatedAt(),
+      });
+      
+      console.log('✅ Ride history created in Firebase:', docRef.id);
+      return docRef.id;
+    } catch (error) {
+      console.error('❌ Failed to create ride history:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Create favorite rider
+   */
+  async createFavoriteRider(rider: any): Promise<string> {
+    try {
+      const sanitized = sanitizeForFirestore(rider);
+      const ridersRef = collection(db, "favoriteRiders");
+      const docRef = await addDoc(ridersRef, {
+        ...sanitized,
+        createdAt: getSafeCreatedAt(),
+      });
+      
+      console.log('✅ Favorite rider created in Firebase:', docRef.id);
+      return docRef.id;
+    } catch (error) {
+      console.error('❌ Failed to create favorite rider:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Update favorite rider
+   */
+  async updateFavoriteRider(riderId: string, updates: Partial<any>): Promise<void> {
+    try {
+      const riderRef = doc(db, "favoriteRiders", riderId);
+      await updateDoc(riderRef, {
+        ...sanitizeForFirestore(updates),
+        updatedAt: getSafeUpdatedAt(),
+      });
+      
+      console.log('✅ Favorite rider updated in Firebase');
+    } catch (error) {
+      console.error('❌ Failed to update favorite rider:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Delete favorite rider
+   */
+  async deleteFavoriteRider(riderId: string): Promise<void> {
+    try {
+      const riderRef = doc(db, "favoriteRiders", riderId);
+      await deleteDoc(riderRef);
+      console.log('✅ Favorite rider deleted from Firebase');
+    } catch (error) {
+      console.error('❌ Failed to delete favorite rider:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Update an existing ride
+   */
+  async updateRide(rideId: string, updates: Partial<any>): Promise<void> {
+    try {
+      const rideRef = doc(db, "rides", rideId);
+      await updateDoc(rideRef, {
+        ...sanitizeForFirestore(updates),
+        updatedAt: getSafeUpdatedAt(),
+      });
+      
+      console.log('✅ Ride updated in Firebase');
+    } catch (error) {
+      console.error('❌ Failed to update ride:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Delete a ride
+   */
+  async deleteRide(rideId: string): Promise<void> {
+    try {
+      const rideRef = doc(db, "rides", rideId);
+      await deleteDoc(rideRef);
+      
+      console.log('✅ Ride deleted from Firebase');
+    } catch (error) {
+      console.error('❌ Failed to delete ride:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get all rides for a user (driver or passenger)
+   */
+  async getRides(userId: string): Promise<any[]> {
+    try {
+      const ridesRef = collection(db, "rides");
+      const q = query(
+        ridesRef,
+        where("driverId", "==", userId),
+        orderBy("createdAt", "desc"),
+        limit(100) // Limit to recent 100 rides
+      );
+      
+      const snapshot = await getDocs(q);
+      const rides: any[] = [];
+      
+      snapshot.forEach((doc) => {
+        rides.push({
+          id: doc.id,
+          ...doc.data(),
+        });
+      });
+      
+      console.log(`✅ Loaded ${rides.length} rides from Firebase for user: ${userId}`);
+      return rides;
+    } catch (error) {
+      console.error('❌ Failed to get rides:', error);
+      return [];
+    }
+  }
+
+  /**
+   * Get ride history for a user
+   */
+  async getRideHistory(userId: string): Promise<any[]> {
+    try {
+      const historyRef = collection(db, "rideHistory");
+      // Try riderId first, fallback to driverId for compatibility
+      let q = query(
+        historyRef,
+        where("riderId", "==", userId),
+        orderBy("date", "desc"),
+        limit(100)
+      );
+      
+      let snapshot = await getDocs(q);
+      
+      // If no results with riderId, try driverId
+      if (snapshot.empty) {
+        q = query(
+          historyRef,
+          where("driverId", "==", userId),
+          orderBy("date", "desc"),
+          limit(100)
+        );
+        snapshot = await getDocs(q);
+      }
+      
+      const history: any[] = [];
+      snapshot.forEach((doc) => {
+        history.push({
+          id: doc.id,
+          ...doc.data(),
+        });
+      });
+      
+      console.log(`✅ Loaded ${history.length} ride history items from Firebase`);
+      return history;
+    } catch (error) {
+      console.error('❌ Failed to get ride history:', error);
+      return [];
+    }
+  }
+
+  /**
+   * Get favorite riders created by a user
+   */
+  async getFavoriteRiders(userId: string): Promise<any[]> {
+    try {
+      const ridersRef = collection(db, "favoriteRiders");
+      
+      // Get all riders and filter locally (since we're storing rider data, not creator)
+      const snapshot = await getDocs(ridersRef);
+      const riders: any[] = [];
+      
+      snapshot.forEach((doc) => {
+        riders.push({
+          id: doc.id,
+          ...doc.data(),
+        });
+      });
+      
+      console.log(`✅ Loaded ${riders.length} favorite riders from Firebase`);
+      return riders;
+    } catch (error) {
+      console.error('❌ Failed to get favorite riders:', error);
+      return [];
+    }
+  }
+
+  /**
+   * Real-time listener for ride history
+   */
+  onRideHistoryChange(userId: string, callback: (history: any[]) => void): () => void {
+    try {
+      const historyRef = collection(db, "rideHistory");
+      const q = query(
+        historyRef,
+        where("riderId", "==", userId),
+        orderBy("date", "desc"),
+        limit(100)
+      );
+      
+      const unsubscribe = onSnapshot(
+        q,
+        (snapshot) => {
+          const history: any[] = [];
+          snapshot.forEach((doc) => {
+            history.push({
+              id: doc.id,
+              ...doc.data(),
+            });
+          });
+          
+          console.log(`🔔 [Ride History Listener] Received ${history.length} rides`);
+          callback(history);
+        },
+        (error) => {
+          console.error('❌ Ride history listener error:', error);
+        }
+      );
+      
+      return unsubscribe;
+    } catch (error) {
+      console.error('❌ Failed to set up ride history listener:', error);
+      return () => {};
+    }
+  }
+
+  /**
+   * Real-time listener for user's rides
+   */
+  onRidesChange(userId: string, callback: (rides: any[]) => void): () => void {
+    try {
+      const ridesRef = collection(db, "rides");
+      const q = query(
+        ridesRef,
+        where("driverId", "==", userId),
+        orderBy("createdAt", "desc"),
+        limit(100)
+      );
+      
+      const unsubscribe = onSnapshot(
+        q,
+        (snapshot) => {
+          const rides: any[] = [];
+          snapshot.forEach((doc) => {
+            rides.push({
+              id: doc.id,
+              ...doc.data(),
+            });
+          });
+          
+          console.log(`🔔 [Rides Listener] Received ${rides.length} rides for user: ${userId}`);
+          callback(rides);
+        },
+        (error) => {
+          console.error('❌ Rides listener error:', error);
+        }
+      );
+      
+      return unsubscribe;
+    } catch (error) {
+      console.error('❌ Failed to set up rides listener:', error);
+      return () => {};
     }
   }
 }
 
+// Export the service instance
 export const dataSyncService = new DataSyncService();
 export default dataSyncService;

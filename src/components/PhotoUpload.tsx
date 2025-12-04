@@ -11,6 +11,13 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
+import { 
+  safePickImageFromLibrary, 
+  safePickImageFromCamera,
+  requestMediaLibraryPermissions,
+  requestCameraPermissions,
+  validateImageUri 
+} from "../utils/imageUtils";
 
 const { width } = Dimensions.get('window');
 
@@ -58,16 +65,24 @@ export default function PhotoUpload({
     if (!hasPermission) return;
 
     try {
-      const result = await ImagePicker.launchImageLibraryAsync({
+      const hasPermission = await requestMediaLibraryPermissions();
+      
+      if (!hasPermission) {
+        Alert.alert('Permission Required', 'Please allow access to your photo library.');
+        return;
+      }
+
+      const imageUri = await safePickImageFromLibrary({
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
         allowsEditing: true,
         aspect: [4, 3],
         quality: 0.8,
       });
 
-      if (!result.canceled && result.assets[0]) {
-        const newPhoto = result.assets[0].uri;
-        onPhotosChange([...photos, newPhoto]);
+      if (imageUri && validateImageUri(imageUri)) {
+        onPhotosChange([...photos, imageUri]);
+      } else {
+        Alert.alert('Error', 'Failed to select image. Please try again.');
       }
     } catch (error) {
       Alert.alert('Error', 'Failed to pick image. Please try again.');
@@ -84,8 +99,8 @@ export default function PhotoUpload({
       return;
     }
 
-    const { status } = await ImagePicker.requestCameraPermissionsAsync();
-    if (status !== 'granted') {
+    const hasPermission = await requestCameraPermissions();
+    if (!hasPermission) {
       Alert.alert(
         'Permission Required',
         'Please grant camera permissions to take photos.',
@@ -95,15 +110,16 @@ export default function PhotoUpload({
     }
 
     try {
-      const result = await ImagePicker.launchCameraAsync({
+      const imageUri = await safePickImageFromCamera({
         allowsEditing: true,
         aspect: [4, 3],
         quality: 0.8,
       });
 
-      if (!result.canceled && result.assets[0]) {
-        const newPhoto = result.assets[0].uri;
-        onPhotosChange([...photos, newPhoto]);
+      if (imageUri && validateImageUri(imageUri)) {
+        onPhotosChange([...photos, imageUri]);
+      } else {
+        Alert.alert('Error', 'Failed to take photo. Please try again.');
       }
     } catch (error) {
       Alert.alert('Error', 'Failed to take photo. Please try again.');

@@ -2,7 +2,8 @@ import React from 'react';
 import { View, Text, FlatList, TouchableOpacity } from 'react-native';
 import { useTheme } from '../context/ThemeContext';
 import { useUserStore } from '../state/useUserStore';
-import { ScreenTopBar } from '../components/TopBar';
+import { LinearGradient } from 'expo-linear-gradient';
+import TopBar from '../components/TopBar';
 
 export default function MyListingsScreen() {
   const { colors } = useTheme();
@@ -16,7 +17,14 @@ export default function MyListingsScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
-      <ScreenTopBar title="My Listings" subtitle="Rooms and items you've posted" />
+      <TopBar
+        variant="screen"
+        title="My Listings"
+        showBack={true}
+        showSettings={true}
+        showProfile={false}
+        showNotifications={false}
+      />
       <FlatList
         data={data}
         keyExtractor={(it) => `${it.type}-${it.id}`}

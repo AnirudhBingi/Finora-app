@@ -1,15 +1,19 @@
 import React, { useMemo, useState } from 'react';
-import { View, Text, TextInput, FlatList, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, TextInput, FlatList, TouchableOpacity, StyleSheet, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { useUserStore } from '../state/useUserStore';
 import { useTheme } from '../context/ThemeContext';
+import { LinearGradient } from 'expo-linear-gradient';
+import TopBar from '../components/TopBar';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export default function SearchScreen() {
   const { colors } = useTheme();
   const navigation = useNavigation();
   const { communityMembers, communityPosts, roomListings, marketplaceItems } = useUserStore();
   const [q, setQ] = useState('');
+  const insets = useSafeAreaInsets();
 
   const results = useMemo(() => {
     const query = q.trim().toLowerCase();
@@ -30,14 +34,22 @@ export default function SearchScreen() {
   }, [q, communityMembers, communityPosts, roomListings, marketplaceItems]);
 
   function handlePress(item: { type: string; payload: any }) {
-    if (item.type === 'member') return (navigation as any).navigate('UserProfile', { userId: item.payload.userId });
-    if (item.type === 'post') return (navigation as any).navigate('CommunityFeed');
-    if (item.type === 'room') return (navigation as any).navigate('ListingDetail', { itemType: 'room', item: item.payload });
-    if (item.type === 'marketplace') return (navigation as any).navigate('ListingDetail', { itemType: 'marketplace', item: item.payload });
+    if (item.type === 'member') return navigation.navigate('UserProfile' as any, { userId: item.payload.userId });
+    if (item.type === 'post') return navigation.navigate('Community' as any);
+    if (item.type === 'room') return navigation.navigate('ListingDetail' as any, { itemType: 'room', item: item.payload });
+    if (item.type === 'marketplace') return navigation.navigate('ListingDetail' as any, { itemType: 'marketplace', item: item.payload });
   }
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}> 
+      <TopBar
+        variant="screen"
+        title="Search"
+        showBack={true}
+        showSettings={true}
+        showProfile={false}
+        showNotifications={false}
+      />
       <View style={[styles.searchBar, { backgroundColor: colors.input, borderColor: colors.border }]}> 
         <Ionicons name="search" size={18} color={colors.textSecondary} />
         <TextInput

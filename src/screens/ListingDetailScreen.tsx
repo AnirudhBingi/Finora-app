@@ -34,7 +34,7 @@ export default function ListingDetailScreen() {
         <TouchableOpacity onPress={handleShare} style={{ marginRight: 12 }}>
           <Ionicons name="share-outline" size={22} color={colors.textSecondary} />
         </TouchableOpacity>
-        <TouchableOpacity onPress={() => (navigation as any).navigate('UserProfile', { userId: item.userId })}>
+        <TouchableOpacity onPress={() => navigation.navigate('UserProfile' as any, { userId: item.userId })}>
           <Ionicons name="person-circle-outline" size={24} color={colors.textSecondary} />
         </TouchableOpacity>
       </View>
@@ -74,13 +74,13 @@ export default function ListingDetailScreen() {
       {/* Actions */}
       <View style={{ flexDirection: 'row', gap: 12, marginTop: 16 }}>
         <TouchableOpacity
-          onPress={() => (navigation as any).navigate('Chat', { otherUserId: item.userId })}
+          onPress={() => navigation.navigate('Chat' as any, { otherUserId: item.userId })}
           style={[styles.actionButton, { backgroundColor: colors.primary }]}
         >
           <Text style={[styles.actionText, { color: colors.textInverse }]}>DM Seller</Text>
         </TouchableOpacity>
         <TouchableOpacity
-          onPress={() => (navigation as any).navigate('UserProfile', { userId: item.userId })}
+          onPress={() => navigation.navigate('UserProfile' as any, { userId: item.userId })}
           style={[styles.actionButton, { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 }]}
         >
           <Text style={[styles.actionText, { color: colors.textPrimary }]}>View Profile</Text>

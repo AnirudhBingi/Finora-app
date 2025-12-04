@@ -1,32 +1,74 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, TextInput, ScrollView, Pressable, Alert, FlatList } from 'react-native';
+import React, { useState, useEffect, useCallback } from 'react';
+import { View, Text, TextInput, ScrollView, Pressable, Alert, FlatList, ActivityIndicator, Modal } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import { useUserStore } from '../state/useUserStore';
 import { useExpenseStore } from '../state/useExpenseStore';
-import { useChoreStore } from '../state/useChoreStore';
-import { User } from '../types';
-import { cn } from '../utils/cn';
+
+import { User, FriendRequest, Group } from '../types';
+
 import { importContactsAndMatch } from '../services/contactsService';
+import { 
+  BoldCard, 
+  BoldActionButton, 
+  BoldMetricCard, 
+  BoldQuickActionGrid,
+  TabBar
+} from '../components/UIComponents';
+import { useTheme } from '../context/ThemeContext';
+import TopBar from '../components/TopBar';
+import { RootStackParamList } from '../types';
+import { NativeStackNavigationProp, NativeStackScreenProps } from '@react-navigation/native-stack';
+
+type AddFriendScreenNavigationProp = NativeStackNavigationProp<RootStackParamList>;
+type RouteProps = NativeStackScreenProps<RootStackParamList, 'AddFriend'>;
+
+
+type NavigationProps = {
+  navigate: (screen: string, params?: any) => void;
+  goBack: () => void;
+  addListener: (event: string, callback: () => void) => () => void;
+};
 
 export default function AddFriendScreen() {
-  const navigation = useNavigation();
-  const insets = useSafeAreaInsets();
-  const { settings, friends, sendFriendRequest, searchUsers, getFriendshipStatus } = useUserStore();
-  const { expenses } = useExpenseStore();
-  const { chores } = useChoreStore();
-  const isDark = settings.theme === 'dark';
+  const navigation = useNavigation<NavigationProps>();
+  const route = useRoute() as any;
+  const { colors } = useTheme();
+  const { 
+    settings, 
+    friends, 
+    friendRequests,
+    currentUser,
+    sendFriendRequest, 
+    searchUsers, 
+    getFriendshipStatus,
+    acceptFriendRequest,
+    declineFriendRequest,
+    cancelFriendRequest,
+    removeFriend
+  } = useUserStore();
+
+  const { groups, addGroup, updateGroup, deleteGroup, loadGroupsFromFirebase } = useExpenseStore();
+
+  
+  // Enhanced friend request management
+  const pendingReceived = friendRequests.filter(r => r.status === 'pending' && r.toUserId === currentUser?.id).filter(Boolean);
+  const pendingSent = friendRequests.filter(r => r.status === 'pending' && r.fromUserId === currentUser?.id).filter(Boolean);
   
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<User[]>([]);
   const [loading, setLoading] = useState(false);
-  const [selectedTab, setSelectedTab] = useState<'discover' | 'invite' | 'contacts' | 'community'>('discover');
+  const [selectedTab, setSelectedTab] = useState<'discover' | 'invite' | 'friends' | 'groups' | 'contacts'>('discover');
   const [contactMatches, setContactMatches] = useState<User[]>([]);
   const [contactsLoading, setContactsLoading] = useState(false);
-  const [groupName, setGroupName] = useState('');
-  const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
-  const { groups, addGroup, updateGroup, deleteGroup } = useExpenseStore();
+  const [groupsLoading, setGroupsLoading] = useState(false);
+  const [editingGroup, setEditingGroup] = useState<Group | null>(null);
+  const [editGroupName, setEditGroupName] = useState('');
+  const [editGroupDescription, setEditGroupDescription] = useState('');
+  const [managingGroup, setManagingGroup] = useState<Group | null>(null);
+  const [selectedMembers, setSelectedMembers] = useState<string[]>([]);
+
+
 
   useEffect(() => {
     if (searchQuery.length >= 2) {
@@ -35,6 +77,35 @@ export default function AddFriendScreen() {
       setSearchResults([]);
     }
   }, [searchQuery]);
+
+  // Load groups when component mounts
+  useEffect(() => {
+    if (currentUser?.id) {
+      setGroupsLoading(true);
+      loadGroupsFromFirebase(currentUser.id).finally(() => setGroupsLoading(false));
+    }
+  }, [currentUser?.id]);
+
+  // Debug logging for groups data
+  useEffect(() => {
+    if (groups) {
+      console.log('🔍 Groups data:', groups);
+      console.log('🔍 Groups length:', groups.length);
+      console.log('🔍 Groups IDs:', groups.map(g => g?.id));
+    }
+  }, [groups]);
+
+  // Refresh groups when screen comes into focus
+  useEffect(() => {
+    const unsubscribe = navigation.addListener('focus', () => {
+      if (currentUser?.id) {
+        setGroupsLoading(true);
+        loadGroupsFromFirebase(currentUser.id).finally(() => setGroupsLoading(false));
+      }
+    });
+
+    return unsubscribe;
+  }, [navigation, currentUser?.id]);
 
   const performSearch = async () => {
     setLoading(true);
@@ -52,38 +123,113 @@ export default function AddFriendScreen() {
     try {
       await sendFriendRequest(userId, `Hi! I'd like to add you as a friend on BillChop.`);
       Alert.alert('Success!', 'Friend request sent successfully');
+      // Refresh search results to show updated status
       if (searchQuery.length >= 2) {
         performSearch();
       }
+      // Refresh contact matches if they exist
+      if (contactMatches.length > 0) {
+        const matches = await importContactsAndMatch();
+        setContactMatches(matches);
+      }
     } catch (error) {
-      Alert.alert('Error', 'Failed to send friend request');
+      Alert.alert('Error', 'Failed to send friend request. Please try again.');
     }
   };
 
-  const getFeatureCounts = () => {
-    const splitCount = expenses.filter(e => !e.isDraft).length;
-    const choreCount = chores.filter(c => c.status !== 'completed').length;
-    const rideCount = expenses.filter(e => e.category === 'transportation' && e.title.includes('🚗')).length;
-    const communityCount = friends.length;
-
-    return {
-      split: splitCount,
-      chores: choreCount,
-      rideshare: rideCount,
-      community: communityCount
-    };
+  const handleAcceptRequest = async (requestId: string) => {
+    try {
+      await acceptFriendRequest(requestId);
+      Alert.alert('Success!', 'Friend request accepted');
+    } catch (error) {
+      Alert.alert('Error', 'Failed to accept friend request');
+    }
   };
 
-  const handleNavigateToSplit = () => {
-    Alert.alert('Split Bills', 'Navigate to Split Bills feature');
+  const handleDeclineRequest = async (requestId: string) => {
+    try {
+      await declineFriendRequest(requestId);
+      Alert.alert('Success!', 'Friend request declined');
+    } catch (error) {
+      Alert.alert('Error', 'Failed to decline friend request');
+    }
   };
 
-  const handleNavigateToChores = () => {
-    Alert.alert('Chores', 'Navigate to Chores feature');
+  const handleCancelRequest = async (requestId: string) => {
+    try {
+      await cancelFriendRequest(requestId);
+      Alert.alert('Success!', 'Friend request cancelled');
+    } catch (error) {
+      Alert.alert('Error', 'Failed to cancel friend request');
+    }
   };
 
-  const handleNavigateToCommunity = () => {
-    Alert.alert('Community', 'Navigate to Community feature');
+  const handleUnfriend = async (friendId: string, friendName: string) => {
+    Alert.alert(
+      'Unfriend User',
+      `Are you sure you want to remove ${friendName} from your friends list?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { 
+          text: 'Unfriend', 
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await removeFriend(friendId);
+              Alert.alert('Success!', `${friendName} has been removed from your friends list`);
+              // The friends list will automatically update due to Zustand state management
+            } catch (error) {
+              Alert.alert('Error', 'Failed to remove friend. Please try again.');
+            }
+          }
+        }
+      ]
+    );
+  };
+
+
+
+
+
+  const handleNavigateToFriendRequests = () => {
+    navigation.navigate('FriendRequests');
+  };
+
+  const handleFriendRequestAction = async (requestId: string, action: 'accept' | 'decline' | 'cancel') => {
+    try {
+      switch (action) {
+        case 'accept':
+          await acceptFriendRequest(requestId);
+          Alert.alert('Success!', 'Friend request accepted');
+          // If opened for rideshare, auto-add as favorite rider
+          if (route?.params?.addAsFavoriteRider) {
+            try {
+              const request = friendRequests.find(r => r.id === requestId);
+              const newFriendId = request?.fromUserId === currentUser?.id ? request?.toUserId : request?.fromUserId;
+              const friend = friends.find(f => f.id === newFriendId);
+              if (friend) {
+                const { useRideLoggerStore } = await import('../state/useRideLoggerStore');
+                useRideLoggerStore.getState().addFavoriteRider({ id: friend.id, name: friend.name, rate: 0.5, rateType: 'per_mile', commonDestination: '' } as any);
+              }
+            } catch {}
+          }
+          // Refresh friends list when accepting a request
+          // The friends list will automatically update due to Zustand state management
+          break;
+        case 'decline':
+          await declineFriendRequest(requestId);
+          Alert.alert('Success!', 'Friend request declined');
+          break;
+        case 'cancel':
+          await cancelFriendRequest(requestId);
+          Alert.alert('Success!', 'Friend request cancelled');
+          break;
+      }
+      // Refresh the UI to show updated friend requests
+      // This will trigger a re-render with updated pendingReceived/pendingSent
+    } catch (error) {
+      Alert.alert('Error', `Failed to ${action} friend request. Please try again.`);
+    }
   };
 
   const handleCreateGroup = () => {
@@ -102,286 +248,453 @@ export default function AddFriendScreen() {
     Alert.alert('Add Chore', 'Create a new chore task');
   };
 
-  const renderFeatureCard = (title: string, description: string, icon: string, count: number, onPress: () => void) => (
-    <Pressable
-      onPress={onPress}
-      style={{
-        backgroundColor: isDark ? '#374151' : '#FFFFFF',
-        borderRadius: 12,
-        padding: 16,
-        marginBottom: 12,
-        borderWidth: 1,
-        borderColor: isDark ? '#4B5563' : '#E5E7EB',
-        flexDirection: 'row',
-        alignItems: 'center'
-      }}
+
+
+  const renderInviteMethod = (title: string, description: string, icon: keyof typeof Ionicons.glyphMap, onPress: () => void) => (
+    <BoldCard
+      color={colors.surface}
+      style={{ marginBottom: 12 }}
     >
-      <View style={{
-        width: 48,
-        height: 48,
-        borderRadius: 24,
-        backgroundColor: '#3B82F6',
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginRight: 12
-      }}>
-        <Ionicons name={icon as any} size={24} color="#FFFFFF" />
+      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+        <View style={{
+          width: 48,
+          height: 48,
+          borderRadius: 24,
+          backgroundColor: colors.success,
+          alignItems: 'center',
+          justifyContent: 'center',
+          marginRight: 12
+        }}>
+          <Ionicons name={icon} size={24} color="#FFFFFF" />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={{
+            fontSize: 16,
+            fontWeight: '600',
+            color: colors.textPrimary,
+            marginBottom: 4
+          }}>
+            {title}
+          </Text>
+          <Text style={{
+            fontSize: 14,
+            color: colors.textSecondary
+          }}>
+            {description}
+          </Text>
+        </View>
+        <Ionicons name="chevron-forward" size={20} color={colors.textSecondary} />
       </View>
-      <View style={{ flex: 1 }}>
-        <Text style={{
-          fontSize: 16,
-          fontWeight: '600',
-          color: isDark ? '#F9FAFB' : '#111827',
-          marginBottom: 4
-        }}>
-          {title}
-        </Text>
-        <Text style={{
-          fontSize: 14,
-          color: isDark ? '#9CA3AF' : '#6B7280',
-          marginBottom: 4
-        }}>
-          {description}
-        </Text>
-        <Text style={{
-          fontSize: 12,
-          color: '#3B82F6',
-          fontWeight: '500'
-        }}>
-          {count} active
-        </Text>
-      </View>
-      <Ionicons name="chevron-forward" size={20} color={isDark ? '#9CA3AF' : '#6B7280'} />
-    </Pressable>
+    </BoldCard>
   );
 
-  const renderInviteMethod = (title: string, description: string, icon: string, onPress: () => void) => (
-    <Pressable
-      onPress={onPress}
-      style={{
-        backgroundColor: isDark ? '#374151' : '#FFFFFF',
-        borderRadius: 12,
-        padding: 16,
-        marginBottom: 12,
-        borderWidth: 1,
-        borderColor: isDark ? '#4B5563' : '#E5E7EB',
-        flexDirection: 'row',
-        alignItems: 'center'
-      }}
-    >
-      <View style={{
-        width: 48,
-        height: 48,
-        borderRadius: 24,
-        backgroundColor: '#10B981',
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginRight: 12
-      }}>
-        <Ionicons name={icon as any} size={24} color="#FFFFFF" />
-      </View>
-      <View style={{ flex: 1 }}>
-        <Text style={{
-          fontSize: 16,
-          fontWeight: '600',
-          color: isDark ? '#F9FAFB' : '#111827',
-          marginBottom: 4
-        }}>
-          {title}
-        </Text>
-        <Text style={{
-          fontSize: 14,
-          color: isDark ? '#9CA3AF' : '#6B7280'
-        }}>
-          {description}
-        </Text>
-      </View>
-      <Ionicons name="chevron-forward" size={20} color={isDark ? '#9CA3AF' : '#6B7280'} />
-    </Pressable>
-  );
 
-  const renderCommunityFeature = (title: string, description: string, icon: string, onPress: () => void) => (
-    <Pressable
-      onPress={onPress}
-      style={{
-        backgroundColor: isDark ? '#374151' : '#FFFFFF',
-        borderRadius: 12,
-        padding: 16,
-        marginBottom: 12,
-        borderWidth: 1,
-        borderColor: isDark ? '#4B5563' : '#E5E7EB',
-        flexDirection: 'row',
-        alignItems: 'center'
-      }}
-    >
-      <View style={{
-        width: 48,
-        height: 48,
-        borderRadius: 24,
-        backgroundColor: '#8B5CF6',
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginRight: 12
-      }}>
-        <Ionicons name={icon as any} size={24} color="#FFFFFF" />
-      </View>
-      <View style={{ flex: 1 }}>
-        <Text style={{
-          fontSize: 16,
-          fontWeight: '600',
-          color: isDark ? '#F9FAFB' : '#111827',
-          marginBottom: 4
-        }}>
-          {title}
-        </Text>
-        <Text style={{
-          fontSize: 14,
-          color: isDark ? '#9CA3AF' : '#6B7280'
-        }}>
-          {description}
-        </Text>
-      </View>
-      <Ionicons name="chevron-forward" size={20} color={isDark ? '#9CA3AF' : '#6B7280'} />
-    </Pressable>
-  );
 
-  const renderGroupsManager = () => (
-    <View>
-      <Text style={{ fontSize: 18, fontWeight: '600', color: isDark ? '#F9FAFB' : '#111827', marginBottom: 16 }}>Groups</Text>
-      <View style={{ flexDirection: 'row', marginBottom: 12 }}>
-        <TextInput
-          placeholder={editingGroupId ? 'Rename group' : 'New group name'}
-          placeholderTextColor={isDark ? '#9CA3AF' : '#6B7280'}
-          value={groupName}
-          onChangeText={setGroupName}
-          style={{ flex: 1, backgroundColor: isDark ? '#374151' : '#F9FAFB', borderRadius: 12, padding: 12, color: isDark ? '#FFFFFF' : '#111827', borderWidth: 1, borderColor: isDark ? '#4B5563' : '#E5E7EB' }}
-        />
-        <Pressable
-          onPress={async () => {
-            if (!groupName.trim()) return;
-            if (editingGroupId) {
-              await updateGroup(editingGroupId, { name: groupName.trim() });
-              setEditingGroupId(null);
-              setGroupName('');
-              return;
-            }
-            await addGroup({ id: Date.now().toString(), name: groupName.trim(), members: [useUserStore.getState().currentUser?.id || ''], createdAt: new Date() } as any);
-            setGroupName('');
-          }}
-          style={{ marginLeft: 8, backgroundColor: '#3B82F6', borderRadius: 12, paddingHorizontal: 16, justifyContent: 'center' }}
-        >
-          <Text style={{ color: 'white', fontWeight: '600' }}>{editingGroupId ? 'Save' : 'Create'}</Text>
-        </Pressable>
-      </View>
-      {groups.length === 0 ? (
-        <Text style={{ color: isDark ? '#9CA3AF' : '#6B7280' }}>No groups yet</Text>
-      ) : (
-        groups.map(g => (
-          <View key={g.id} style={{ backgroundColor: isDark ? '#374151' : '#FFFFFF', borderRadius: 12, padding: 12, borderWidth: 1, borderColor: isDark ? '#4B5563' : '#E5E7EB', marginBottom: 8, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Text style={{ color: isDark ? '#F9FAFB' : '#111827', fontWeight: '600' }}>{g.name}</Text>
-            <View style={{ flexDirection: 'row', gap: 8 }}>
-              <Pressable onPress={() => { setEditingGroupId(g.id); setGroupName(g.name); }} style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 10, backgroundColor: '#2563EB33', borderWidth: 1, borderColor: '#2563EB' }}>
-                <Text style={{ color: '#2563EB', fontWeight: '600' }}>Edit</Text>
-              </Pressable>
-              <Pressable onPress={() => deleteGroup(g.id)} style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 10, backgroundColor: '#EF44441A', borderWidth: 1, borderColor: '#EF4444' }}>
-                <Text style={{ color: '#EF4444', fontWeight: '600' }}>Delete</Text>
-              </Pressable>
-            </View>
-          </View>
-        ))
-      )}
-    </View>
-  );
+
 
   const renderUserItem = ({ item }: { item: User }) => {
+    // Safety check for invalid user data
+    if (!item || !item.id) {
+      return null;
+    }
+    
     const friendshipStatus = getFriendshipStatus(item.id);
     
     let buttonText = 'Add Friend';
-    let buttonColor = '#3B82F6';
+    let buttonColor = colors.primary;
     let buttonDisabled = false;
     let buttonIcon: keyof typeof Ionicons.glyphMap = 'person-add';
 
     switch (friendshipStatus.status) {
       case 'friends':
         buttonText = 'Friends';
-        buttonColor = '#10B981';
+        buttonColor = colors.success;
         buttonDisabled = true;
         buttonIcon = 'checkmark-circle';
         break;
       case 'pending_sent':
         buttonText = 'Pending';
-        buttonColor = '#F59E0B';
+        buttonColor = colors.warning;
         buttonDisabled = true;
         buttonIcon = 'time';
         break;
       case 'pending_received':
         buttonText = 'Respond';
-        buttonColor = '#8B5CF6';
+        buttonColor = colors.accent;
         buttonIcon = 'mail';
         break;
     }
 
     return (
-      <View style={{
-        backgroundColor: isDark ? '#374151' : '#FFFFFF',
-        borderRadius: 12,
-        padding: 16,
-        marginBottom: 12,
-        borderWidth: 1,
-        borderColor: isDark ? '#4B5563' : '#E5E7EB',
-        flexDirection: 'row',
-        alignItems: 'center'
-      }}>
-        <View style={{
-          width: 48,
-          height: 48,
-          borderRadius: 24,
-          backgroundColor: '#3B82F6',
-          alignItems: 'center',
-          justifyContent: 'center',
-          marginRight: 12
-        }}>
-          <Text style={{ color: '#FFFFFF', fontWeight: 'bold', fontSize: 18 }}>
-            {item.name.charAt(0).toUpperCase()}
-          </Text>
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={{
-            fontSize: 16,
-            fontWeight: '600',
-            color: isDark ? '#F9FAFB' : '#111827',
-            marginBottom: 4
+      <BoldCard
+        color={colors.surface}
+        style={{ marginBottom: 12 }}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <View style={{
+            width: 48,
+            height: 48,
+            borderRadius: 24,
+            backgroundColor: colors.primary,
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginRight: 12
           }}>
-            {item.name}
-          </Text>
-          <Text style={{
-            fontSize: 14,
-            color: isDark ? '#9CA3AF' : '#6B7280'
-          }}>
-            {item.email}
-          </Text>
+            <Text style={{ color: '#FFFFFF', fontWeight: 'bold', fontSize: 18 }}>
+              {item.name && item.name.length > 0 ? item.name.charAt(0).toUpperCase() : '?'}
+            </Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={{
+              fontSize: 16,
+              fontWeight: '600',
+              color: colors.textPrimary,
+              marginBottom: 4
+            }}>
+              {item.name || 'Unknown User'}
+            </Text>
+            <Text style={{
+              fontSize: 14,
+              color: colors.textSecondary
+            }}>
+              {item.email || 'No email'}
+            </Text>
+          </View>
+          <Pressable
+            onPress={() => handleSendRequest(item.id)}
+            disabled={buttonDisabled}
+            style={{
+              paddingHorizontal: 12,
+              paddingVertical: 8,
+              borderRadius: 16,
+              backgroundColor: buttonDisabled ? colors.textTertiary : buttonColor,
+              alignItems: 'center',
+              justifyContent: 'center',
+              shadowColor: buttonColor,
+              shadowOffset: { width: 0, height: 2 },
+              shadowOpacity: 0.3,
+              shadowRadius: 4,
+              elevation: 3,
+              opacity: buttonDisabled ? 0.6 : 1,
+            }}
+          >
+            <Text style={{ color: 'white', fontWeight: '600', fontSize: 12 }}>
+              {buttonText}
+            </Text>
+          </Pressable>
         </View>
-        <Pressable
-          onPress={() => handleSendRequest(item.id)}
-          disabled={buttonDisabled}
-          style={{
-            backgroundColor: buttonColor,
-            borderRadius: 8,
-            paddingHorizontal: 16,
-            paddingVertical: 8,
-            opacity: buttonDisabled ? 0.6 : 1
-          }}
-        >
-          <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '500' }}>
-            {buttonText}
-          </Text>
-        </Pressable>
-      </View>
+      </BoldCard>
+    );
+  };
+
+  const handleEditGroup = (group: Group) => {
+    setEditingGroup(group);
+    setEditGroupName(group.name);
+    setEditGroupDescription(group.description || '');
+  };
+
+  const handleSaveGroupEdit = async () => {
+    if (!editingGroup || !editGroupName.trim()) return;
+    
+    try {
+      await updateGroup(editingGroup.id, {
+        name: editGroupName.trim(),
+        description: editGroupDescription.trim()
+      });
+      
+      Alert.alert('Success', 'Group updated successfully');
+      setEditingGroup(null);
+      setEditGroupName('');
+      setEditGroupDescription('');
+      
+      // Refresh groups
+      if (currentUser?.id) {
+        loadGroupsFromFirebase(currentUser.id);
+      }
+    } catch (error) {
+      Alert.alert('Error', 'Failed to update group. Please try again.');
+    }
+  };
+
+  const handleCancelGroupEdit = () => {
+    setEditingGroup(null);
+    setEditGroupName('');
+    setEditGroupDescription('');
+  };
+
+  const handleManageGroupMembers = (group: Group) => {
+    setManagingGroup(group);
+    setSelectedMembers([...group.members]);
+  };
+
+  const handleSaveGroupMembers = async () => {
+    if (!managingGroup) return;
+    
+    try {
+      await updateGroup(managingGroup.id, {
+        members: selectedMembers
+      });
+      
+      Alert.alert('Success', 'Group members updated successfully');
+      setManagingGroup(null);
+      setSelectedMembers([]);
+      
+      // Refresh groups
+      if (currentUser?.id) {
+        loadGroupsFromFirebase(currentUser.id);
+      }
+    } catch (error) {
+      Alert.alert('Error', 'Failed to update group members. Please try again.');
+    }
+  };
+
+  const handleCancelGroupMembers = () => {
+    setManagingGroup(null);
+    setSelectedMembers([]);
+  };
+
+  const toggleMember = (friendId: string) => {
+    setSelectedMembers(prev => 
+      prev.includes(friendId) 
+        ? prev.filter(id => id !== friendId)
+        : [...prev, friendId]
+    );
+  };
+
+  const renderFriendItem = ({ item }: { item: User }) => {
+    // Safety check for invalid user data
+    if (!item || !item.id) {
+      return null;
+    }
+    
+    return (
+      <BoldCard
+        color={colors.surface}
+        style={{ marginBottom: 12 }}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <View style={{
+            width: 48,
+            height: 48,
+            borderRadius: 24,
+            backgroundColor: colors.primary,
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginRight: 12
+          }}>
+            <Text style={{ color: '#FFFFFF', fontWeight: 'bold', fontSize: 18 }}>
+              {item.name && item.name.length > 0 ? item.name.charAt(0).toUpperCase() : '?'}
+            </Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={{
+              fontSize: 16,
+              fontWeight: '600',
+              color: colors.textPrimary,
+              marginBottom: 4
+            }}>
+              {item.name || 'Unknown User'}
+            </Text>
+            <Text style={{
+              fontSize: 14,
+              color: colors.textSecondary
+            }}>
+              {item.email || 'No email'}
+            </Text>
+          </View>
+          <View style={{ flexDirection: 'row', gap: 4 }}>
+            <Pressable
+              onPress={() => {
+                // Navigate to existing chat screen with this friend
+                try {
+                  navigation.navigate('Chat', { otherUserId: item.id });
+                } catch (e) {
+                  Alert.alert('Error', 'Unable to open chat.');
+                }
+              }}
+              style={{
+                width: 40,
+                height: 40,
+                borderRadius: 20,
+                backgroundColor: colors.info,
+                alignItems: 'center',
+                justifyContent: 'center',
+                shadowColor: colors.info,
+                shadowOffset: { width: 0, height: 2 },
+                shadowOpacity: 0.3,
+                shadowRadius: 4,
+                elevation: 3,
+              }}
+            >
+              <Ionicons name="chatbubble" size={18} color="white" />
+            </Pressable>
+            <Pressable
+              onPress={() => handleUnfriend(item.id, item.name || 'Unknown User')}
+              style={{
+                width: 40,
+                height: 40,
+                borderRadius: 20,
+                backgroundColor: colors.error,
+                alignItems: 'center',
+                justifyContent: 'center',
+                shadowColor: colors.error,
+                shadowOffset: { width: 0, height: 2 },
+                shadowOpacity: 0.3,
+                shadowRadius: 4,
+                elevation: 3,
+              }}
+            >
+              <Ionicons name="person-remove" size={18} color="white" />
+            </Pressable>
+          </View>
+        </View>
+      </BoldCard>
+    );
+  };
+
+  const renderGroupItem = ({ item }: { item: Group }) => {
+    // Safety check for invalid group data
+    if (!item || !item.id || !item.name) {
+      return null;
+    }
+    
+    const memberCount = item.members?.length || 0;
+    const isOwner = item.createdBy === currentUser?.id;
+    
+    return (
+      <BoldCard
+        color={colors.surface}
+        style={{ marginBottom: 12 }}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <View style={{
+            width: 48,
+            height: 48,
+            borderRadius: 24,
+            backgroundColor: colors.accent,
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginRight: 12
+          }}>
+            <Ionicons name="people-circle" size={24} color="#FFFFFF" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={{
+              fontSize: 16,
+              fontWeight: '600',
+              color: colors.textPrimary,
+              marginBottom: 4
+            }}>
+              {item.name}
+            </Text>
+            <Text style={{
+              fontSize: 14,
+              color: colors.textSecondary,
+              marginBottom: 4
+            }}>
+              {memberCount} member{memberCount !== 1 ? 's' : ''} • {item.type || 'other'}
+            </Text>
+            {item.description && (
+              <Text style={{
+                fontSize: 12,
+                color: colors.textTertiary,
+                marginBottom: 4
+              }}>
+                {item.description}
+              </Text>
+            )}
+            <Text style={{
+              fontSize: 11,
+              color: colors.textTertiary
+            }}>
+              Created {item.createdAt ? new Date(item.createdAt).toLocaleDateString() : 'Unknown date'}
+            </Text>
+          </View>
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            <Pressable
+              onPress={() => handleManageGroupMembers(item)}
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 18,
+                backgroundColor: colors.success,
+                alignItems: 'center',
+                justifyContent: 'center',
+                shadowColor: colors.success,
+                shadowOffset: { width: 0, height: 2 },
+                shadowOpacity: 0.3,
+                shadowRadius: 4,
+                elevation: 3,
+              }}
+            >
+              <Ionicons name="people" size={16} color="white" />
+            </Pressable>
+            <Pressable
+              onPress={() => handleEditGroup(item)}
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 18,
+                backgroundColor: colors.info,
+                alignItems: 'center',
+                justifyContent: 'center',
+                shadowColor: colors.info,
+                shadowOffset: { width: 0, height: 2 },
+                shadowOpacity: 0.3,
+                shadowRadius: 4,
+                elevation: 3,
+              }}
+            >
+              <Ionicons name="create" size={16} color="white" />
+            </Pressable>
+            {isOwner && (
+              <Pressable
+                onPress={() => {
+                  Alert.alert(
+                    'Delete Group',
+                    `Are you sure you want to delete "${item.name}"? This action cannot be undone.`,
+                    [
+                      { text: 'Cancel', style: 'cancel' },
+                      { 
+                        text: 'Delete', 
+                        style: 'destructive',
+                        onPress: async () => {
+                          try {
+                            await deleteGroup(item.id);
+                            Alert.alert('Success', `Group "${item.name}" has been deleted`);
+                          } catch (error) {
+                            Alert.alert('Error', 'Failed to delete group. Please try again.');
+                          }
+                        }
+                      }
+                    ]
+                  );
+                }}
+                style={{
+                  width: 36,
+                  height: 36,
+                  borderRadius: 18,
+                  backgroundColor: colors.error,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  shadowColor: colors.error,
+                  shadowOffset: { width: 0, height: 2 },
+                  shadowOpacity: 0.3,
+                  shadowRadius: 4,
+                  elevation: 3,
+                }}
+              >
+                <Ionicons name="trash" size={16} color="white" />
+              </Pressable>
+            )}
+          </View>
+        </View>
+      </BoldCard>
     );
   };
 
   const renderTabContent = () => {
-    const counts = getFeatureCounts();
+  
 
     switch (selectedTab) {
       case 'discover':
@@ -389,22 +702,24 @@ export default function AddFriendScreen() {
           <View>
             <TextInput
               placeholder="Search for friends by name or email"
-              placeholderTextColor={isDark ? '#9CA3AF' : '#6B7280'}
+              placeholderTextColor={colors.textTertiary}
               value={searchQuery}
               onChangeText={setSearchQuery}
               style={{
-                backgroundColor: isDark ? '#374151' : '#F9FAFB',
+                backgroundColor: colors.surface,
                 borderRadius: 12,
                 padding: 16,
                 fontSize: 16,
-                color: isDark ? '#FFFFFF' : '#111827',
-                marginBottom: 20
+                color: colors.textPrimary,
+                marginBottom: 20,
+                borderWidth: 1,
+                borderColor: colors.border
               }}
             />
             
             {loading ? (
               <View style={{ alignItems: 'center', padding: 20 }}>
-                <Text style={{ color: isDark ? '#9CA3AF' : '#6B7280' }}>Searching...</Text>
+                <Text style={{ color: colors.textSecondary }}>Searching...</Text>
               </View>
             ) : searchResults.length > 0 ? (
               <FlatList
@@ -415,13 +730,13 @@ export default function AddFriendScreen() {
               />
             ) : searchQuery.length >= 2 ? (
               <View style={{ alignItems: 'center', padding: 20 }}>
-                <Text style={{ color: isDark ? '#9CA3AF' : '#6B7280' }}>No users found</Text>
+                <Text style={{ color: colors.textSecondary }}>No users found</Text>
               </View>
             ) : (
               <View style={{ alignItems: 'center', padding: 20 }}>
-                <Ionicons name="search" size={48} color={isDark ? '#9CA3AF' : '#6B7280'} />
+                <Ionicons name="search" size={48} color={colors.textTertiary} />
                 <Text style={{ 
-                  color: isDark ? '#9CA3AF' : '#6B7280', 
+                  color: colors.textSecondary, 
                   fontSize: 16, 
                   marginTop: 12,
                   textAlign: 'center'
@@ -439,7 +754,7 @@ export default function AddFriendScreen() {
             <Text style={{
               fontSize: 18,
               fontWeight: '600',
-              color: isDark ? '#F9FAFB' : '#111827',
+              color: colors.textPrimary,
               marginBottom: 16
             }}>
               Invite Methods
@@ -449,28 +764,587 @@ export default function AddFriendScreen() {
               'Email Invite',
               'Send invitation via email',
               'mail',
-              () => Alert.alert('Email Invite', 'Email invite functionality coming soon')
+              async () => {
+                try {
+                  const { shareInvite } = await import('../services/inviteService');
+                  await shareInvite('email');
+                } catch {
+                  Alert.alert('Email Invite', 'Email not available on this device.');
+                }
+              }
             )}
             
             {renderInviteMethod(
               'SMS Invite',
               'Send invitation via text message',
               'chatbubble',
-              () => Alert.alert('SMS Invite', 'SMS invite functionality coming soon')
+              async () => {
+                try {
+                  const { shareInvite } = await import('../services/inviteService');
+                  await shareInvite('sms');
+                } catch {
+                  Alert.alert('SMS Invite', 'SMS not available on this device.');
+                }
+              }
             )}
             
             {renderInviteMethod(
               'Share Link',
               'Share your unique invite link',
               'share',
-              () => Alert.alert('Share Link', 'Share link functionality coming soon')
+              async () => {
+                try {
+                  const { shareInvite } = await import('../services/inviteService');
+                  await shareInvite('share');
+                } catch {
+                  Alert.alert('Share Link', 'Sharing is not available on this device.');
+                }
+              }
             )}
             
             {renderInviteMethod(
               'QR Code',
               'Generate QR code for easy sharing',
               'qr-code',
-              () => Alert.alert('QR Code', 'QR code functionality coming soon')
+              async () => {
+                try {
+                  const { openInviteQRCode } = await import('../services/inviteService');
+                  await openInviteQRCode(navigation as any);
+                } catch {
+                  Alert.alert('QR Code', 'Unable to generate QR code.');
+                }
+              }
+            )}
+          </View>
+        );
+
+      case 'friends':
+        return (
+          <View>
+            <Text style={{
+              fontSize: 18,
+              fontWeight: '600',
+              color: colors.textPrimary,
+              marginBottom: 16
+            }}>
+              Your Friends ({friends.length})
+            </Text>
+            
+            {friends.length > 0 ? (
+              <>
+                {/* Friends List */}
+                <FlatList
+                  data={friends}
+                  renderItem={renderFriendItem}
+                  keyExtractor={(item) => item.id}
+                  showsVerticalScrollIndicator={false}
+                  style={{ marginBottom: 24 }}
+                />
+                
+
+                
+
+              </>
+            ) : (
+              <View style={{ alignItems: 'center', padding: 40 }}>
+                <View style={{
+                  width: 80,
+                  height: 80,
+                  borderRadius: 40,
+                  backgroundColor: colors.surfaceVariant,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  marginBottom: 16
+                }}>
+                  <Ionicons name="people" size={40} color={colors.textTertiary} />
+                </View>
+                <Text style={{ 
+                  fontSize: 18,
+                  fontWeight: '600',
+                  color: colors.textPrimary, 
+                  marginBottom: 8,
+                  textAlign: 'center'
+                }}>
+                  No friends yet
+                </Text>
+                <Text style={{ 
+                  color: colors.textSecondary, 
+                  fontSize: 14, 
+                  marginBottom: 20,
+                  textAlign: 'center',
+                  lineHeight: 20
+                }}>
+                  Start building your network by discovering friends or importing contacts
+                </Text>
+              </View>
+            )}
+          </View>
+        );
+
+      case 'groups':
+        return (
+          <View>
+            <Text style={{
+              fontSize: 18,
+              fontWeight: '600',
+              color: colors.textPrimary,
+              marginBottom: 16
+            }}>
+              Manage Groups
+            </Text>
+            
+            {/* Quick Actions */}
+            <View style={{ 
+              flexDirection: 'row', 
+              gap: 12, 
+              marginBottom: 20,
+              justifyContent: 'center'
+            }}>
+              <Pressable
+                onPress={() => navigation.navigate('CreateGroup')}
+                style={{
+                  flex: 1,
+                  paddingHorizontal: 16,
+                  paddingVertical: 12,
+                  borderRadius: 20,
+                  backgroundColor: colors.primary,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  shadowColor: colors.primary,
+                  shadowOffset: { width: 0, height: 2 },
+                  shadowOpacity: 0.3,
+                  shadowRadius: 4,
+                  elevation: 3,
+                }}
+              >
+                <Text style={{ color: 'white', fontWeight: '600', fontSize: 14 }}>
+                  Create Group
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => setSelectedTab('friends')}
+                style={{
+                  flex: 1,
+                  paddingHorizontal: 16,
+                  paddingVertical: 12,
+                  borderRadius: 20,
+                  backgroundColor: colors.success,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  shadowColor: colors.success,
+                  shadowOffset: { width: 0, height: 2 },
+                  shadowOpacity: 0.3,
+                  shadowRadius: 4,
+                  elevation: 3,
+                }}
+              >
+                <Text style={{ color: 'white', fontWeight: '600', fontSize: 14 }}>
+                  Add Friends
+                </Text>
+              </Pressable>
+            </View>
+            
+
+
+            {/* Groups List */}
+            {groupsLoading ? (
+              <View style={{ alignItems: 'center', padding: 40 }}>
+                <ActivityIndicator size="large" color={colors.primary} />
+                <Text style={{ 
+                  color: colors.textSecondary, 
+                  fontSize: 14,
+                  marginTop: 16,
+                  textAlign: 'center'
+                }}>
+                  Loading groups...
+                </Text>
+              </View>
+            ) : groups && Array.isArray(groups) && groups.length > 0 ? (
+              <FlatList
+                data={groups.filter(group => group && group.id && group.name)}
+                renderItem={renderGroupItem}
+                keyExtractor={(item, index) => `${item.id}-${index}`}
+                showsVerticalScrollIndicator={false}
+              />
+            ) : (
+              <View style={{ alignItems: 'center', padding: 40 }}>
+                <View style={{
+                  width: 80,
+                  height: 80,
+                  borderRadius: 40,
+                  backgroundColor: colors.surfaceVariant,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  marginBottom: 16
+                }}>
+                  <Ionicons name="people-circle" size={40} color={colors.textTertiary} />
+                </View>
+                <Text style={{ 
+                  fontSize: 18,
+                  fontWeight: '600',
+                  color: colors.textPrimary, 
+                  marginBottom: 8,
+                  textAlign: 'center'
+                }}>
+                  No groups yet
+                </Text>
+                <Text style={{ 
+                  color: colors.textSecondary, 
+                  fontSize: 14,
+                  marginBottom: 20,
+                  textAlign: 'center',
+                  lineHeight: 20
+                }}>
+                  Create your first group to start sharing expenses and chores with friends
+                </Text>
+                <Pressable
+                  onPress={() => navigation.navigate('CreateGroup')}
+                  style={{
+                    paddingHorizontal: 16,
+                    paddingVertical: 10,
+                    borderRadius: 20,
+                    backgroundColor: colors.primary,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    shadowColor: colors.primary,
+                    shadowOffset: { width: 0, height: 2 },
+                    shadowOpacity: 0.3,
+                    shadowRadius: 4,
+                    elevation: 3,
+                  }}
+                >
+                  <Text style={{ color: 'white', fontWeight: '600', fontSize: 14 }}>
+                    Create Group
+                  </Text>
+                </Pressable>
+              </View>
+            )}
+
+            {/* Group Edit Modal */}
+            {editingGroup && (
+              <Modal
+                visible={true}
+                transparent={true}
+                animationType="slide"
+                onRequestClose={handleCancelGroupEdit}
+              >
+                <View style={{
+                  flex: 1,
+                  backgroundColor: 'rgba(0,0,0,0.5)',
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  padding: 20
+                }}>
+                  <View style={{
+                    backgroundColor: colors.surface,
+                    borderRadius: 16,
+                    padding: 24,
+                    width: '100%',
+                    maxWidth: 400,
+                    borderWidth: 1,
+                    borderColor: colors.border
+                  }}>
+                    <Text style={{
+                      fontSize: 20,
+                      fontWeight: '600',
+                      color: colors.textPrimary,
+                      marginBottom: 20,
+                      textAlign: 'center'
+                    }}>
+                      Edit Group
+                    </Text>
+                    
+                    <TextInput
+                      placeholder="Group name"
+                      placeholderTextColor={colors.textTertiary}
+                      value={editGroupName}
+                      onChangeText={setEditGroupName}
+                      style={{
+                        backgroundColor: colors.surfaceVariant,
+                        borderRadius: 12,
+                        padding: 16,
+                        fontSize: 16,
+                        color: colors.textPrimary,
+                        marginBottom: 16,
+                        borderWidth: 1,
+                        borderColor: colors.border
+                      }}
+                    />
+                    
+                    <TextInput
+                      placeholder="Description (optional)"
+                      placeholderTextColor={colors.textTertiary}
+                      value={editGroupDescription}
+                      onChangeText={setEditGroupDescription}
+                      multiline
+                      numberOfLines={3}
+                      style={{
+                        backgroundColor: colors.surfaceVariant,
+                        borderRadius: 12,
+                        padding: 16,
+                        fontSize: 16,
+                        color: colors.textPrimary,
+                        marginBottom: 24,
+                        borderWidth: 1,
+                        borderColor: colors.border,
+                        textAlignVertical: 'top'
+                      }}
+                    />
+                    
+                    <View style={{ flexDirection: 'row', gap: 12 }}>
+                      <Pressable
+                        onPress={handleCancelGroupEdit}
+                        style={{
+                          flex: 1,
+                          paddingVertical: 12,
+                          paddingHorizontal: 16,
+                          borderRadius: 12,
+                          backgroundColor: colors.surfaceVariant,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          borderWidth: 1,
+                          borderColor: colors.border
+                        }}
+                      >
+                        <Text style={{ color: colors.textSecondary, fontWeight: '600' }}>
+                          Cancel
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={handleSaveGroupEdit}
+                        style={{
+                          flex: 1,
+                          paddingVertical: 12,
+                          paddingHorizontal: 16,
+                          borderRadius: 12,
+                          backgroundColor: colors.primary,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          shadowColor: colors.primary,
+                          shadowOffset: { width: 0, height: 2 },
+                          shadowOpacity: 0.3,
+                          shadowRadius: 4,
+                          elevation: 3,
+                        }}
+                      >
+                        <Text style={{ color: 'white', fontWeight: '600' }}>
+                          Save
+                        </Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                </View>
+              </Modal>
+            )}
+
+            {/* Group Member Management Modal */}
+            {managingGroup && (
+              <Modal
+                visible={true}
+                transparent={true}
+                animationType="slide"
+                onRequestClose={handleCancelGroupMembers}
+              >
+                <View style={{
+                  flex: 1,
+                  backgroundColor: 'rgba(0,0,0,0.5)',
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  padding: 20
+                }}>
+                  <View style={{
+                    backgroundColor: colors.surface,
+                    borderRadius: 16,
+                    padding: 24,
+                    width: '100%',
+                    maxWidth: 400,
+                    maxHeight: '80%',
+                    borderWidth: 1,
+                    borderColor: colors.border
+                  }}>
+                    <Text style={{
+                      fontSize: 20,
+                      fontWeight: '600',
+                      color: colors.textPrimary,
+                      marginBottom: 20,
+                      textAlign: 'center'
+                    }}>
+                      Manage Members
+                    </Text>
+                    
+                    <Text style={{
+                      fontSize: 14,
+                      color: colors.textSecondary,
+                      marginBottom: 16,
+                      textAlign: 'center'
+                    }}>
+                      {managingGroup.name} • {selectedMembers.length} members
+                    </Text>
+
+                    {/* Current user (always included) */}
+                    <View style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      padding: 12,
+                      borderRadius: 12,
+                      marginBottom: 12,
+                      borderWidth: 2,
+                      borderColor: colors.primary,
+                      backgroundColor: colors.surfaceVariant
+                    }}>
+                      <View style={{
+                        width: 40,
+                        height: 40,
+                        borderRadius: 20,
+                        backgroundColor: colors.primary,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        marginRight: 12
+                      }}>
+                        <Text style={{ color: 'white', fontWeight: '600' }}>
+                          {currentUser?.name?.charAt(0) || 'Y'}
+                        </Text>
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{
+                          fontSize: 16,
+                          fontWeight: '500',
+                          color: colors.textPrimary
+                        }}>
+                          {currentUser?.name || 'You'} (Admin)
+                        </Text>
+                        <Text style={{
+                          fontSize: 12,
+                          color: colors.textSecondary
+                        }}>
+                          Group creator
+                        </Text>
+                      </View>
+                      <Ionicons name="checkmark-circle" size={24} color={colors.primary} />
+                    </View>
+
+                    {/* Friends list */}
+                    <ScrollView style={{ maxHeight: 200, marginBottom: 20 }}>
+                      {friends.length > 0 ? (
+                        friends.map(friend => (
+                          <Pressable
+                            key={friend.id}
+                            onPress={() => toggleMember(friend.id)}
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              padding: 12,
+                              borderRadius: 12,
+                              marginBottom: 8,
+                              borderWidth: 2,
+                              borderColor: selectedMembers.includes(friend.id) ? colors.primary : colors.border,
+                              backgroundColor: selectedMembers.includes(friend.id) ? 
+                                colors.surfaceVariant : colors.surface
+                            }}
+                          >
+                            <View style={{
+                              width: 40,
+                              height: 40,
+                              borderRadius: 20,
+                              backgroundColor: selectedMembers.includes(friend.id) ? colors.primary : colors.textTertiary,
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              marginRight: 12
+                            }}>
+                              <Text style={{ color: 'white', fontWeight: '600' }}>
+                                {friend.name?.charAt(0) || '?'}
+                              </Text>
+                            </View>
+                            <View style={{ flex: 1 }}>
+                              <Text style={{
+                                fontSize: 16,
+                                fontWeight: '500',
+                                color: colors.textPrimary
+                              }}>
+                                {friend.name || 'Unknown User'}
+                              </Text>
+                              <Text style={{
+                                fontSize: 12,
+                                color: colors.textSecondary
+                              }}>
+                                {friend.email || 'No email'}
+                              </Text>
+                            </View>
+                            <Ionicons
+                              name={selectedMembers.includes(friend.id) ? 
+                                "checkmark-circle" : "ellipse-outline"}
+                              size={24}
+                              color={colors.primary}
+                            />
+                          </Pressable>
+                        ))
+                      ) : (
+                        <View style={{
+                          padding: 20,
+                          alignItems: 'center',
+                          backgroundColor: colors.surfaceVariant,
+                          borderRadius: 12,
+                          borderWidth: 2,
+                          borderColor: colors.border,
+                          borderStyle: 'dashed'
+                        }}>
+                          <Ionicons name="person-add-outline" size={32} color={colors.textTertiary} />
+                          <Text style={{
+                            fontSize: 14,
+                            color: colors.textSecondary,
+                            marginTop: 8,
+                            textAlign: 'center'
+                          }}>
+                            No friends yet. Add friends first to include them in groups.
+                          </Text>
+                        </View>
+                      )}
+                    </ScrollView>
+                    
+                    <View style={{ flexDirection: 'row', gap: 12 }}>
+                      <Pressable
+                        onPress={handleCancelGroupMembers}
+                        style={{
+                          flex: 1,
+                          paddingVertical: 12,
+                          paddingHorizontal: 16,
+                          borderRadius: 12,
+                          backgroundColor: colors.surfaceVariant,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          borderWidth: 1,
+                          borderColor: colors.border
+                        }}
+                      >
+                        <Text style={{ color: colors.textSecondary, fontWeight: '600' }}>
+                          Cancel
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={handleSaveGroupMembers}
+                        style={{
+                          flex: 1,
+                          paddingVertical: 12,
+                          paddingHorizontal: 16,
+                          borderRadius: 12,
+                          backgroundColor: colors.primary,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          shadowColor: colors.primary,
+                          shadowOffset: { width: 0, height: 2 },
+                          shadowOpacity: 0.3,
+                          shadowRadius: 4,
+                          elevation: 3,
+                        }}
+                      >
+                        <Text style={{ color: 'white', fontWeight: '600' }}>
+                          Save
+                        </Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                </View>
+              </Modal>
             )}
           </View>
         );
@@ -481,7 +1355,7 @@ export default function AddFriendScreen() {
             <Text style={{
               fontSize: 18,
               fontWeight: '600',
-              color: isDark ? '#F9FAFB' : '#111827',
+              color: colors.textPrimary,
               marginBottom: 16
             }}>
               Import from Contacts
@@ -497,21 +1371,28 @@ export default function AddFriendScreen() {
                 }
               }}
               style={{
-                backgroundColor: '#10B981',
-                borderRadius: 12,
-                padding: 14,
+                paddingHorizontal: 20,
+                paddingVertical: 12,
+                borderRadius: 24,
+                backgroundColor: colors.success,
                 alignItems: 'center',
-                marginBottom: 16
+                justifyContent: 'center',
+                shadowColor: colors.success,
+                shadowOffset: { width: 0, height: 2 },
+                shadowOpacity: 0.3,
+                shadowRadius: 4,
+                elevation: 3,
+                alignSelf: 'center',
               }}
             >
-              <Text style={{ color: '#FFFFFF', fontWeight: '600' }}>
-                {contactsLoading ? 'Scanning contacts…' : 'Find friends from contacts'}
+              <Text style={{ color: 'white', fontWeight: '600', fontSize: 16 }}>
+                {contactsLoading ? 'Scanning…' : 'Import Contacts'}
               </Text>
             </Pressable>
 
             {contactMatches.length > 0 ? (
               <>
-                <Text style={{ color: isDark ? '#9CA3AF' : '#6B7280', marginBottom: 8 }}>
+                <Text style={{ color: colors.textSecondary, marginBottom: 8 }}>
                   Found {contactMatches.length} on BillChop
                 </Text>
                 <FlatList
@@ -522,148 +1403,57 @@ export default function AddFriendScreen() {
                 />
               </>
             ) : (
-              <>
-                <Text style={{
+              <View style={{ alignItems: 'center', padding: 40 }}>
+                <View style={{
+                  width: 80,
+                  height: 80,
+                  borderRadius: 40,
+                  backgroundColor: colors.surfaceVariant,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  marginBottom: 16
+                }}>
+                  <Ionicons name="person-add" size={40} color={colors.textTertiary} />
+                </View>
+                <Text style={{ 
                   fontSize: 18,
                   fontWeight: '600',
-                  color: isDark ? '#F9FAFB' : '#111827',
-                  marginVertical: 16
+                  color: colors.textPrimary, 
+                  marginBottom: 8,
+                  textAlign: 'center'
                 }}>
-                  Your Friends ({friends.length})
+                  No contacts imported yet
                 </Text>
-                {friends.length > 0 ? (
-                  <FlatList
-                    data={friends}
-                    renderItem={renderUserItem}
-                    keyExtractor={(item) => item.id}
-                    showsVerticalScrollIndicator={false}
-                  />
-                ) : (
-                  <View style={{ alignItems: 'center', padding: 20 }}>
-                    <Ionicons name="people" size={48} color={isDark ? '#9CA3AF' : '#6B7280'} />
-                    <Text style={{ 
-                      color: isDark ? '#9CA3AF' : '#6B7280', 
-                      fontSize: 16, 
-                      marginTop: 12,
-                      textAlign: 'center'
-                    }}>
-                      No friends yet. Start by importing contacts or discovering friends.
-                    </Text>
-                  </View>
-                )}
-              </>
+                <Text style={{ 
+                  color: colors.textSecondary, 
+                  fontSize: 14,
+                  marginBottom: 20,
+                  textAlign: 'center',
+                  lineHeight: 20
+                }}>
+                  Import your phone contacts to find friends who are already on BillChop
+                </Text>
+                <BoldActionButton
+                  title="Import Contacts"
+                  icon="people"
+                  color={colors.success}
+                  size="medium"
+                  onPress={async () => {
+                    setContactsLoading(true);
+                    try {
+                      const matches = await importContactsAndMatch();
+                      setContactMatches(matches);
+                    } finally {
+                      setContactsLoading(false);
+                    }
+                  }}
+                />
+              </View>
             )}
           </View>
         );
 
-      case 'community':
-        return (
-          <View>
-            <Text style={{
-              fontSize: 18,
-              fontWeight: '600',
-              color: isDark ? '#F9FAFB' : '#111827',
-              marginBottom: 16
-            }}>
-              Community Features
-            </Text>
-            
-            {renderFeatureCard(
-              'Split Bills',
-              'Manage shared expenses with friends',
-              'card',
-              counts.split,
-              handleNavigateToSplit
-            )}
-            
-            {renderFeatureCard(
-              'Chore Management',
-              'Assign and track household chores',
-              'checkmark-circle',
-              counts.chores,
-              handleNavigateToChores
-            )}
-            
-            {renderFeatureCard(
-              'Rideshare',
-              'Share rides and split transportation costs',
-              'car',
-              counts.rideshare,
-              handleNavigateToCommunity
-            )}
-            
-            {renderFeatureCard(
-              'Community Feed',
-              'Connect with your community',
-              'people',
-              counts.community,
-              handleNavigateToCommunity
-            )}
-            
-            <Text style={{
-              fontSize: 18,
-              fontWeight: '600',
-              color: isDark ? '#F9FAFB' : '#111827',
-              marginTop: 24,
-              marginBottom: 16
-            }}>
-              Quick Actions
-            </Text>
-            
-            {renderCommunityFeature(
-              'Create Group',
-              'Start a new expense group',
-              'people-circle',
-              handleCreateGroup
-            )}
-            
-            {renderCommunityFeature(
-              'Add Chore',
-              'Create a new chore task',
-              'add-circle',
-              handleAddChore
-            )}
-            
-            {renderCommunityFeature(
-              'Log Ride',
-              'Record a shared ride',
-              'car-sport',
-              handleCreateRide
-            )}
-            
-            {renderCommunityFeature(
-              'Scan Receipt',
-              'Quickly add expenses from receipts',
-              'camera',
-              handleReceiptScan
-            )}
-            
-            {renderCommunityFeature(
-              'View Split Bills',
-              'See all your shared expenses',
-              'list',
-              handleNavigateToSplit
-            )}
-            
-            {renderCommunityFeature(
-              'View Chores',
-              'Check your chore assignments',
-              'checkmark-done',
-              handleNavigateToChores
-            )}
-            
-            {renderCommunityFeature(
-              'Community Feed',
-              'Browse community posts',
-              'newspaper',
-              handleNavigateToCommunity
-            )}
 
-            {/* Groups Manager */}
-            <View style={{ height: 12 }} />
-            {renderGroupsManager()}
-          </View>
-        );
 
       default:
         return null;
@@ -671,80 +1461,117 @@ export default function AddFriendScreen() {
   };
 
   return (
-    <View style={{
-      flex: 1,
-      backgroundColor: isDark ? '#111827' : '#F9FAFB',
-      paddingTop: insets.top
-    }}>
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
       {/* Header */}
-      <View style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        padding: 20,
-        borderBottomWidth: 1,
-        borderBottomColor: isDark ? '#374151' : '#E5E7EB'
-      }}>
-        <Text style={{
-          fontSize: 24,
-          fontWeight: '700',
-          color: isDark ? '#F9FAFB' : '#111827'
-        }}>
-          Connect Friends
-        </Text>
-        <Pressable onPress={() => navigation.goBack()}>
-          <Ionicons name="close" size={24} color={isDark ? '#F9FAFB' : '#111827'} />
-        </Pressable>
-      </View>
+      <TopBar 
+        variant="screen"
+        title="Connect Friends" 
+        showBack={true}
+        showSettings={true}
+        rightIcon="search"
+        onRightPress={() => {/* Add search functionality */}}
+      />
 
-      {/* Tab Selector */}
-      <View style={{
-        flexDirection: 'row',
-        paddingHorizontal: 20,
-        paddingVertical: 12,
-        backgroundColor: isDark ? '#1F2937' : '#FFFFFF',
-        borderBottomWidth: 1,
-        borderBottomColor: isDark ? '#374151' : '#E5E7EB'
-      }}>
-        {([
-          { id: 'discover', label: '🔍 Discover', icon: 'search' },
-          { id: 'invite', label: '📤 Invite', icon: 'mail' },
-          { id: 'contacts', label: '👥 Contacts', icon: 'people' },
-          { id: 'community', label: '🏘️ Community', icon: 'home' }
-        ] as const).map(tab => (
-          <Pressable
-            key={tab.id}
-            style={{
-              flex: 1,
-              alignItems: 'center',
-              paddingVertical: 12,
-              paddingHorizontal: 8,
-              marginHorizontal: 4,
-              borderRadius: 8,
-              backgroundColor: selectedTab === tab.id ? '#3B82F6' : 'transparent'
-            }}
-            onPress={() => setSelectedTab(tab.id)}
-          >
-            <Text style={{
-              fontSize: 12,
-              fontWeight: '600',
-              color: selectedTab === tab.id ? '#FFFFFF' : (isDark ? '#9CA3AF' : '#6B7280'),
-              textAlign: 'center'
-            }}>
-              {tab.label}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
+      {/* Integrated Tab Navigation (standardized) */}
+        <TabBar
+          tabs={[
+            { key: 'discover', label: 'Discover', icon: 'search' },
+            { key: 'invite', label: 'Invite', icon: 'mail' },
+            { key: 'friends', label: 'Friends', icon: 'people' },
+            { key: 'groups', label: 'Groups', icon: 'people-circle' },
+            { key: 'contacts', label: 'Contacts', icon: 'person-add' }
+          ]}
+          activeTab={selectedTab}
+          onTabPress={(k) => setSelectedTab(k as typeof selectedTab)}
+          style={{ marginHorizontal: 16, marginTop: 8 }}
+        />
 
-      {/* Content */}
-      <ScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={{ padding: 20 }}
-        showsVerticalScrollIndicator={false}
-      >
+      {/* Content with proper padding */}
+      <View style={{ flex: 1, padding: 16 }}>
+        {/* Friend Requests Summary */}
+        {(pendingReceived.length > 0 || pendingSent.length > 0) && (
+          <View style={{
+            backgroundColor: colors.surface,
+            padding: 16,
+            borderRadius: 12,
+            marginBottom: 20,
+            borderWidth: 1,
+            borderColor: colors.border
+          }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <Text style={{
+                fontSize: 16,
+                fontWeight: '600',
+                color: colors.textPrimary
+              }}>
+                Friend Requests
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 6 }}>
+                <Pressable
+                  onPress={handleNavigateToFriendRequests}
+                  style={{
+                    paddingHorizontal: 12,
+                    paddingVertical: 8,
+                    borderRadius: 16,
+                    backgroundColor: colors.accent,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    shadowColor: colors.accent,
+                    shadowOffset: { width: 0, height: 2 },
+                    shadowOpacity: 0.3,
+                    shadowRadius: 4,
+                    elevation: 3,
+                  }}
+                >
+                  <Text style={{ color: 'white', fontWeight: '600', fontSize: 12 }}>View All</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => setSelectedTab('friends')}
+                  style={{
+                    paddingHorizontal: 12,
+                    paddingVertical: 8,
+                    borderRadius: 16,
+                    backgroundColor: colors.primary,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    shadowColor: colors.primary,
+                    shadowOffset: { width: 0, height: 2 },
+                    shadowOpacity: 0.3,
+                    shadowRadius: 4,
+                    elevation: 3,
+                  }}
+                >
+                  <Text style={{ color: 'white', fontWeight: '600', fontSize: 12 }}>Friends</Text>
+                </Pressable>
+              </View>
+            </View>
+            
+            <View style={{ flexDirection: 'row', gap: 16 }}>
+              {pendingReceived.length > 0 && (
+                <BoldMetricCard
+                  title="Received"
+                  value={pendingReceived.length.toString()}
+                  subtitle="Pending requests"
+                  color={colors.accent}
+                  icon="mail"
+                />
+              )}
+              {pendingSent.length > 0 && (
+                <BoldMetricCard
+                  title="Sent"
+                  value={pendingSent.length.toString()}
+                  subtitle="Waiting for response"
+                  color={colors.warning}
+                  icon="time"
+                />
+              )}
+            </View>
+          </View>
+        )}
+
+        {/* Content */}
         {renderTabContent()}
-      </ScrollView>
+      </View>
     </View>
   );
 }

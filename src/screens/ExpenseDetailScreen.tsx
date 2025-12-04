@@ -1,57 +1,293 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, Button } from 'react-native';
-import { RouteProp, useRoute } from '@react-navigation/native';
-import { RootStackParamList } from '../navigation/AppNavigator';
+import { View, Text, ScrollView, Alert, Pressable } from 'react-native';
+import { RouteProp, useRoute, useNavigation } from '@react-navigation/native';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import TopBar from '../components/TopBar';
+import { format } from 'date-fns';
+import { RootStackParamList } from '../types';
 import { useExpenseStore } from '../state/useExpenseStore';
-import { Expense } from '../types/index';
+import { useUserStore } from '../state/useUserStore';
+import { useTheme } from '../context/ThemeContext';
+// No flashy cards here; keep to simple containers
+import { Expense } from '../types';
 
 type ExpenseDetailRouteProp = RouteProp<RootStackParamList, 'ExpenseDetail'>;
+type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
 const ExpenseDetailScreen = () => {
   const route = useRoute<ExpenseDetailRouteProp>();
+  const navigation = useNavigation<NavigationProp>();
+  const insets = useSafeAreaInsets();
   const { expenseId } = route.params;
-  const { expenses } = useExpenseStore();
+  const { expenses, deleteExpense } = useExpenseStore();
+  const { currentUser, friends, groups } = useUserStore();
+  const { colors, isDark } = useTheme();
   const [expense, setExpense] = useState<Expense | null>(null);
+
+  // Safely convert Firestore Timestamp | string | number | Date to Date
+  const toDateSafe = (value: any): Date | null => {
+    if (!value) return null;
+    if (value instanceof Date) return isNaN(value.getTime()) ? null : value;
+    if (typeof value === 'number') { const d = new Date(value); return isNaN(d.getTime()) ? null : d; }
+    if (typeof value === 'string') { const d = new Date(value); return isNaN(d.getTime()) ? null : d; }
+    if (typeof value === 'object' && typeof value.toDate === 'function') {
+      try { const d = value.toDate(); return d instanceof Date && !isNaN(d.getTime()) ? d : null; } catch { return null; }
+    }
+    return null;
+  };
 
   useEffect(() => {
     const foundExpense = expenses.find(e => e.id === expenseId);
     setExpense(foundExpense || null);
   }, [expenseId, expenses]);
 
+  const handleEdit = () => {
+    if (expense) {
+      navigation.navigate('BillchopCreate', { editExpense: expense });
+    }
+  };
+
+  const handleDelete = () => {
+    if (!expense) return;
+
+    const amount = `$${expense.amount.toFixed(2)}`;
+    const category = expense.category.charAt(0).toUpperCase() + expense.category.slice(1);
+    const d = toDateSafe(expense.date);
+    const date = d ? format(d, 'MMM dd, yyyy') : '—';
+
+    Alert.alert(
+      'Delete Expense',
+      `Are you sure you want to delete this expense?\n\n"${expense.title}"\n${amount} • ${category}\n${date}\n\nThis will update all balances and cannot be undone.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await deleteExpense(expense.id);
+              navigation.goBack();
+            } catch (error) {
+              Alert.alert('Error', 'Failed to delete expense. Please try again.');
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const getCategoryIcon = (category: string) => {
+    const categoryIcons: { [key: string]: keyof typeof Ionicons.glyphMap } = {
+      food: 'restaurant',
+      transportation: 'car',
+      entertainment: 'game-controller',
+      shopping: 'bag',
+      utilities: 'flash',
+      rent: 'home',
+      healthcare: 'medical',
+      education: 'school',
+      travel: 'airplane',
+      other: 'ellipse',
+    };
+    return categoryIcons[category] || 'ellipse';
+  };
+
+  const getCategoryColor = (category: string) => {
+    const categoryColors: { [key: string]: string } = {
+      food: '#10B981',
+      transportation: '#3B82F6',
+      entertainment: '#8B5CF6',
+      shopping: '#F59E0B',
+      utilities: '#EF4444',
+      rent: '#6B7280',
+      healthcare: '#EC4899',
+      education: '#06B6D4',
+      travel: '#84CC16',
+      other: '#9CA3AF',
+    };
+    return categoryColors[category] || '#9CA3AF';
+  };
+
+  const getSplitMethodLabel = (method: string) => {
+    switch (method) {
+      case 'equal': return 'Split Equally';
+      case 'percentage': return 'By Percentage';
+      case 'custom': return 'Custom Amounts';
+      default: return 'Split Equally';
+    }
+  };
+
+  const getParticipantName = (userId: string) => {
+    if (userId === currentUser?.id) return currentUser.name || 'You';
+    const friend = friends.find(f => f.id === userId);
+    return friend?.name || 'Unknown User';
+  };
+
+  const getParticipantEmail = (userId: string) => {
+    if (userId === currentUser?.id) return currentUser.email || '';
+    const friend = friends.find(f => f.id === userId);
+    return friend?.email || '';
+  };
+
+  const getPayerName = (payerId: string) => {
+    if (payerId === currentUser?.id) return currentUser.name || 'You';
+    const friend = friends.find(f => f.id === payerId);
+    return friend?.name || 'Unknown User';
+  };
+
+  const getGroupName = (groupId?: string) => {
+    if (!groupId) return null;
+    const list = Array.isArray(groups) ? groups : [];
+    const group = list.find(g => g.id === groupId);
+    return group?.name || 'Unknown Group';
+  };
+
+  const calculateUserAmount = (userId: string) => {
+    if (!expense) return 0;
+    
+    if (expense.splitMethod === 'custom' && expense.splitAmounts) {
+      return expense.splitAmounts[userId] || 0;
+    } else if (expense.splitMethod === 'percentage' && expense.splitPercentages) {
+      const percentage = expense.splitPercentages[userId] || 0;
+      return (expense.amount * percentage) / 100;
+    } else {
+      return expense.amount / expense.splitBetween.length;
+    }
+  };
+
   if (!expense) {
-    return <View><Text>Expense not found</Text></View>;
+    return (
+      <View style={{ 
+        flex: 1, 
+        backgroundColor: isDark ? "#111827" : "#F3F4F6",
+        justifyContent: 'center',
+        alignItems: 'center',
+        padding: 20
+      }}>
+        <Ionicons name="alert-circle" size={64} color={colors.error} />
+        <Text style={{ 
+          fontSize: 18, 
+          fontWeight: '600', 
+          color: isDark ? "#FFFFFF" : "#111827",
+          marginTop: 16,
+          textAlign: 'center'
+        }}>
+          Expense not found
+        </Text>
+        <Text style={{ 
+          fontSize: 14, 
+          color: isDark ? "#9CA3AF" : "#6B7280",
+          marginTop: 8,
+          textAlign: 'center'
+        }}>
+          The expense you're looking for doesn't exist or has been deleted.
+        </Text>
+        <Pressable
+          onPress={() => navigation.goBack()}
+          style={{
+            marginTop: 24,
+            backgroundColor: '#3B82F6',
+            paddingVertical: 12,
+            paddingHorizontal: 16,
+            borderRadius: 10
+          }}
+        >
+          <Text style={{ color: 'white', fontWeight: '600', textAlign: 'center' }}>Go Back</Text>
+        </Pressable>
+      </View>
+    );
   }
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>{expense.title}</Text>
-      <View style={styles.card}>
-        <Text>Amount: {expense.amount} {expense.currency}</Text>
-        <Text>Category: {expense.category}</Text>
-        <Text>Date: {new Date(expense.date).toLocaleDateString()}</Text>
-      </View>
-      <Text style={styles.sectionTitle}>Description</Text>
-      <Text>{expense.description || 'No description'}</Text>
-      <Text style={styles.sectionTitle}>Split Between</Text>
-      <View>
-        {expense.splitBetween.map(id => (
-          <Text key={id}>User ID: {id}</Text> // Replace with name
-        ))}
-      </View>
-      <View style={styles.actions}>
-        <Button title="Edit" onPress={() => {}} />
-        <Button title="Delete" onPress={() => {}} />
-      </View>
+    <View style={{ flex: 1, backgroundColor: isDark ? '#111827' : '#F3F4F6' }}>
+      <TopBar
+        variant="finance"
+        title="Expense Details"
+        showBack={true}
+        showSettings={false}
+        showProfile={false}
+        showNotifications={false}
+      />
+
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16 }} showsVerticalScrollIndicator={false}>
+        {/* Summary */}
+        <View style={{
+          backgroundColor: isDark ? '#1F2937' : '#FFFFFF',
+          borderRadius: 12,
+          padding: 16,
+          marginBottom: 16,
+          borderWidth: 1,
+          borderColor: isDark ? '#374151' : '#E5E7EB'
+        }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <View style={{ flex: 1, paddingRight: 12 }}>
+              <Text style={{ fontSize: 18, fontWeight: '700', color: isDark ? '#FFFFFF' : '#111827' }}>{expense.title}</Text>
+              <Text style={{ fontSize: 14, color: isDark ? '#9CA3AF' : '#6B7280', marginTop: 4 }}>{expense.category}</Text>
+            </View>
+            <View style={{ alignItems: 'flex-end' }}>
+              <Text style={{ fontSize: 18, fontWeight: '700', color: isDark ? '#FFFFFF' : '#111827' }}>${expense.amount.toFixed(2)}</Text>
+              <Text style={{ fontSize: 12, color: isDark ? '#9CA3AF' : '#6B7280' }}>{(() => { const d2 = toDateSafe(expense.date); return d2 ? format(d2, 'MMM dd, yyyy') : '—'; })()}</Text>
+            </View>
+          </View>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 12 }}>
+            <Text style={{ fontSize: 12, color: isDark ? '#9CA3AF' : '#6B7280' }}>Paid by</Text>
+            <Text style={{ fontSize: 14, fontWeight: '600', color: isDark ? '#FFFFFF' : '#111827' }}>{getPayerName(expense.paidBy)}</Text>
+          </View>
+          {expense.groupId && (
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 8 }}>
+              <Text style={{ fontSize: 12, color: isDark ? '#9CA3AF' : '#6B7280' }}>Group</Text>
+              <Pressable onPress={() => navigation.navigate('GroupDetail', { groupId: expense.groupId, initialTab: 'expenses' })}>
+                <Text style={{ fontSize: 14, fontWeight: '600', color: '#3B82F6' }}>{getGroupName(expense.groupId)}</Text>
+              </Pressable>
+            </View>
+          )}
+        </View>
+
+        {/* Description */}
+        {expense.description ? (
+          <View style={{ backgroundColor: isDark ? '#1F2937' : '#FFFFFF', borderRadius: 12, padding: 16, marginBottom: 16, borderWidth: 1, borderColor: isDark ? '#374151' : '#E5E7EB' }}>
+            <Text style={{ fontSize: 14, color: isDark ? '#D1D5DB' : '#374151' }}>{expense.description}</Text>
+          </View>
+        ) : null}
+
+        {/* Split table */}
+        <View style={{ backgroundColor: isDark ? '#1F2937' : '#FFFFFF', borderRadius: 12, paddingVertical: 8, borderWidth: 1, borderColor: isDark ? '#374151' : '#E5E7EB' }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 8 }}>
+            <Text style={{ fontSize: 12, color: isDark ? '#9CA3AF' : '#6B7280' }}>Split Between ({expense.splitBetween.length})</Text>
+            <Text style={{ fontSize: 12, color: isDark ? '#9CA3AF' : '#6B7280' }}>{getSplitMethodLabel(expense.splitMethod)}</Text>
+          </View>
+          {expense.splitBetween.map((userId, index) => (
+            <View key={userId} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 10, borderTopWidth: index === 0 ? 1 : 1, borderTopColor: isDark ? '#374151' : '#F3F4F6' }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <View style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: '#3B82F6', alignItems: 'center', justifyContent: 'center', marginRight: 10 }}>
+                  <Text style={{ color: 'white', fontWeight: '700' }}>{getParticipantName(userId).charAt(0).toUpperCase()}</Text>
+                </View>
+                <View>
+                  <Text style={{ fontSize: 14, fontWeight: '600', color: isDark ? '#FFFFFF' : '#111827' }}>{getParticipantName(userId)}</Text>
+                  {!!getParticipantEmail(userId) && (
+                    <Text style={{ fontSize: 12, color: isDark ? '#9CA3AF' : '#6B7280' }}>{getParticipantEmail(userId)}</Text>
+                  )}
+                </View>
+              </View>
+              <Text style={{ fontSize: 14, fontWeight: '700', color: isDark ? '#FFFFFF' : '#111827' }}>${calculateUserAmount(userId).toFixed(2)}</Text>
+            </View>
+          ))}
+        </View>
+
+        {/* Actions */}
+        <View style={{ flexDirection: 'row', gap: 12, marginTop: 16 }}>
+          <Pressable onPress={handleEdit} style={{ flex: 1, backgroundColor: '#3B82F6', paddingVertical: 12, borderRadius: 10, alignItems: 'center' }}>
+            <Text style={{ color: 'white', fontWeight: '600' }}>Edit Expense</Text>
+          </Pressable>
+          <Pressable onPress={handleDelete} style={{ flex: 1, backgroundColor: '#EF4444', paddingVertical: 12, borderRadius: 10, alignItems: 'center' }}>
+            <Text style={{ color: 'white', fontWeight: '600' }}>Delete</Text>
+          </Pressable>
+        </View>
+      </ScrollView>
     </View>
   );
 };
-
-const styles = StyleSheet.create({
-  container: { flex: 1, padding: 16 },
-  title: { fontSize: 24, fontWeight: 'bold', marginBottom: 16 },
-  card: { padding: 16, backgroundColor: '#f0f0f0', borderRadius: 8, marginBottom: 16 },
-  sectionTitle: { fontSize: 18, fontWeight: 'bold', marginTop: 16, marginBottom: 8 },
-  actions: { flexDirection: 'row', justifyContent: 'space-around', marginTop: 24 },
-});
 
 export default ExpenseDetailScreen; 

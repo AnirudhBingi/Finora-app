@@ -24,6 +24,8 @@ export interface NotificationSettings {
     expenseUpdated: boolean;
     paymentReminder: boolean;
     weeklyReport: boolean;
+    splitRequestReceived: boolean;  // When added to a new split
+    itemAssigned: boolean;          // When items are assigned in item-based split
   };
   chores: {
     choreAssigned: boolean;
@@ -50,6 +52,12 @@ export interface NotificationSettings {
     paymentReceived: boolean;
     paymentRequest: boolean;
     settlementReminder: boolean;
+    reminderSent: boolean;          // When someone sends you a reminder
+    settlementConfirmed: boolean;   // When settlement is confirmed
+  };
+  templates: {
+    templateSaved: boolean;         // When you save a new template
+    templateSuggested: boolean;     // When system suggests a template
   };
   general: {
     sound: boolean;
@@ -89,7 +97,9 @@ const defaultSettings: NotificationSettings = {
     newExpense: true,
     expenseUpdated: true,
     paymentReminder: true,
-    weeklyReport: false
+    weeklyReport: false,
+    splitRequestReceived: true,
+    itemAssigned: true
   },
   chores: {
     choreAssigned: true,
@@ -115,7 +125,13 @@ const defaultSettings: NotificationSettings = {
   settlements: {
     paymentReceived: true,
     paymentRequest: true,
-    settlementReminder: true
+    settlementReminder: true,
+    reminderSent: true,
+    settlementConfirmed: true
+  },
+  templates: {
+    templateSaved: false,
+    templateSuggested: true
   },
   general: {
     sound: true,
@@ -229,6 +245,8 @@ export const useNotificationStore = create<NotificationState>()(
           case 'goal':
             return settings.goals[category as keyof typeof settings.goals] ?? true;
           case 'settlement':
+            return settings.settlements[category as keyof typeof settings.settlements] ?? true;
+          case 'reminder':
             return settings.settlements[category as keyof typeof settings.settlements] ?? true;
           default:
             return true;

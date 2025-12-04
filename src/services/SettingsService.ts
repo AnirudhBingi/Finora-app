@@ -11,7 +11,13 @@ export interface ProfileData {
   phoneNumber?: string;
   profilePicture?: string;
   bio?: string;
-  location?: {
+  // Enhanced fields
+  phone?: string;
+  location?: string; // Simple string for city/location
+  useCase?: 'personal' | 'roommate' | 'group' | 'business';
+  profileImage?: string | null;
+  // Legacy location field (keeping for backward compatibility)
+  detailedLocation?: {
     city: string;
     country: string;
     coordinates?: { latitude: number; longitude: number };
@@ -38,6 +44,16 @@ export interface NotificationSettings {
   marketingEmails: boolean;
 }
 
+export interface AccessibilitySettings {
+  fontScale: 'small' | 'medium' | 'large' | 'extra-large';
+  reduceMotion: boolean;
+  highContrast: boolean;
+  haptics: boolean;
+  screenReader: boolean;
+  largeText: boolean;
+  colorBlindSupport: boolean;
+}
+
 export interface ExportData {
   expenses: any[];
   chores: any[];
@@ -56,6 +72,19 @@ class SettingsService {
   // Profile Management
   async updateProfile(userId: string, profileData: ProfileData): Promise<boolean> {
     try {
+      // Enhanced input validation
+      if (!userId || !profileData) {
+        return false;
+      }
+
+      if (!profileData.name || profileData.name.trim().length < 2) {
+        return false;
+      }
+
+      if (!profileData.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(profileData.email)) {
+        return false;
+      }
+
       // Update profile in Firebase
       const userRef = doc(db, "users", userId);
       await updateDoc(userRef, sanitizeForFirestore(profileData));
@@ -85,6 +114,22 @@ class SettingsService {
   // Privacy Settings
   async updatePrivacySettings(userId: string, updates: Partial<PrivacySettings>): Promise<boolean> {
     try {
+      // Enhanced input validation
+      if (!userId) {
+        return false;
+      }
+
+      if (!updates || Object.keys(updates).length === 0) {
+        return false;
+      }
+
+      // Validate privacy settings values
+      const validKeys = ['shareExpenses', 'shareChores', 'shareBudgets', 'allowFriendRequests', 'showOnlineStatus', 'showInCommunityDirectory', 'allowSearchByEmailName'];
+      const invalidKeys = Object.keys(updates).filter(key => !validKeys.includes(key));
+      if (invalidKeys.length > 0) {
+        return false;
+      }
+
       const userRef = doc(db, "users", userId);
       await updateDoc(userRef, sanitizeForFirestore(updates));
 
@@ -370,6 +415,20 @@ class SettingsService {
   // Currency Management
   async updatePrimaryCurrency(userId: string, currency: string): Promise<boolean> {
     try {
+      // Enhanced input validation
+      if (!userId) {
+        return false;
+      }
+
+      if (!currency || currency.length !== 3) {
+        return false;
+      }
+
+      // Validate currency code format (uppercase letters only)
+      if (!/^[A-Z]{3}$/.test(currency)) {
+        return false;
+      }
+
       const userRef = doc(db, "users", userId);
       await updateDoc(
         userRef,
@@ -392,6 +451,23 @@ class SettingsService {
 
   async updateHomeCurrency(userId: string, currency: string): Promise<boolean> {
     try {
+      // Enhanced input validation
+      if (!userId) {
+        console.error("❌ UserId is required");
+        return false;
+      }
+
+      if (!currency || currency.length !== 3) {
+        console.error("❌ Valid 3-letter currency code is required");
+        return false;
+      }
+
+      // Validate currency code format (uppercase letters only)
+      if (!/^[A-Z]{3}$/.test(currency)) {
+        console.error("❌ Currency code must be 3 uppercase letters");
+        return false;
+      }
+
       const userRef = doc(db, "users", userId);
       await updateDoc(userRef, sanitizeForFirestore({ homeCurrency: currency }));
 
@@ -409,6 +485,23 @@ class SettingsService {
   // Language Management
   async updateLanguage(userId: string, language: string): Promise<boolean> {
     try {
+      // Enhanced input validation
+      if (!userId) {
+        console.error("❌ UserId is required");
+        return false;
+      }
+
+      if (!language || language.length < 2) {
+        console.error("❌ Valid language code is required");
+        return false;
+      }
+
+      // Validate language code format (lowercase letters only)
+      if (!/^[a-z]{2}(-[a-z]{2})?$/.test(language)) {
+        console.error("❌ Language code must be in format 'en' or 'en-US'");
+        return false;
+      }
+
       const userRef = doc(db, "users", userId);
       await updateDoc(
         userRef,
@@ -608,6 +701,174 @@ class SettingsService {
         communityUpdates: true,
         marketingEmails: false,
       };
+    }
+  }
+
+  // Accessibility Settings Management
+  async updateAccessibilitySettings(userId: string, settings: Partial<AccessibilitySettings>): Promise<boolean> {
+    try {
+      // Enhanced input validation
+      if (!userId) {
+        console.error("❌ UserId is required");
+        return false;
+      }
+
+      if (!settings || Object.keys(settings).length === 0) {
+        console.error("❌ No accessibility settings updates provided");
+        return false;
+      }
+
+      // Validate accessibility settings values
+      const validKeys = ['fontScale', 'reduceMotion', 'highContrast', 'haptics', 'screenReader', 'largeText', 'colorBlindSupport'];
+      const invalidKeys = Object.keys(settings).filter(key => !validKeys.includes(key));
+      if (invalidKeys.length > 0) {
+        console.error("❌ Invalid accessibility settings keys:", invalidKeys);
+        return false;
+      }
+
+      // Validate fontScale if provided
+      if (settings.fontScale && !['small', 'medium', 'large', 'extra-large'].includes(settings.fontScale)) {
+        console.error("❌ Invalid fontScale value");
+        return false;
+      }
+
+      const userRef = doc(db, "users", userId);
+      await updateDoc(
+        userRef,
+        sanitizeForFirestore({
+          "preferences.accessibility": settings,
+          accessibilitySettings: settings,
+        }),
+      );
+
+      // Update local storage
+      await AsyncStorage.setItem(`accessibility-${userId}`, JSON.stringify(settings));
+
+      console.log("✅ Accessibility settings updated successfully");
+      return true;
+    } catch (error) {
+      console.error("❌ Error updating accessibility settings:", error);
+      return false;
+    }
+  }
+
+  async getAccessibilitySettings(userId: string): Promise<AccessibilitySettings> {
+    try {
+      // Try to get from Firebase first
+      const userRef = doc(db, "users", userId);
+      const userDoc = await getDoc(userRef);
+
+      if (userDoc.exists()) {
+        const userData = userDoc.data();
+        const firebaseSettings = userData.accessibilitySettings || userData.preferences?.accessibility;
+
+        if (firebaseSettings) {
+          // Cache in local storage
+          await AsyncStorage.setItem(`accessibility-${userId}`, JSON.stringify(firebaseSettings));
+          return firebaseSettings;
+        }
+      }
+
+      // Fallback to local storage
+      const settings = await AsyncStorage.getItem(`accessibility-${userId}`);
+      if (settings) {
+        return JSON.parse(settings);
+      }
+
+      // Default accessibility settings
+      const defaultSettings: AccessibilitySettings = {
+        fontScale: 'medium',
+        reduceMotion: false,
+        highContrast: false,
+        haptics: true,
+        screenReader: false,
+        largeText: false,
+        colorBlindSupport: false,
+      };
+
+      // Save defaults to local storage
+      await AsyncStorage.setItem(`accessibility-${userId}`, JSON.stringify(defaultSettings));
+      return defaultSettings;
+    } catch (error) {
+      console.error("❌ Error getting accessibility settings:", error);
+
+      // Return default settings on error
+      return {
+        fontScale: 'medium',
+        reduceMotion: false,
+        highContrast: false,
+        haptics: true,
+        screenReader: false,
+        largeText: false,
+        colorBlindSupport: false,
+      };
+    }
+  }
+
+  // Theme Management
+  async updateTheme(userId: string, theme: 'light' | 'dark' | 'auto'): Promise<boolean> {
+    try {
+      // Enhanced input validation
+      if (!userId) {
+        console.error("❌ UserId is required");
+        return false;
+      }
+
+      if (!theme || !['light', 'dark', 'auto'].includes(theme)) {
+        console.error("❌ Valid theme is required (light, dark, or auto)");
+        return false;
+      }
+
+      const userRef = doc(db, "users", userId);
+      await updateDoc(
+        userRef,
+        sanitizeForFirestore({
+          "preferences.theme": theme,
+          theme: theme,
+        }),
+      );
+
+      // Update local storage
+      await AsyncStorage.setItem(`theme-${userId}`, theme);
+
+      console.log("✅ Theme updated successfully");
+      return true;
+    } catch (error) {
+      console.error("❌ Error updating theme:", error);
+      return false;
+    }
+  }
+
+  async getTheme(userId: string): Promise<'light' | 'dark' | 'auto'> {
+    try {
+      // Try to get from Firebase first
+      const userRef = doc(db, "users", userId);
+      const userDoc = await getDoc(userRef);
+
+      if (userDoc.exists()) {
+        const userData = userDoc.data();
+        const firebaseTheme = userData.theme || userData.preferences?.theme;
+
+        if (firebaseTheme && ['light', 'dark', 'auto'].includes(firebaseTheme)) {
+          // Cache in local storage
+          await AsyncStorage.setItem(`theme-${userId}`, firebaseTheme);
+          return firebaseTheme;
+        }
+      }
+
+      // Fallback to local storage
+      const theme = await AsyncStorage.getItem(`theme-${userId}`);
+      if (theme && ['light', 'dark', 'auto'].includes(theme)) {
+        return theme as 'light' | 'dark' | 'auto';
+      }
+
+      // Default theme
+      const defaultTheme: 'light' | 'dark' | 'auto' = 'light';
+      await AsyncStorage.setItem(`theme-${userId}`, defaultTheme);
+      return defaultTheme;
+    } catch (error) {
+      console.error("❌ Error getting theme:", error);
+      return 'light'; // Default fallback
     }
   }
 }

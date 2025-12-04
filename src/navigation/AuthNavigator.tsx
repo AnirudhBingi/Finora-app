@@ -1,18 +1,23 @@
 import React from 'react';
 import UnifiedLoginScreen from '../screens/UnifiedLoginScreen';
 import WelcomeOnboardingScreen from '../screens/WelcomeOnboardingScreen';
-import { View, Text, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { View } from 'react-native';
 import { useAuthStore } from '../state/useAuthStore';
+import { AuthSuccessCallback } from '../types';
+import FinoraLoadingCharacter from '../components/FinoraLoadingCharacter';
 
 interface AuthNavigatorProps {
-  onAuthSuccess: (user: any) => void;
+  onAuthSuccess: AuthSuccessCallback;
 }
 
 export default function AuthNavigator({ onAuthSuccess }: AuthNavigatorProps) {
-  const { onboardingCompleted, isLoading } = useAuthStore();
+  const { onboardingCompleted, isLoading, completeOnboarding } = useAuthStore();
 
-  // Show loading while checking auth state
-  if (isLoading) {
+  // console.log('🔐 AuthNavigator rendering:', { onboardingCompleted, isLoading });
+
+  // Only show loading during actual authentication, not during navigation
+  if (isLoading && !onboardingCompleted) {
+    // console.log('⏳ AuthNavigator showing animated Finora character...');
     return (
       <View style={{ 
         flex: 1, 
@@ -20,26 +25,32 @@ export default function AuthNavigator({ onAuthSuccess }: AuthNavigatorProps) {
         alignItems: 'center', 
         backgroundColor: '#667eea'
       }}>
-        <ActivityIndicator size="large" color="#FFFFFF" />
-        <Text style={{ color: 'white', fontSize: 16, marginTop: 16 }}>
-          Checking authentication...
-        </Text>
+        <FinoraLoadingCharacter 
+          size="medium" 
+          showText={false}
+        />
       </View>
     );
   }
 
-  // Show onboarding for new users
+  // Navigation logic:
+  // 1. If onboarding is not completed, show onboarding screen
+  // 2. If onboarding is completed, show login screen
+  
   if (!onboardingCompleted) {
+    // console.log('🎯 AuthNavigator showing WelcomeOnboardingScreen');
     return (
       <WelcomeOnboardingScreen 
         onComplete={() => {
-          console.log('🎉 Onboarding completed, user can now authenticate');
+          // console.log('🎉 Onboarding completed, user can now authenticate');
+          // Actually complete the onboarding process
+          completeOnboarding();
         }} 
       />
     );
   }
-
-  // Show login for users who completed onboarding
+  
+  // console.log('✅ AuthNavigator showing UnifiedLoginScreen');
   return (
     <UnifiedLoginScreen onAuthSuccess={onAuthSuccess} />
   );

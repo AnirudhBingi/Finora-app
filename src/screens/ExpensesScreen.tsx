@@ -1,948 +1,1358 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, Pressable, FlatList } from 'react-native';
+import { View, Text, ScrollView, Pressable, Alert, TextInput } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { RootStackParamList } from '../navigation/AppNavigator';
+import { RootStackParamList } from '../types';
 import { useUserStore } from '../state/useUserStore';
 import { useExpenseStore } from '../state/useExpenseStore';
-import GlassCard from '../components/GlassCard';
-import AnimatedButton from '../components/AnimatedButton';
-import { Expense, Group } from '../types';
-import { format } from 'date-fns';
-import { cn } from '../utils/cn';
-import { mockUsers, mockGroups, mockExpenses, mockChores, mockPersonalExpenses } from '../utils/mockData';
-import TopBar from '../components/TopBar';
+// import Animated, { FadeInUp } from 'react-native-reanimated';
+import { Group } from '../types';
+// import { format } from 'date-fns';
+
+// Import Bold Design System components - but use them intelligently
+import { useTheme } from '../context/ThemeContext';
+import { ListLayout } from '../components/EnhancedScreenLayout';
+import { SectionHeader, BoldCard, BoldMetricCard, BoldActionButton } from '../components/UIComponents';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
 export default function ExpensesScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<NavigationProp>();
-  const { currentUser, settings, friends } = useUserStore();
-  const { expenses, groups, addExpense, addGroup, getTotalOwed, getTotalOwing, getUserBalance, updateExpense, deleteExpense } = useExpenseStore();
+  const { currentUser, friends } = useUserStore();
+  const { expenses, groups, getTotalOwed, getTotalOwing, getDetailedUserBalance } = useExpenseStore();
   const [selectedTab, setSelectedTab] = useState<'balances' | 'groups' | 'friends'>('balances');
+  const [friendQuery, setFriendQuery] = useState('');
   
-  const isDark = settings.theme === 'dark';
+  const { colors } = useTheme();
   
   const filteredExpenses = expenses.filter(e => !e.isDraft);
-  const draftExpenses = expenses.filter(e => e.isDraft);
   
-  // Initialize mock data if needed
   useEffect(() => {
-    if (expenses.length === 0 && groups.length === 0) {
-      console.log('Initializing mock data...');
-      
-      // Set current user if not set
-      if (!currentUser) {
-        useUserStore.getState().setCurrentUser(mockUsers[0]);
-        
-        // Add friends
-        mockUsers.slice(1).forEach(user => {
-          useUserStore.getState().addFriend(user);
-        });
-      }
-      
-      // Add groups first
-      mockGroups.forEach(group => {
-        addGroup(group);
-      });
-      
-      // Add expenses
-      mockExpenses.forEach(expense => {
-        addExpense(expense);
-      });
-    }
+    // Remove mock data initialization to prevent conflicts with real authentication
+    // All data should come from Firebase and user authentication
   }, [expenses.length, groups.length, currentUser]);
   
-  // Debug: Log the data to see what's available
-  console.log('Total expenses:', expenses.length);
-  console.log('Filtered expenses:', filteredExpenses.length);
-  console.log('Groups:', groups.length);
-  console.log('Friends:', friends.length);
+  
 
-  const ExpenseItem = ({ expense }: { expense: Expense }) => {
-    const paidByUser = friends.find(f => f.id === expense.paidBy) || 
-                      (currentUser && currentUser.id === expense.paidBy ? currentUser : null) ||
-                      { id: expense.paidBy, name: 'Unknown User', email: '', createdAt: new Date() };
-    const group = expense.groupId ? groups.find(g => g.id === expense.groupId) : null;
-    
-    // Calculate split info with proper split method handling
-    const splitCount = expense.splitBetween.length;
-    let perPersonAmount = expense.amount / splitCount; // Default equal split
-    
-    // Handle different split methods
-    if (expense.splitMethod === 'custom' && expense.splitAmounts) {
-      perPersonAmount = expense.splitAmounts[currentUser?.id || ''] || 0;
-    } else if (expense.splitMethod === 'percentage' && expense.splitPercentages) {
-      const percentage = expense.splitPercentages[currentUser?.id || ''] || 0;
-      perPersonAmount = (expense.amount * percentage) / 100;
-    }
-    
-    const isCurrentUserPayer = currentUser?.id === expense.paidBy;
-    const isCurrentUserInSplit = currentUser ? expense.splitBetween.includes(currentUser.id) : false;
-    
-    // Determine expense source for better categorization
-    const getExpenseSource = () => {
-      if (expense.isRideShare) return 'Rideshare';
-      if (expense.groupId) return 'Group';
-      return 'Individual';
-    };
-    
-    const expenseSource = getExpenseSource();
+  
+
+  // Enhanced GroupItem component with collapsible details
+  const GroupItem = ({ group }: { group: Group }) => {
+    const [isExpanded, setIsExpanded] = useState(false); // Collapsed by default
+    const groupExpenses = expenses.filter(e => e.groupId === group.id && !e.isDraft);
+    const totalGroupAmount = groupExpenses.reduce((sum, e) => sum + e.amount, 0);
+    const groupMembers = friends.filter(f => group.members.includes(f.id));
     
     return (
-      <GlassCard className="mb-3">
-        <View className="flex-row items-start justify-between">
-          <View className="flex-1">
-            <View className="flex-row items-center justify-between mb-1">
-              <Text className={cn(
-                "font-semibold text-base",
-                isDark ? "text-white" : "text-gray-900"
-              )}>
-                {expense.title}
+      <BoldCard
+        color={colors.surface}
+        style={{ marginBottom: 12 }}
+      >
+        {/* Header - always visible, tappable to expand/collapse */}
+        <Pressable 
+          onPress={() => setIsExpanded(!isExpanded)}
+          style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
+        >
+          <View style={{ flex: 1, marginRight: 12 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <View style={{
+                width: 40,
+                height: 40,
+                borderRadius: 12,
+                backgroundColor: colors.info,
+                alignItems: 'center',
+                justifyContent: 'center',
+                marginRight: 12
+              }}>
+                <Ionicons name="people" size={20} color="white" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{
+                  fontSize: 16,
+                  fontWeight: '600',
+                  color: colors.textPrimary,
+                  marginBottom: 2
+                }}>
+                  {group.name}
+                </Text>
+                <Text style={{
+                  fontSize: 12,
+                  color: colors.textSecondary
+                }}>
+                  {groupMembers.length} members • {groupExpenses.length} bills
+                </Text>
+              </View>
+            </View>
+          </View>
+          
+          <Ionicons 
+            name={isExpanded ? "chevron-up" : "chevron-down"} 
+            size={20} 
+            color={colors.textTertiary} 
+          />
+        </Pressable>
+        
+        {/* Collapsible Details - hidden by default */}
+        {isExpanded && (
+          <View style={{ marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.border }}>
+            {/* Group Stats */}
+            <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
+              <Ionicons name="wallet" size={14} color={colors.textTertiary} />
+              <Text style={{
+                fontSize: 12,
+                color: colors.textTertiary,
+                marginLeft: 4
+              }}>
+                Total: ${totalGroupAmount.toFixed(2)}
               </Text>
-              <View className="flex-row items-center space-x-2">
-                <View className={cn(
-                  "px-2 py-1 rounded-full",
-                  expenseSource === 'Rideshare' ? "bg-purple-500/20" :
-                  expenseSource === 'Group' ? "bg-blue-500/20" : "bg-gray-500/20"
-                )}>
-                  <Text className={cn(
-                    "text-xs font-medium",
-                    expenseSource === 'Rideshare' ? "text-purple-500" :
-                    expenseSource === 'Group' ? "text-blue-500" : "text-gray-500"
-                  )}>
-                    {expenseSource}
-                  </Text>
+              <View style={{
+                backgroundColor: colors.surfaceVariant,
+                paddingHorizontal: 6,
+                paddingVertical: 2,
+                borderRadius: 8,
+                marginLeft: 8
+              }}>
+                <Text style={{
+                  fontSize: 10,
+                  color: colors.textSecondary,
+                  fontWeight: '500'
+                }}>
+                  {groupExpenses.length} expenses
+                </Text>
+              </View>
+            </View>
+
+            {/* Action Button */}
+            <BoldActionButton
+              title="View Group Details"
+              icon="arrow-forward"
+              variant="primary"
+              size="small"
+              fullWidth
+              onPress={() => navigation.navigate('GroupDetail', { groupId: group.id })}
+            />
+          </View>
+        )}
+      </BoldCard>
+    );
+  };
+
+  // Calculate balances for context-aware Settle Up button
+  const userId = currentUser?.id || '';
+  const totalOwedToYou = expenses
+    .filter(e => e.paidBy !== userId && e.splitBetween?.includes(userId))
+    .reduce((sum, e) => sum + (e.amount / (e.splitBetween?.length || 1)), 0);
+  const totalYouOwe = expenses
+    .filter(e => e.paidBy === userId && e.splitBetween?.some(id => id !== userId))
+    .reduce((sum, e) => sum + (e.amount / (e.splitBetween?.length || 1)), 0);
+  const netBalance = totalOwedToYou - totalYouOwe;
+
+  // Smart Context-Aware Quick Actions - Prioritized by actual usage patterns
+  // PRIMARY actions (always visible, large): Add Expense + Context-aware action
+  // SECONDARY actions (smaller grid): Common tasks
+  const primaryActions = [
+    {
+      title: "Add Expense",
+      subtitle: "Split a new bill",
+      icon: "add-circle" as keyof typeof Ionicons.glyphMap,
+      color: colors.primary,
+      onPress: () => navigation.navigate('BillchopCreate', { editExpense: undefined }),
+      isPrimary: true
+    },
+    // Context-aware: Show most relevant action based on user's balance state
+    totalYouOwe > 0 ? {
+      title: "Settle Up",
+      subtitle: `Pay $${totalYouOwe.toFixed(0)} you owe`,
+      icon: "swap-vertical" as keyof typeof Ionicons.glyphMap,
+      color: colors.error,
+      onPress: () => navigation.navigate('SettleUp'),
+      isPrimary: true,
+      badge: `$${totalYouOwe.toFixed(0)}`
+    } : totalOwedToYou > 0 ? {
+      title: "Collect Money",
+      subtitle: `Get $${totalOwedToYou.toFixed(0)} owed`,
+      icon: "cash" as keyof typeof Ionicons.glyphMap,
+      color: colors.success,
+      onPress: () => navigation.navigate('SettleUp'),
+      isPrimary: true,
+      badge: `$${totalOwedToYou.toFixed(0)}`
+    } : {
+      title: "Scan Receipt",
+      subtitle: "AI-powered bill splitting",
+      icon: "scan-circle" as keyof typeof Ionicons.glyphMap,
+      color: colors.accent,
+      onPress: () => navigation.navigate('ReceiptScan'),
+      isPrimary: true,
+      highlight: true, // Promote this unique feature
+      badge: "AI"
+    }
+  ];
+
+  const secondaryActions = [
+    {
+      title: "Scan Receipt",
+      subtitle: "✨ AI-powered",
+      icon: "scan-outline" as keyof typeof Ionicons.glyphMap,
+      color: colors.accent,
+      onPress: () => navigation.navigate('ReceiptScan'),
+      highlight: true
+    },
+    {
+      title: "History",
+      subtitle: `${filteredExpenses.length} bills`,
+      icon: "time-outline" as keyof typeof Ionicons.glyphMap,
+      color: "#06B6D4",
+      onPress: () => navigation.navigate('ExpenseHistory')
+    },
+    {
+      title: "More",
+      subtitle: "All options",
+      icon: "ellipsis-horizontal-circle" as keyof typeof Ionicons.glyphMap,
+      color: "#6B7280",
+      onPress: () => {
+        // Show action sheet with all options
+        Alert.alert(
+          'More Options',
+          'Choose an action',
+          [
+            { text: 'Add Friend', onPress: () => navigation.navigate('AddFriend') },
+            { text: 'Create Group', onPress: () => navigation.navigate('CreateGroup') },
+            { text: 'Export Data', onPress: () => {} },
+            { text: 'Settings', onPress: () => navigation.navigate('Settings') },
+            { text: 'Cancel', style: 'cancel' }
+          ]
+        );
+      }
+    }
+  ];
+
+  // Note: category icon helper removed (unused)
+
+  // Note: category color helper removed (unused)
+
+  return (
+    <ListLayout pageContext="Expenses" topBarType="split" topBarProps={{
+      showBalance: true,
+      showSettleUp: true,
+      currentBalance: getTotalOwed(currentUser?.id || '') - getTotalOwing(currentUser?.id || ''),
+      onSettleUpPress: () => navigation.navigate('SettleUp')
+    }}>
+
+
+      {/* Smart Quick Actions - Adaptive to user state */}
+      <View style={{ marginBottom: 20 }}>
+        <Text style={{
+          fontSize: 16,
+          fontWeight: '700',
+          color: colors.textPrimary,
+          marginBottom: 12
+        }}>
+          Quick Actions
+        </Text>
+        
+        {/* PRIMARY Actions - Large, prominent (Top Priority) */}
+        <View style={{ flexDirection: 'row', gap: 12, marginBottom: 12 }}>
+          {primaryActions.map((action, index) => (
+            <Pressable
+              key={index}
+              onPress={action.onPress}
+              style={{
+                flex: 1,
+                backgroundColor: action.color,
+                borderRadius: 16,
+                padding: 16,
+                minHeight: 100,
+                justifyContent: 'space-between',
+                shadowColor: action.color,
+                shadowOffset: { width: 0, height: 4 },
+                shadowOpacity: 0.3,
+                shadowRadius: 8,
+                elevation: 6,
+                borderWidth: action.highlight ? 2 : 0,
+                borderColor: action.highlight ? 'rgba(255, 255, 255, 0.5)' : 'transparent',
+              }}
+            >
+              {/* Icon with badge if present */}
+              <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' }}>
+                <View style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 20,
+                  backgroundColor: 'rgba(255, 255, 255, 0.25)',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}>
+                  <Ionicons name={action.icon} size={24} color="white" />
                 </View>
-                {isCurrentUserPayer && (
-                  <View className="px-2 py-1 bg-green-500/20 rounded-full">
-                    <Text className="text-xs font-medium text-green-500">YOU PAID</Text>
+                {action.badge && (
+                  <View style={{
+                    backgroundColor: 'rgba(255, 255, 255, 0.3)',
+                    paddingHorizontal: 8,
+                    paddingVertical: 4,
+                    borderRadius: 12,
+                  }}>
+                    <Text style={{
+                      fontSize: 11,
+                      fontWeight: '800',
+                      color: 'white',
+                    }}>
+                      {action.badge}
+                    </Text>
                   </View>
                 )}
               </View>
-            </View>
-            
-            {expense.description && (
-              <Text className={cn(
-                "text-sm opacity-70 mt-1",
-                isDark ? "text-white" : "text-gray-900"
-              )}>
-                {expense.description}
-              </Text>
-            )}
-            
-            {/* Split Information */}
-            <View className="flex-row items-center mt-2 mb-2">
-              <Ionicons name="people-outline" size={14} color={isDark ? "#9CA3AF" : "#6B7280"} />
-              <Text className={cn(
-                "text-xs ml-1 opacity-70",
-                isDark ? "text-white" : "text-gray-900"
-              )}>
-                Split {splitCount} ways • ${perPersonAmount.toFixed(2)} each
-              </Text>
-            </View>
-            
-            <View className="flex-row items-center flex-wrap mt-1">
-              <View className={cn(
-                "px-2 py-1 rounded-full mr-2 mb-1",
-                getCategoryColor(expense.category)
-              )}>
-                <Text className="text-xs font-medium text-white">
-                  {expense.category.toUpperCase()}
+              
+              {/* Title and subtitle */}
+              <View>
+                <Text style={{
+                  fontSize: 15,
+                  fontWeight: '700',
+                  color: 'white',
+                  marginBottom: 4,
+                }}>
+                  {action.title}
+                </Text>
+                <Text style={{
+                  fontSize: 12,
+                  color: 'rgba(255, 255, 255, 0.85)',
+                  lineHeight: 16,
+                }}>
+                  {action.subtitle}
                 </Text>
               </View>
-              
-              {group && (
-                <View className="px-2 py-1 bg-blue-500/20 rounded-full mr-2 mb-1">
-                  <Text className="text-xs font-medium text-blue-500">
-                    📍 {group.name}
-                  </Text>
-                </View>
-              )}
-              
-              {!isCurrentUserPayer && isCurrentUserInSplit && (
-                <View className="px-2 py-1 bg-orange-500/20 rounded-full mb-1">
-                  <Text className="text-xs font-medium text-orange-500">
-                    YOU OWE ${perPersonAmount.toFixed(2)}
-                  </Text>
-                </View>
-              )}
-            </View>
-            
-            <Text className={cn(
-              "text-xs opacity-60 mt-2",
-              isDark ? "text-white" : "text-gray-900"
-            )}>
-              Paid by {paidByUser?.name || 'Unknown'} • {format(new Date(expense.date), 'MMM dd, yyyy')}
-            </Text>
-          </View>
-          
-          <View className="items-end">
-            <Text className={cn(
-              "text-lg font-bold",
-              isDark ? "text-white" : "text-gray-900"
-            )}>
-              ${expense.amount.toFixed(2)}
-            </Text>
-            <Text className={cn(
-              "text-xs opacity-60",
-              isDark ? "text-white" : "text-gray-900"
-            )}>
-              {expense.currency}
-            </Text>
-            {isCurrentUserPayer && !isCurrentUserInSplit && (
-              <Text className="text-xs text-green-500 font-medium mt-1">
-                +${expense.amount.toFixed(2)}
-              </Text>
-            )}
-          </View>
-        </View>
-      </GlassCard>
-    );
-  };
-
-  const GroupItem = ({ group }: { group: Group }) => {
-    const groupExpenses = expenses.filter(e => e.groupId === group.id && !e.isDraft);
-    const totalAmount = groupExpenses.reduce((sum, expense) => sum + expense.amount, 0);
-    
-    // Calculate user's share and balance for this group
-    const userExpenses = groupExpenses.filter(e => e.paidBy === currentUser?.id);
-    const userPaidTotal = userExpenses.reduce((sum, expense) => sum + expense.amount, 0);
-    
-    const userOwedExpenses = groupExpenses.filter(e => 
-      currentUser && e.splitBetween.includes(currentUser.id)
-    );
-    const userOwesTotal = userOwedExpenses.reduce((sum, expense) => 
-      sum + (expense.amount / expense.splitBetween.length), 0
-    );
-    
-    const netBalance = userPaidTotal - userOwesTotal;
-    
-    return (
-      <Pressable onPress={() => navigation.navigate('GroupDetail', { groupId: group.id })}>
-        <GlassCard className="mb-2">
-          <View className="flex-row items-center justify-between">
-            <View className="flex-row items-center flex-1">
-              <View className={cn(
-                "w-10 h-10 rounded-lg items-center justify-center mr-3",
-                isDark ? "bg-blue-600" : "bg-blue-500"
-              )}>
-                <Ionicons name="home" size={20} color="white" />
-              </View>
-              <View className="flex-1">
-                <Text className={cn(
-                  "font-semibold text-base",
-                  isDark ? "text-white" : "text-gray-900"
-                )}>
-                  {group.name}
-                </Text>
-                <View className="flex-row items-center mt-1">
-                  <Text className={cn(
-                    "text-xs opacity-70 mr-3",
-                    isDark ? "text-white" : "text-gray-900"
-                  )}>
-                    {group.members.length} members
-                  </Text>
-                  <Text className={cn(
-                    "text-xs opacity-70",
-                    isDark ? "text-white" : "text-gray-900"
-                  )}>
-                    {groupExpenses.length} expenses
-                  </Text>
-                </View>
-              </View>
-            </View>
-            
-            <View className="items-end">
-              <Text className={cn(
-                "text-lg font-bold",
-                netBalance >= 0 ? "text-green-500" : "text-red-500"
-              )}>
-                ${Math.abs(netBalance).toFixed(2)}
-              </Text>
-              <Text className={cn(
-                "text-xs opacity-60",
-                isDark ? "text-white" : "text-gray-900"
-              )}>
-                {netBalance >= 0 ? 'Owed' : 'Owes'}
-              </Text>
-            </View>
-          </View>
-        </GlassCard>
-      </Pressable>
-    );
-  };
-
-  return (
-    <View 
-      className={cn(
-        "flex-1",
-        isDark ? "bg-gray-900" : "bg-gray-50"
-      )}
-    >
-      {/* Unified TopBar */}
-      <TopBar variant="screen" title="Split Bills" subtitle="AI-powered expense splitting & management" />
-      <View className="px-4 pb-4">
-        <View className="flex-row items-center justify-between mt-2 mb-4">
-          <View className="flex-row gap-2">
-            <Pressable
-              onPress={() => navigation.navigate('AddFriend')}
-              className={cn(
-                "px-3 py-2 rounded-lg items-center justify-center",
-                isDark ? "bg-blue-600" : "bg-blue-500"
-              )}
-            >
-              <Ionicons name="person-add" size={16} color="white" style={{ marginRight: 4 }} />
-              <Text className="text-white text-xs font-medium">Friends</Text>
             </Pressable>
-            
-            <AnimatedButton
-              title="Split"
-              size="sm"
-              icon={<Ionicons name="add" size={16} color="white" style={{ marginRight: 4 }} />}
-              onPress={() => navigation.navigate('SplitBill', { editExpense: undefined })}
-            />
-          </View>
+          ))}
         </View>
 
-        {/* Revolutionary Features Banner */}
-        <View style={{ 
-          backgroundColor: isDark ? '#1F2937' : '#FFFFFF',
-          borderRadius: 16,
-          padding: 16,
-          marginBottom: 16,
-          shadowColor: '#000',
-          shadowOffset: { width: 0, height: 2 },
-          shadowOpacity: 0.1,
-          shadowRadius: 8,
-          elevation: 3
-        }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
-            <Text style={{
-              fontSize: 16,
-              fontWeight: '600',
-              flex: 1,
-              color: isDark ? '#FFFFFF' : '#111827'
-            }}>
-              🚀 Revolutionary Features
-            </Text>
-            <Text style={{
-              fontSize: 12,
-              opacity: 0.6,
-              color: isDark ? '#FFFFFF' : '#111827'
-            }}>
-              Try our AI-powered tools
-            </Text>
-          </View>
-          <View style={{ flexDirection: 'row', gap: 12 }}>
+        {/* SECONDARY Actions - Compact grid (Easy access, not overwhelming) */}
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          {secondaryActions.map((action, index) => (
             <Pressable
-              onPress={() => navigation.navigate('SplitBill', { editExpense: undefined })}
+              key={index}
+              onPress={action.onPress}
               style={{
                 flex: 1,
-                backgroundColor: '#EF4444',
-                padding: 12,
+                backgroundColor: colors.surface,
                 borderRadius: 12,
-                alignItems: 'center'
+                padding: 12,
+                alignItems: 'center',
+                minHeight: 72,
+                borderWidth: 1,
+                borderColor: colors.border,
+                justifyContent: 'center',
               }}
             >
-              <Ionicons name="camera" size={20} color="white" />
-              <Text style={{ color: 'white', fontWeight: '500', fontSize: 11, marginTop: 4 }}>
-                📸 Smart Split
+              <Ionicons name={action.icon} size={20} color={action.color} />
+              <Text style={{
+                fontSize: 12,
+                fontWeight: '600',
+                color: colors.textPrimary,
+                marginTop: 6,
+                textAlign: 'center',
+              }}>
+                {action.title}
+              </Text>
+              <Text style={{
+                fontSize: 10,
+                color: colors.textSecondary,
+                marginTop: 2,
+                textAlign: 'center',
+              }}>
+                {action.subtitle}
               </Text>
             </Pressable>
-            
-            <Pressable
-              onPress={() => navigation.navigate('Analytics')}
-              style={{
-                flex: 1,
-                backgroundColor: '#8B5CF6',
-                padding: 12,
-                borderRadius: 12,
-                alignItems: 'center'
-              }}
-            >
-              <Ionicons name="analytics" size={20} color="white" />
-              <Text style={{ color: 'white', fontWeight: '500', fontSize: 11, marginTop: 4 }}>
-                🧠 AI Analytics
-              </Text>
-            </Pressable>
-            
-            <Pressable
-              onPress={() => navigation.navigate('ExpenseHistory')}
-              style={{
-                flex: 1,
-                backgroundColor: '#6366F1',
-                padding: 12,
-                borderRadius: 12,
-                alignItems: 'center'
-              }}
-            >
-              <Ionicons name="library" size={20} color="white" />
-              <Text style={{ color: 'white', fontWeight: '500', fontSize: 11, marginTop: 4 }}>
-                📜 Smart History
-              </Text>
-            </Pressable>
-          </View>
-        </View>
-
-        {/* Tab Selector */}
-        <View className="flex-row bg-gray-200/30 rounded-xl p-1">
-          <Pressable
-            className={cn(
-              "flex-1 py-2 rounded-lg items-center",
-              selectedTab === 'balances' && "bg-blue-500"
-            )}
-            onPress={() => setSelectedTab('balances')}
-          >
-            <Text className={cn(
-              "font-medium",
-              selectedTab === 'balances' ? "text-white" : isDark ? "text-white" : "text-gray-900"
-            )}>
-              Balances
-            </Text>
-          </Pressable>
-          <Pressable
-            className={cn(
-              "flex-1 py-2 rounded-lg items-center",
-              selectedTab === 'friends' && "bg-blue-500"
-            )}
-            onPress={() => setSelectedTab('friends')}
-          >
-            <Text className={cn(
-              "font-medium",
-              selectedTab === 'friends' ? "text-white" : isDark ? "text-white" : "text-gray-900"
-            )}>
-              Friends
-            </Text>
-          </Pressable>
-          <Pressable
-            className={cn(
-              "flex-1 py-2 rounded-lg items-center",
-              selectedTab === 'groups' && "bg-blue-500"
-            )}
-            onPress={() => setSelectedTab('groups')}
-          >
-            <Text className={cn(
-              "font-medium",
-              selectedTab === 'groups' ? "text-white" : isDark ? "text-white" : "text-gray-900"
-            )}>
-              Groups
-            </Text>
-          </Pressable>
+          ))}
         </View>
       </View>
 
-      {/* Overall Balance Summary */}
-      <View className="px-4 mb-4">
-        <GlassCard>
-          <View className="mb-4">
-            <Text className={cn(
-              "text-base font-medium",
-              isDark ? "text-white" : "text-gray-900"
-            )}>
-              Overall Balance
-            </Text>
-            <View className="flex-row items-baseline mt-2">
-              <Text className={cn(
-                "text-sm",
-                isDark ? "text-white" : "text-gray-900"
-              )}>
-                You {getTotalOwing(currentUser?.id || '', friends) > getTotalOwed(currentUser?.id || '', friends) ? 'owe' : 'are owed'} 
-              </Text>
-              <Text className={cn(
-                "text-2xl font-bold ml-2",
-                getTotalOwing(currentUser?.id || '', friends) > getTotalOwed(currentUser?.id || '', friends) ? "text-red-500" : "text-green-500"
-              )}>
-                ${Math.abs(getTotalOwed(currentUser?.id || '', friends) - getTotalOwing(currentUser?.id || '', friends)).toFixed(2)}
-              </Text>
-            </View>
-          </View>
-          
-          <View className="flex-row">
-            <View className="flex-1 items-center py-3 bg-green-500/10 rounded-l-xl">
-              <Text className={cn(
-                "text-xs opacity-70",
-                isDark ? "text-white" : "text-gray-900"
-              )}>
-                You are owed
-              </Text>
-              <Text className="text-lg font-bold text-green-500">
-                ${getTotalOwed(currentUser?.id || '', friends).toFixed(2)}
-              </Text>
-            </View>
-            <View className="flex-1 items-center py-3 bg-red-500/10 rounded-r-xl">
-              <Text className={cn(
-                "text-xs opacity-70",
-                isDark ? "text-white" : "text-gray-900"
-              )}>
-                You owe
-              </Text>
-              <Text className="text-lg font-bold text-red-500">
-                ${getTotalOwing(currentUser?.id || '', friends).toFixed(2)}
-              </Text>
-            </View>
-          </View>
-        </GlassCard>
+      {/* Tab Selector - simple, clean tabs without overwhelming styling */}
+      <View style={{ 
+        flexDirection: 'row', 
+        backgroundColor: colors.surfaceVariant, 
+        borderRadius: 12, 
+        padding: 4,
+        marginBottom: 16
+      }}>
+        <Pressable
+          style={{
+            flex: 1,
+            paddingVertical: 10,
+            borderRadius: 8,
+            alignItems: 'center',
+            backgroundColor: selectedTab === 'balances' ? colors.primary : 'transparent'
+          }}
+          onPress={() => setSelectedTab('balances')}
+        >
+          <Text style={{
+            fontSize: 14,
+            fontWeight: '600',
+            color: selectedTab === 'balances' ? 'white' : colors.textSecondary
+          }}>
+            Balances
+          </Text>
+        </Pressable>
+        <Pressable
+          style={{
+            flex: 1,
+            paddingVertical: 10,
+            borderRadius: 8,
+            alignItems: 'center',
+            backgroundColor: selectedTab === 'friends' ? colors.primary : 'transparent'
+          }}
+          onPress={() => setSelectedTab('friends')}
+        >
+          <Text style={{
+            fontSize: 14,
+            fontWeight: '600',
+            color: selectedTab === 'friends' ? 'white' : colors.textSecondary
+          }}>
+            Friends
+          </Text>
+        </Pressable>
+        <Pressable
+          style={{
+            flex: 1,
+            paddingVertical: 10,
+            borderRadius: 8,
+            alignItems: 'center',
+            backgroundColor: selectedTab === 'groups' ? colors.primary : 'transparent'
+          }}
+          onPress={() => setSelectedTab('groups')}
+        >
+          <Text style={{
+            fontSize: 14,
+            fontWeight: '600',
+            color: selectedTab === 'groups' ? 'white' : colors.textSecondary
+          }}>
+            Groups
+          </Text>
+        </Pressable>
       </View>
+
+      {/* Floating Action Button removed per design (primary Add Expense at top) */}
 
       {/* Content */}
       <ScrollView 
-        className="flex-1 px-4"
+        style={{ flex: 1, backgroundColor: colors.background }}
+        contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 12), paddingTop: 0 }}
         showsVerticalScrollIndicator={false}
       >
-        {/* Remove draft expenses demo - not needed for production */}
-
-        {/* Main Content */}
-        {selectedTab === 'balances' ? (
+        {/* Tab Content - Only show content for selected tab */}
+        {selectedTab === 'balances' && (
           <>
-            {/* Group Balances - Splitwise Style */}
-            {groups.map((group) => {
-              // Calculate group-specific balances ONLY from expenses in this group
-              const groupExpenses = expenses.filter(e => e.groupId === group.id && !e.isDraft);
-              if (groupExpenses.length === 0) return null;
+            {/* Quick Settle banner removed to avoid duplication. The top quick action remains. */}
+
+            {/* Compact Balance Cards - Scrollable on small screens */}
+            <View style={{ marginBottom: 24 }}>
+              <Text style={{
+                fontSize: 18,
+                fontWeight: '700',
+                color: colors.textPrimary,
+                marginBottom: 16,
+                letterSpacing: 0.3,
+              }}>
+                💰 Balance Overview
+              </Text>
               
-              // Calculate balances only from this group's expenses
-              const groupBalanceMap: { [userId: string]: number } = {};
-              
-              // Initialize all group members
-              group.members.forEach(memberId => {
-                groupBalanceMap[memberId] = 0;
-              });
-              
-              // Calculate balances from group expenses only
-              groupExpenses.forEach(expense => {
-                const { paidBy, splitBetween, amount, splitMethod, splitPercentages, splitAmounts } = expense;
+              {/* Three Cards in Horizontal ScrollView */}
+              <ScrollView 
+                horizontal 
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 8 }}
+                style={{ marginHorizontal: -16 }} // Negative margin to offset parent padding
+              >
+                <View style={{ width: 8 }} /> {/* Left padding spacer */}
+                {/* Overall Balance Card - Compact */}
+                <View style={{
+                  width: 140, // Fixed width for scrollable cards
+                  borderRadius: 12,
+                  padding: 16,
+                  backgroundColor: colors.surface,
+                  borderWidth: 2,
+                  borderColor: getTotalOwing(currentUser?.id || '', friends) > getTotalOwed(currentUser?.id || '', friends) ? colors.error : colors.success,
+                  shadowColor: getTotalOwing(currentUser?.id || '', friends) > getTotalOwed(currentUser?.id || '', friends) ? colors.error : colors.success,
+                  shadowOffset: { width: 0, height: 2 },
+                  shadowOpacity: 0.2,
+                  shadowRadius: 4,
+                  elevation: 4,
+                }}>
+                  <View style={{ alignItems: 'center' }}>
+                    <View style={{
+                      width: 32,
+                      height: 32,
+                      borderRadius: 16,
+                      backgroundColor: getTotalOwing(currentUser?.id || '', friends) > getTotalOwed(currentUser?.id || '', friends) ? colors.error : colors.success,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      marginBottom: 8,
+                    }}>
+                      <Ionicons 
+                        name={getTotalOwing(currentUser?.id || '', friends) > getTotalOwed(currentUser?.id || '', friends) ? 'trending-down' : 'trending-up'} 
+                        size={18} 
+                        color="white" 
+                      />
+                    </View>
+                    <Text style={{
+                      fontSize: 12,
+                      fontWeight: '600',
+                      color: colors.textSecondary,
+                      marginBottom: 4,
+                      textAlign: 'center',
+                    }}>
+                      Overall
+                    </Text>
+                    <Text style={{
+                      fontSize: 20,
+                      fontWeight: '800',
+                      color: getTotalOwing(currentUser?.id || '', friends) > getTotalOwed(currentUser?.id || '', friends) ? colors.error : colors.success,
+                      marginBottom: 4,
+                    }}>
+                      ${Math.abs(getTotalOwed(currentUser?.id || '', friends) - getTotalOwing(currentUser?.id || '', friends)).toFixed(2)}
+                    </Text>
+                    <Text style={{
+                      fontSize: 10,
+                      color: colors.textSecondary,
+                      textAlign: 'center',
+                    }}>
+                      {getTotalOwing(currentUser?.id || '', friends) > getTotalOwed(currentUser?.id || '', friends) ? 'You owe' : 'You\'re owed'}
+                    </Text>
+                  </View>
+                </View>
+
+                {/* You Are Owed Card - Compact */}
+                <View style={{
+                  width: 140, // Fixed width for scrollable cards
+                  borderRadius: 12,
+                  padding: 16,
+                  backgroundColor: colors.surface,
+                  borderWidth: 2,
+                  borderColor: colors.success,
+                  shadowColor: colors.success,
+                  shadowOffset: { width: 0, height: 2 },
+                  shadowOpacity: 0.2,
+                  shadowRadius: 4,
+                  elevation: 4,
+                }}>
+                  <View style={{ alignItems: 'center' }}>
+                    <View style={{
+                      width: 32,
+                      height: 32,
+                      borderRadius: 16,
+                      backgroundColor: colors.success,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      marginBottom: 8,
+                    }}>
+                      <Ionicons name="arrow-up" size={18} color="white" />
+                    </View>
+                    <Text style={{
+                      fontSize: 12,
+                      fontWeight: '600',
+                      color: colors.success,
+                      marginBottom: 4,
+                      textAlign: 'center',
+                    }}>
+                      Coming In
+                    </Text>
+                    <Text style={{
+                      fontSize: 20,
+                      fontWeight: '800',
+                      color: colors.success,
+                      marginBottom: 4,
+                    }}>
+                      ${getTotalOwed(currentUser?.id || '', friends).toFixed(2)}
+                    </Text>
+                    <Text style={{
+                      fontSize: 10,
+                      color: colors.textSecondary,
+                      textAlign: 'center',
+                    }}>
+                      From {friends.length} friends
+                    </Text>
+                  </View>
+                </View>
+
+                {/* You Owe Card - Compact */}
+                <View style={{
+                  width: 140, // Fixed width for scrollable cards
+                  borderRadius: 12,
+                  padding: 16,
+                  backgroundColor: colors.surface,
+                  borderWidth: 2,
+                  borderColor: colors.error,
+                  shadowColor: colors.error,
+                  shadowOffset: { width: 0, height: 2 },
+                  shadowOpacity: 0.2,
+                  shadowRadius: 4,
+                  elevation: 4,
+                }}>
+                  <View style={{ alignItems: 'center' }}>
+                    <View style={{
+                      width: 32,
+                      height: 32,
+                      borderRadius: 16,
+                      backgroundColor: colors.error,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      marginBottom: 8,
+                    }}>
+                      <Ionicons name="arrow-down" size={18} color="white" />
+                    </View>
+                    <Text style={{
+                      fontSize: 12,
+                      fontWeight: '600',
+                      color: colors.error,
+                      marginBottom: 4,
+                      textAlign: 'center',
+                    }}>
+                      Going Out
+                    </Text>
+                    <Text style={{
+                      fontSize: 20,
+                      fontWeight: '800',
+                      color: colors.error,
+                      marginBottom: 4,
+                    }}>
+                      ${getTotalOwing(currentUser?.id || '', friends).toFixed(2)}
+                    </Text>
+                    <Text style={{
+                      fontSize: 10,
+                      color: colors.textSecondary,
+                      textAlign: 'center',
+                    }}>
+                      To {friends.length} friends
+                    </Text>
+                  </View>
+                </View>
+                <View style={{ width: 8 }} /> {/* Right padding spacer */}
+              </ScrollView>
+            </View>
+
+            {/* Enhanced Group Balance Cards */}
+            {groups
+              .map(group => {
+                const groupExpenses = expenses.filter(e => e.groupId === group.id && !e.isDraft);
+                if (groupExpenses.length === 0) return null;
                 
-                // Calculate individual amounts based on split method
-                const individualAmounts: { [userId: string]: number } = {};
+                const groupBalanceMap: { [userId: string]: number } = {};
+                group.members.forEach(memberId => groupBalanceMap[memberId] = 0);
                 
-                if (splitMethod === 'percentage' && splitPercentages) {
-                  splitBetween.forEach(userId => {
-                    const percentage = splitPercentages[userId] || 0;
-                    individualAmounts[userId] = (amount * percentage) / 100;
-                  });
-                } else if (splitMethod === 'custom' && splitAmounts) {
-                  splitBetween.forEach(userId => {
-                    individualAmounts[userId] = splitAmounts[userId] || 0;
-                  });
-                } else {
-                  // Default to equal split
-                  const splitAmount = amount / splitBetween.length;
-                  splitBetween.forEach(userId => {
-                    individualAmounts[userId] = splitAmount;
-                  });
-                }
-                
-                // Apply the calculated amounts to group balances
-                splitBetween.forEach(splitterId => {
-                  if (splitterId !== paidBy) {
-                    const owedAmount = individualAmounts[splitterId];
-                    // Splitter owes money to payer
-                    groupBalanceMap[splitterId] -= owedAmount;
-                    // Payer is owed money from splitter
-                    groupBalanceMap[paidBy] += owedAmount;
-                  }
-                });
-              });
-              
-              // Get current user's group balance
-              const currentUserGroupBalance = groupBalanceMap[currentUser?.id || ''] || 0;
-              
-              // Get other members with non-zero balances
-              const groupMemberBalances = group.members
-                .filter(memberId => memberId !== currentUser?.id && groupBalanceMap[memberId] !== 0)
-                .map(memberId => {
-                  const memberBalance = groupBalanceMap[memberId];
-                  // If current user is owed money (positive balance) and member owes money (negative balance)
-                  // OR if current user owes money (negative balance) and member is owed money (positive balance)
-                  const relevantBalance = (currentUserGroupBalance > 0 && memberBalance < 0) ? Math.abs(memberBalance) :
-                                        (currentUserGroupBalance < 0 && memberBalance > 0) ? -Math.abs(memberBalance) : 0;
+                groupExpenses.forEach(expense => {
+                  const { paidBy, splitBetween, amount, splitMethod, splitPercentages, splitAmounts } = expense;
+                  const individualAmounts: { [userId: string]: number } = {};
                   
-                  return {
-                    memberId,
-                    netBalance: relevantBalance,
-                    member: friends.find(f => f.id === memberId) || { id: memberId, name: 'Unknown', email: '', createdAt: new Date() }
-                  };
-                })
-                .filter(item => item.netBalance !== 0);
-              
-              if (currentUserGroupBalance === 0 && groupMemberBalances.length === 0) return null;
+                  if (splitMethod === 'percentage' && splitPercentages) {
+                    splitBetween.forEach(userId => {
+                      const percentage = splitPercentages[userId] || 0;
+                      individualAmounts[userId] = (amount * percentage) / 100;
+                    });
+                  } else if (splitMethod === 'custom' && splitAmounts) {
+                    splitBetween.forEach(userId => {
+                      individualAmounts[userId] = splitAmounts[userId] || 0;
+                    });
+                  } else {
+                    const splitAmount = amount / splitBetween.length;
+                    splitBetween.forEach(userId => {
+                      individualAmounts[userId] = splitAmount;
+                    });
+                  }
+                  
+                  splitBetween.forEach(splitterId => {
+                    if (splitterId !== paidBy) {
+                      const owedAmount = individualAmounts[splitterId];
+                      groupBalanceMap[splitterId] -= owedAmount;
+                      groupBalanceMap[paidBy] += owedAmount;
+                    }
+                  });
+                });
+                
+                const currentUserGroupBalance = groupBalanceMap[currentUser?.id || ''] || 0;
+                const groupMemberBalances = group.members
+                  .filter(memberId => memberId !== currentUser?.id && groupBalanceMap[memberId] !== 0)
+                  .map(memberId => {
+                    const memberBalance = groupBalanceMap[memberId];
+                    const relevantBalance = (currentUserGroupBalance > 0 && memberBalance < 0) ? Math.abs(memberBalance) :
+                                          (currentUserGroupBalance < 0 && memberBalance > 0) ? -Math.abs(memberBalance) : 0;
+                    const member = friends.find(f => f.id === memberId) || 
+                                  (currentUser?.id === memberId ? currentUser : null) ||
+                                  { id: memberId, name: 'Unknown User', email: '' };
+                    return { memberId, netBalance: relevantBalance, member };
+                  })
+                  .filter(item => item.netBalance !== 0);
+                
+                return {
+                  group,
+                  currentUserGroupBalance,
+                  groupMemberBalances,
+                  groupExpenses
+                };
+              })
+              .filter(item => item !== null)
+              .sort((a, b) => Math.abs(b!.currentUserGroupBalance) - Math.abs(a!.currentUserGroupBalance)) // Sort by highest balance
+              .map((item, index) => {
+                const { group, currentUserGroupBalance, groupMemberBalances, groupExpenses } = item!;
               
               return (
-                <GlassCard key={group.id} className="mb-4">
+                <View key={`${group.id}-${index}`} style={{
+                  backgroundColor: colors.surface,
+                  borderRadius: 16,
+                  padding: 16,
+                  marginBottom: 16,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  shadowColor: '#000',
+                  shadowOffset: { width: 0, height: 2 },
+                  shadowOpacity: 0.1,
+                  shadowRadius: 4,
+                  elevation: 3,
+                }}>
+                  {/* Group Header */}
                   <Pressable
-                    onPress={() => navigation.navigate('SettleUp', { groupId: group.id })}
-                    className="flex-row items-center mb-4"
+                    onPress={() => navigation.navigate('GroupDetail', { groupId: group.id })}
+                    style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 16 }}
                   >
-                    <View className="w-12 h-12 bg-blue-500 rounded-xl items-center justify-center mr-3">
+                    <View style={{
+                      width: 48,
+                      height: 48,
+                      borderRadius: 24,
+                      backgroundColor: colors.info,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      marginRight: 12,
+                      shadowColor: colors.info,
+                      shadowOffset: { width: 0, height: 2 },
+                      shadowOpacity: 0.3,
+                      shadowRadius: 4,
+                      elevation: 4,
+                    }}>
                       <Ionicons name="people" size={24} color="white" />
                     </View>
-                    <View className="flex-1">
-                      <Text className={cn(
-                        "font-bold text-lg",
-                        isDark ? "text-white" : "text-gray-900"
-                      )}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{
+                        fontSize: 18,
+                        fontWeight: '700',
+                        color: colors.textPrimary,
+                        marginBottom: 4
+                      }}>
                         {group.name}
                       </Text>
-                      <View className="flex-row items-center mt-1">
-                        <Text className={cn(
-                          "text-sm opacity-70 mr-4",
-                          isDark ? "text-white" : "text-gray-900"
-                        )}>
-                          {currentUserGroupBalance === 0 ? 'All settled' : 
-                           currentUserGroupBalance > 0 ? 'You are owed' : 'You owe'}
+                      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                      <View style={{
+                        width: 6,
+                        height: 6,
+                        borderRadius: 3,
+                        backgroundColor: groupMemberBalances.length > 0 ? colors.error : colors.success,
+                        marginRight: 6,
+                      }} />
+                        <Text style={{
+                          fontSize: 13,
+                          color: colors.textSecondary,
+                          fontWeight: '500',
+                        }}>
+                          {groupMemberBalances.length > 0 ? 
+                            `${groupMemberBalances.length} outstanding balance${groupMemberBalances.length > 1 ? 's' : ''}` : 
+                            'All settled up!'
+                          }
                         </Text>
-                        <Text className={cn(
-                          "font-bold text-lg",
-                          currentUserGroupBalance === 0 ? "text-gray-500" :
-                          currentUserGroupBalance > 0 ? "text-green-500" : "text-red-500"
-                        )}>
+                      </View>
+                    </View>
+                    <View style={{ alignItems: 'flex-end' }}>
+                      <View style={{
+                        backgroundColor: currentUserGroupBalance > 0 ? colors.success : currentUserGroupBalance < 0 ? colors.error : colors.textTertiary,
+                        paddingHorizontal: 12,
+                        paddingVertical: 6,
+                        borderRadius: 12,
+                        alignItems: 'center',
+                        minWidth: 80,
+                      }}>
+                        <Text style={{
+                          fontSize: 16,
+                          fontWeight: '800',
+                          color: 'white',
+                          marginBottom: 2,
+                        }}>
                           ${Math.abs(currentUserGroupBalance).toFixed(2)}
                         </Text>
+                        <Text style={{
+                          fontSize: 10,
+                          color: 'rgba(255,255,255,0.9)',
+                          fontWeight: '600',
+                          textTransform: 'uppercase',
+                          letterSpacing: 0.5,
+                        }}>
+                          {currentUserGroupBalance > 0 ? 'Owed' : currentUserGroupBalance < 0 ? 'Owes' : 'Settled'}
+                        </Text>
                       </View>
                     </View>
-                    <Ionicons name="chevron-forward" size={20} color={isDark ? "#9CA3AF" : "#6B7280"} />
                   </Pressable>
                   
-                  {groupMemberBalances.map(({ memberId, netBalance, member }) => (
-                    <View key={memberId} className="flex-row items-center justify-between py-3 border-t border-gray-200/20">
-                      <View className="flex-row items-center flex-1">
-                        <View className="w-10 h-10 bg-gray-400 rounded-full items-center justify-center mr-3">
-                          <Text className="text-white font-semibold">
-                            {member.name.charAt(0).toUpperCase()}
-                          </Text>
-                        </View>
-                        <View>
-                          <Text className={cn(
-                            "font-medium",
-                            isDark ? "text-white" : "text-gray-900"
-                          )}>
-                            {member.name}
-                          </Text>
-                          <Text className={cn(
-                            "text-sm",
-                            netBalance > 0 ? "text-green-600" : "text-red-600"
-                          )}>
-                            {netBalance > 0 ? 'owes you' : 'you owe'}
-                          </Text>
-                        </View>
+                  {/* Member Balances - Enhanced */}
+                  {groupMemberBalances.length > 0 && (
+                    <View>
+                      <View style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        marginBottom: 12,
+                        paddingBottom: 8,
+                        borderBottomWidth: 1,
+                        borderBottomColor: colors.border,
+                      }}>
+                        <Text style={{
+                          fontSize: 14,
+                          fontWeight: '700',
+                          color: colors.textPrimary,
+                        }}>
+                          👥 Member Balances
+                        </Text>
+                        <Text style={{
+                          fontSize: 12,
+                          color: colors.textSecondary,
+                          fontWeight: '500',
+                        }}>
+                          {groupMemberBalances.length} member{groupMemberBalances.length > 1 ? 's' : ''}
+                        </Text>
                       </View>
                       
-                      <Text className={cn(
-                        "font-semibold text-lg",
-                        netBalance > 0 ? "text-green-500" : "text-red-500"
-                      )}>
-                        ${Math.abs(netBalance).toFixed(2)}
+                      {groupMemberBalances.map((item, memberIndex) => (
+                        <Pressable
+                          key={item.memberId}
+                          onPress={() => navigation.navigate('FriendDetail', { friendId: item.memberId })}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            paddingVertical: 12,
+                            paddingHorizontal: 8,
+                            borderRadius: 8,
+                            backgroundColor: memberIndex % 2 === 0 ? colors.surfaceVariant + '30' : 'transparent',
+                            marginBottom: 4,
+                          }}
+                        >
+                          <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                            <View style={{
+                              width: 36,
+                              height: 36,
+                              borderRadius: 18,
+                              backgroundColor: item.netBalance > 0 ? colors.success : colors.error,
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              marginRight: 12,
+                              shadowColor: item.netBalance > 0 ? colors.success : colors.error,
+                              shadowOffset: { width: 0, height: 2 },
+                              shadowOpacity: 0.3,
+                              shadowRadius: 4,
+                              elevation: 3,
+                            }}>
+                      <Text style={{
+                        fontSize: 16,
+                        fontWeight: '800',
+                        color: 'white',
+                      }}>
+                        {item.member?.name?.charAt(0).toUpperCase() || '?'}
                       </Text>
+                            </View>
+                            <View style={{ flex: 1 }}>
+                              <Text style={{
+                                fontSize: 15,
+                                fontWeight: '600',
+                                color: colors.textPrimary,
+                                marginBottom: 2,
+                              }}>
+                                {item.member.name}
+                              </Text>
+                              <Text style={{
+                                fontSize: 12,
+                                color: colors.textSecondary,
+                                fontWeight: '500',
+                              }}>
+                                {item.netBalance > 0 ? 'Owes you' : 'You owe'} ${Math.abs(item.netBalance).toFixed(2)}
+                              </Text>
+                            </View>
+                          </View>
+                          
+                          <View style={{
+                            backgroundColor: item.netBalance > 0 ? colors.success : colors.error,
+                            paddingHorizontal: 10,
+                            paddingVertical: 4,
+                            borderRadius: 8,
+                            alignItems: 'center',
+                          }}>
+                            <Text style={{
+                              fontSize: 14,
+                              fontWeight: '800',
+                              color: 'white',
+                            }}>
+                              ${Math.abs(item.netBalance).toFixed(2)}
+                            </Text>
+                          </View>
+                        </Pressable>
+                      ))}
+                      
+                      {/* Settle Up Group Button */}
+                      <BoldActionButton
+                        title="Settle Up Group"
+                        icon="card"
+                        variant="primary"
+                        size="small"
+                        fullWidth
+                        onPress={() => navigation.navigate('SettleUp', { groupId: group.id, groupName: group.name })}
+                        style={{ marginTop: 16 }}
+                      />
                     </View>
-                  ))}
-                </GlassCard>
+                  )}
+                </View>
               );
             })}
             
-            {groups.length === 0 && (
-              <GlassCard>
-                <View className="items-center py-8">
-                  <Ionicons 
-                    name="people-outline" 
-                    size={48} 
-                    color={isDark ? "#6B7280" : "#9CA3AF"} 
-                  />
-                  <Text className={cn(
-                    "text-lg font-medium mt-4",
-                    isDark ? "text-white" : "text-gray-900"
-                  )}>
-                    No balances yet
-                  </Text>
-                  <Text className={cn(
-                    "text-sm opacity-70 text-center mt-2",
-                    isDark ? "text-white" : "text-gray-900"
-                  )}>
-                    Start splitting bills to see your balances here
-                  </Text>
-                  <View className="flex-row space-x-2 mt-4">
-                    <AnimatedButton
-                      title="Add Sample Data"
-                      variant="outline"
-                      size="sm"
-                      onPress={() => {
-                        console.log('Adding sample data...');
-                        mockGroups.forEach(group => {
-                          console.log('Adding group:', group.name);
-                          addGroup(group);
-                        });
-                        mockExpenses.forEach(expense => {
-                          console.log('Adding expense:', expense.title);
-                          addExpense(expense);
-                        });
-                        console.log('Sample data added!');
-                      }}
-                    />
-                    <AnimatedButton
-                      title="Split a Bill"
-                      size="sm"
-                      onPress={() => navigation.navigate('SplitBill', { editExpense: undefined })}
-                    />
-                  </View>
-                </View>
-              </GlassCard>
-            )}
-            
-            {/* Individual Friend Balances */}
-            <View className="mt-6">
-              <Text className={cn(
-                "text-lg font-semibold mb-3",
-                isDark ? "text-white" : "text-gray-900"
-              )}>
-                Friend Balances
-              </Text>
+            {/* Individual Friend Balance Cards */}
+            {(() => {
+              if (!currentUser?.id) return null;
               
-              {friends.length > 0 ? (
-                friends.map((friend) => {
-                  const userBalance = getUserBalance(currentUser?.id || '');
-                  const amountOwed = userBalance?.owedBy[friend.id] || 0;
-                  const amountOwing = userBalance?.owes[friend.id] || 0;
-                  const netBalance = amountOwed - amountOwing;
+              const detailedBalance = getDetailedUserBalance(currentUser.id);
+              const friendBalances = detailedBalance.balanceByPerson
+                .map(balance => {
+                  const friend = friends.find(f => f.id === balance.userId);
+                  return {
+                    ...balance,
+                    friendName: friend?.name || 'Unknown',
+                    friendEmail: friend?.email || '',
+                  };
+                })
+                .filter(balance => balance.amount > 0) // Only show non-zero balances
+                .sort((a, b) => b.amount - a.amount); // Sort by highest amount first
+              
+              if (friendBalances.length === 0) return null;
+              
+              return (
+                <View style={{ marginBottom: 24 }}>
+                  <Text style={{
+                    fontSize: 18,
+                    fontWeight: '700',
+                    color: colors.textPrimary,
+                    marginBottom: 16,
+                    letterSpacing: 0.3,
+                  }}>
+                    👥 Friend Balances
+                  </Text>
                   
-                  if (netBalance === 0) return null;
-                  
-                  return (
-                    <GlassCard key={friend.id} className="mb-3">
+                  {friendBalances.map((balance, index) => (
+                    <BoldCard
+                      key={balance.userId}
+                      color={colors.surface}
+                      style={{ 
+                        marginBottom: 12,
+                        borderWidth: 2,
+                        borderColor: balance.type === 'owed' ? colors.success : colors.error,
+                        shadowColor: balance.type === 'owed' ? colors.success : colors.error,
+                        shadowOffset: { width: 0, height: 2 },
+                        shadowOpacity: 0.2,
+                        shadowRadius: 4,
+                        elevation: 4,
+                      }}
+                    >
                       <Pressable
-                        onPress={() => navigation.navigate('SettleUp', { friendId: friend.id })}
-                        className="flex-row items-center justify-between"
+                        onPress={() => navigation.navigate('FriendDetail', { friendId: balance.userId })}
+                        style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
                       >
-                        <View className="flex-row items-center flex-1">
-                          <View className={cn(
-                            "w-12 h-12 rounded-xl items-center justify-center mr-3",
-                            isDark ? "bg-purple-600" : "bg-purple-500"
-                          )}>
-                            <Text className="text-white font-bold text-lg">
-                              {friend.name.charAt(0).toUpperCase()}
+                        <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                          <View style={{
+                            width: 48,
+                            height: 48,
+                            borderRadius: 24,
+                            backgroundColor: balance.type === 'owed' ? colors.success : colors.error,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            marginRight: 16,
+                            shadowColor: balance.type === 'owed' ? colors.success : colors.error,
+                            shadowOffset: { width: 0, height: 2 },
+                            shadowOpacity: 0.3,
+                            shadowRadius: 4,
+                            elevation: 4,
+                          }}>
+                            <Text style={{
+                              fontSize: 20,
+                              fontWeight: '800',
+                              color: 'white',
+                            }}>
+                              {balance.friendName.charAt(0).toUpperCase()}
                             </Text>
                           </View>
-                          <View className="flex-1">
-                            <Text className={cn(
-                              "font-semibold text-base",
-                              isDark ? "text-white" : "text-gray-900"
-                            )}>
-                              {friend.name}
+                          
+                          <View style={{ flex: 1 }}>
+                            <Text style={{
+                              fontSize: 16,
+                              fontWeight: '700',
+                              color: colors.textPrimary,
+                              marginBottom: 4,
+                            }}>
+                              {balance.friendName}
                             </Text>
-                            <Text className={cn(
-                              "text-sm",
-                              netBalance > 0 ? "text-green-600" : "text-red-600"
-                            )}>
-                              {netBalance > 0 ? 'owes you' : 'you owe'}
+                            <Text style={{
+                              fontSize: 12,
+                              color: colors.textSecondary,
+                              fontWeight: '500',
+                            }}>
+                              {balance.type === 'owed' ? 'Owes you' : 'You owe'} • {balance.sharedExpenses.length} expense{balance.sharedExpenses.length > 1 ? 's' : ''}
                             </Text>
                           </View>
                         </View>
                         
-                        <View className="items-end">
-                          <Text className={cn(
-                            "text-lg font-bold",
-                            netBalance > 0 ? "text-green-500" : "text-red-500"
-                          )}>
-                            ${Math.abs(netBalance).toFixed(2)}
+                        <View style={{ alignItems: 'flex-end' }}>
+                          <Text style={{
+                            fontSize: 20,
+                            fontWeight: '800',
+                            color: balance.type === 'owed' ? colors.success : colors.error,
+                            marginBottom: 4,
+                          }}>
+                            ${balance.amount.toFixed(2)}
                           </Text>
-                          <Pressable
-                            onPress={() => navigation.navigate('SettleUp', { friendId: friend.id })}
-                            className={cn(
-                              "px-3 py-1 rounded-full mt-1",
-                              netBalance > 0 ? "bg-green-500/20" : "bg-red-500/20"
-                            )}
-                          >
-                            <Text className={cn(
-                              "text-xs font-medium",
-                              netBalance > 0 ? "text-green-500" : "text-red-500"
-                            )}>
-                              Settle up
-                            </Text>
-                          </Pressable>
+                          <Text style={{
+                            fontSize: 10,
+                            color: colors.textSecondary,
+                            fontWeight: '600',
+                            textTransform: 'uppercase',
+                            letterSpacing: 0.5,
+                          }}>
+                            {balance.type === 'owed' ? 'Owed' : 'Owing'}
+                          </Text>
                         </View>
                       </Pressable>
-                    </GlassCard>
-                  );
-                })
-              ) : (
-                <GlassCard>
-                  <View className="items-center py-8">
-                    <Ionicons 
-                      name="people-outline" 
-                      size={48} 
-                      color={isDark ? "#6B7280" : "#9CA3AF"} 
-                    />
-                    <Text className={cn(
-                      "text-lg font-medium mt-4",
-                      isDark ? "text-white" : "text-gray-900"
-                    )}>
-                      No outstanding balances
-                    </Text>
-                    <Text className={cn(
-                      "text-sm opacity-70 text-center mt-2",
-                      isDark ? "text-white" : "text-gray-900"
-                    )}>
-                      All your expenses with friends are settled!
-                    </Text>
-                  </View>
-                </GlassCard>
-              )}
-            </View>
+                      
+                      {/* Settle Up Button */}
+                      <BoldActionButton
+                        title="Settle Up"
+                        icon="card"
+                        variant="primary"
+                        size="small"
+                        fullWidth
+                        onPress={() => {
+                          // Direct settlement - skip SettleUpScreen
+                          navigation.navigate('SettlementConfirmation', {
+                            friendId: balance.userId,
+                            friendName: balance.friendName,
+                            amount: balance.amount,
+                            type: balance.type === 'owed' ? 'receipt' : 'payment',
+                          });
+                        }}
+                        style={{ marginTop: 16 }}
+                      />
+                    </BoldCard>
+                  ))}
+                </View>
+              );
+            })()}
+            
+            {/* No Balances State */}
+            {(() => {
+              if (!currentUser?.id) return false;
+              
+              // Check if there are any group balances
+              const hasGroupBalances = groups.some(g => {
+                const groupExpenses = expenses.filter(e => e.groupId === g.id && !e.isDraft);
+                if (groupExpenses.length === 0) return false;
+                
+                const groupBalanceMap: { [userId: string]: number } = {};
+                g.members.forEach(memberId => groupBalanceMap[memberId] = 0);
+                
+                groupExpenses.forEach(expense => {
+                  const { paidBy, splitBetween, amount, splitMethod, splitPercentages, splitAmounts } = expense;
+                  const individualAmounts: { [userId: string]: number } = {};
+                  
+                  if (splitMethod === 'percentage' && splitPercentages) {
+                    splitBetween.forEach(userId => {
+                      const percentage = splitPercentages[userId] || 0;
+                      individualAmounts[userId] = (amount * percentage) / 100;
+                    });
+                  } else if (splitMethod === 'custom' && splitAmounts) {
+                    splitBetween.forEach(userId => {
+                      individualAmounts[userId] = splitAmounts[userId] || 0;
+                    });
+                  } else {
+                    const splitAmount = amount / splitBetween.length;
+                    splitBetween.forEach(userId => {
+                      individualAmounts[userId] = splitAmount;
+                    });
+                  }
+                  
+                  splitBetween.forEach(splitterId => {
+                    if (splitterId !== paidBy) {
+                      const owedAmount = individualAmounts[splitterId];
+                      groupBalanceMap[splitterId] -= owedAmount;
+                      groupBalanceMap[paidBy] += owedAmount;
+                    }
+                  });
+                });
+                
+                const currentUserGroupBalance = groupBalanceMap[currentUser.id] || 0;
+                return currentUserGroupBalance !== 0;
+              });
+              
+              // Check if there are any friend balances
+              const detailedBalance = getDetailedUserBalance(currentUser.id);
+              const hasFriendBalances = detailedBalance.balanceByPerson.some(balance => balance.amount > 0);
+              
+              return !hasGroupBalances && !hasFriendBalances;
+            })() && (
+              <BoldCard style={{ alignItems: 'center', paddingVertical: 20 }}> {/* Reduced from 24 for better proportions */}
+                <Ionicons 
+                  name="people-outline" 
+                  size={48} 
+                  color={colors.textTertiary} 
+                />
+                <Text style={{
+                  fontSize: 16,
+                  fontWeight: '600',
+                  marginTop: 8,
+                  color: colors.textPrimary
+                }}>
+                  No outstanding balances
+                </Text>
+                <Text style={{
+                  fontSize: 14,
+                  opacity: 0.7,
+                  textAlign: 'center',
+                  marginTop: 4,
+                  color: colors.textSecondary
+                }}>
+                  All your expenses with friends are settled!
+                </Text>
+              </BoldCard>
+            )}
           </>
-        ) : selectedTab === 'friends' ? (
-          <View>
-            <Text className={cn(
-              "text-lg font-semibold mb-3",
-              isDark ? "text-white" : "text-gray-900"
-            )}>
-              My Friends
-            </Text>
-            {friends.length > 0 ? (
-              friends.map((friend) => {
-                // Get unified balance from the store
-                const userBalance = getUserBalance(currentUser?.id || '');
-                const friendBalance = userBalance ? 
-                  (userBalance.owedBy[friend.id] || 0) - (userBalance.owes[friend.id] || 0) : 0;
+        )}
 
-                return (
-                  <GlassCard key={friend.id} className="mb-2">
+        {selectedTab === 'friends' && (
+          <View>
+            {/* Header with Add Friend */}
+            <View style={{ marginBottom: 12 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <Text style={{ fontSize: 18, fontWeight: '800', color: colors.textPrimary }}>👥 My Friends</Text>
+                <Pressable
+                  onPress={() => navigation.navigate('AddFriend')}
+                  style={{ backgroundColor: colors.primary, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, flexDirection: 'row', alignItems: 'center' }}
+                >
+                  <Ionicons name="person-add" size={16} color="white" style={{ marginRight: 4 }} />
+                  <Text style={{ fontSize: 12, fontWeight: '600', color: 'white' }}>Add Friend</Text>
+                </Pressable>
+              </View>
+              <Text style={{ fontSize: 12, color: colors.textSecondary, marginTop: 4 }}>{friends.length} friend{friends.length !== 1 ? 's' : ''}</Text>
+            </View>
+
+            {/* Search */}
+            <View style={{ marginBottom: 12 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 12, paddingHorizontal: 12, height: 42 }}>
+                <Ionicons name="search" size={16} color={colors.textTertiary} />
+                <TextInput
+                  value={friendQuery}
+                  onChangeText={setFriendQuery}
+                  placeholder="Search friends..."
+                  placeholderTextColor={colors.textTertiary}
+                  style={{ flex: 1, marginLeft: 8, color: colors.textPrimary }}
+                  returnKeyType="search"
+                />
+                {friendQuery.length > 0 && (
+                  <Pressable onPress={() => setFriendQuery('')}>
+                    <Ionicons name="close-circle" size={18} color={colors.textTertiary} />
+                  </Pressable>
+                )}
+              </View>
+            </View>
+
+            {/* List */}
+            {Array.isArray(friends) && friends.length > 0 ? (
+              friends
+                .filter(f => f && f.id && (f.name || '').toLowerCase().includes(friendQuery.toLowerCase()))
+                .map(friend => {
+                  const friendBalance = getTotalOwed(currentUser?.id || '', [friend]) - getTotalOwing(currentUser?.id || '', [friend]);
+                  return (
                     <Pressable
+                      key={friend.id}
                       onPress={() => navigation.navigate('FriendDetail', { friendId: friend.id })}
-                      className="flex-row items-center justify-between"
+                      style={{ backgroundColor: colors.surface, borderRadius: 12, padding: 14, marginBottom: 10, borderWidth: 1, borderColor: colors.border }}
                     >
-                      <View className="flex-row items-center flex-1">
-                        <View className={cn(
-                          "w-10 h-10 rounded-lg items-center justify-center mr-3",
-                          isDark ? "bg-purple-600" : "bg-purple-500"
-                        )}>
-                          <Text className="text-white font-bold text-lg">
-                            {friend.name.charAt(0).toUpperCase()}
-                          </Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                          <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: friendBalance >= 0 ? colors.success : colors.error, alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
+                            <Text style={{ color: 'white', fontWeight: '800' }}>{(friend.name || '?').charAt(0).toUpperCase()}</Text>
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Text style={{ fontSize: 15, fontWeight: '700', color: colors.textPrimary }}>{friend.name || 'Unknown'}</Text>
+                            <Text style={{ fontSize: 12, color: colors.textSecondary }}>{friendBalance >= 0 ? 'Owes you' : 'You owe'} ${Math.abs(friendBalance).toFixed(2)}</Text>
+                          </View>
                         </View>
-                        <View className="flex-1">
-                          <Text className={cn(
-                            "font-semibold text-base",
-                            isDark ? "text-white" : "text-gray-900"
-                          )}>
-                            {friend.name}
-                          </Text>
-                          <Text className={cn(
-                            "text-xs opacity-70",
-                            isDark ? "text-white" : "text-gray-900"
-                          )}>
-                            You {friendBalance >= 0 ? 'are owed' : 'owe'} ${Math.abs(friendBalance).toFixed(2)}
-                          </Text>
+                        <View style={{ backgroundColor: friendBalance >= 0 ? '#10B981' : '#EF4444', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8 }}>
+                          <Text style={{ color: 'white', fontWeight: '800' }}>${Math.abs(friendBalance).toFixed(2)}</Text>
                         </View>
                       </View>
-                      
-                      <View className="items-end">
-                        <Text className={cn(
-                          "text-lg font-bold",
-                          friendBalance >= 0 ? "text-green-500" : "text-red-500"
-                        )}>
-                          ${Math.abs(friendBalance).toFixed(2)}
-                        </Text>
-                        <Text className={cn(
-                          "text-xs opacity-60",
-                          isDark ? "text-white" : "text-gray-900"
-                        )}>
-                          {friendBalance >= 0 ? 'Owed' : 'Owes'}
-                        </Text>
+                      <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+                        <Pressable onPress={() => navigation.navigate('BillchopCreate', { editExpense: undefined })} style={{ backgroundColor: colors.primary, paddingVertical: 8, paddingHorizontal: 12, borderRadius: 8 }}>
+                          <Text style={{ color: 'white', fontWeight: '600', fontSize: 12 }}>💰 Billchop</Text>
+                        </Pressable>
+                        <Pressable onPress={() => {
+                          // Direct settlement - skip SettleUpScreen
+                          navigation.navigate('SettlementConfirmation', {
+                            friendId: friend.id,
+                            friendName: friend.name || 'Unknown',
+                            amount: Math.abs(friendBalance),
+                            type: friendBalance >= 0 ? 'receipt' : 'payment',
+                          });
+                        }} style={{ backgroundColor: friendBalance >= 0 ? colors.success : colors.error, paddingVertical: 8, paddingHorizontal: 12, borderRadius: 8 }}>
+                          <Text style={{ color: 'white', fontWeight: '600', fontSize: 12 }}>{friendBalance >= 0 ? '💸 Collect' : '💳 Pay'}</Text>
+                        </Pressable>
                       </View>
                     </Pressable>
-                  </GlassCard>
-                );
-              })
+                  );
+                })
             ) : (
-              <GlassCard>
-                <View className="items-center py-8">
-                  <Ionicons 
-                    name="person-add-outline" 
-                    size={48} 
-                    color={isDark ? "#6B7280" : "#9CA3AF"} 
-                  />
-                  <Text className={cn(
-                    "text-lg font-medium mt-4",
-                    isDark ? "text-white" : "text-gray-900"
-                  )}>
-                    No friends yet
-                  </Text>
-                  <Text className={cn(
-                    "text-sm opacity-70 text-center mt-2",
-                    isDark ? "text-white" : "text-gray-900"
-                  )}>
-                    Add friends to split expenses with them
-                  </Text>
-                  <AnimatedButton
-                    title="Add Friend"
-                    className="mt-4"
-                    onPress={() => navigation.navigate('AddFriend')}
-                  />
-                </View>
-              </GlassCard>
+              <View style={{ backgroundColor: colors.surface, borderRadius: 12, padding: 24, alignItems: 'center', borderWidth: 1, borderColor: colors.border }}>
+                <Ionicons name="people-circle-outline" size={48} color={colors.textTertiary} />
+                <Text style={{ fontSize: 16, fontWeight: '700', color: colors.textPrimary, marginTop: 8 }}>No friends yet</Text>
+                <Text style={{ fontSize: 12, color: colors.textSecondary, marginTop: 4, textAlign: 'center' }}>Add friends to start splitting expenses together</Text>
+                <Pressable onPress={() => navigation.navigate('AddFriend')} style={{ backgroundColor: colors.primary, paddingVertical: 10, paddingHorizontal: 16, borderRadius: 8, marginTop: 12 }}>
+                  <Text style={{ color: 'white', fontWeight: '700' }}>Add Friend</Text>
+                </Pressable>
+              </View>
             )}
           </View>
-        ) : (
-          <View>
-            <Text className={cn(
-              "text-lg font-semibold mb-3",
-              isDark ? "text-white" : "text-gray-900"
-            )}>
-              My Roommate Groups
+        )}
+
+        {/* Smart Receipt Scanner Promotion - Only show when no outstanding balances */}
+        {selectedTab === 'balances' && getTotalOwing(currentUser?.id || '', friends) === 0 && getTotalOwed(currentUser?.id || '', friends) === 0 && (
+          <View style={{
+            backgroundColor: colors.surface,
+            borderRadius: 16,
+            padding: 16,
+            marginBottom: 20,
+            borderWidth: 1,
+            borderColor: colors.border,
+            borderStyle: 'dashed',
+          }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
+              <View style={{
+                width: 32,
+                height: 32,
+                borderRadius: 16,
+                backgroundColor: '#8B5CF6',
+                alignItems: 'center',
+                justifyContent: 'center',
+                marginRight: 12,
+              }}>
+                <Ionicons name="scan-circle" size={18} color="white" />
+              </View>
+              <Text style={{
+                fontSize: 16,
+                fontWeight: '700',
+                color: colors.textPrimary,
+                flex: 1,
+              }}>
+                Try AI Receipt Scanning
+              </Text>
+            </View>
+            <Text style={{
+              fontSize: 13,
+              color: colors.textSecondary,
+              marginBottom: 12,
+              lineHeight: 18,
+            }}>
+              ✨ Automatically detect items, calculate tax & tip, and split bills with friends
             </Text>
+            <Pressable
+              onPress={() => navigation.navigate('ReceiptScan')}
+              style={{
+                backgroundColor: '#8B5CF6',
+                paddingVertical: 8,
+                paddingHorizontal: 16,
+                borderRadius: 8,
+                alignSelf: 'flex-start',
+              }}
+            >
+              <Text style={{
+                fontSize: 14,
+                fontWeight: '600',
+                color: 'white',
+              }}>
+                Scan Receipt
+              </Text>
+            </Pressable>
+          </View>
+        )}
+
+        {selectedTab === 'groups' && (
+          <View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+              <Text style={{
+                fontSize: 18,
+                fontWeight: '700',
+                color: colors.textPrimary
+              }}>
+                My Roommate Groups
+              </Text>
+              <Pressable
+                onPress={() => navigation.navigate('CreateGroup')}
+                style={{
+                  backgroundColor: colors.info,
+                  paddingHorizontal: 12,
+                  paddingVertical: 6,
+                  borderRadius: 8,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                }}
+              >
+                <Ionicons name="people" size={16} color="white" style={{ marginRight: 4 }} />
+                <Text style={{
+                  fontSize: 12,
+                  fontWeight: '600',
+                  color: 'white',
+                }}>
+                  Create Group
+                </Text>
+              </Pressable>
+            </View>
             {groups.length > 0 ? (
-              groups.map((group) => (
-                <GroupItem key={group.id} group={group} />
+              groups.map((group, index) => (
+                <GroupItem key={`${group.id}-${index}`} group={group} />
               ))
             ) : (
-              <GlassCard>
-                <View className="items-center py-8">
-                  <Ionicons 
-                    name="people-outline" 
-                    size={48} 
-                    color={isDark ? "#6B7280" : "#9CA3AF"} 
-                  />
-                  <Text className={cn(
-                    "text-lg font-medium mt-4",
-                    isDark ? "text-white" : "text-gray-900"
-                  )}>
-                    No groups yet
-                  </Text>
-                  <Text className={cn(
-                    "text-sm opacity-70 text-center mt-2",
-                    isDark ? "text-white" : "text-gray-900"
-                  )}>
-                    Create a group to split expenses with roommates or friends
-                  </Text>
-                  <AnimatedButton
-                    title="Create Group"
-                    className="mt-4"
-                    onPress={() => navigation.navigate('CreateGroup')}
-                  />
-                </View>
-              </GlassCard>
+              <BoldCard style={{ alignItems: 'center', paddingVertical: 20 }}> {/* Reduced from 24 for better proportions */}
+                <Ionicons 
+                  name="people-outline" 
+                  size={48} 
+                  color={colors.textTertiary} 
+                />
+                <Text style={{
+                  fontSize: 16,
+                  fontWeight: '600',
+                  marginTop: 12,
+                  color: colors.textPrimary,
+                  textAlign: 'center'
+                }}>
+                  No groups yet
+                </Text>
+                <Text style={{
+                  fontSize: 14,
+                  color: colors.textSecondary,
+                  marginTop: 4,
+                  textAlign: 'center',
+                  marginBottom: 20
+                }}>
+                  Create a group to split expenses with roommates or friends
+                </Text>
+                <BoldActionButton
+                  title="Create Group"
+                  icon="people"
+                  color={colors.info}
+                  onPress={() => navigation.navigate('CreateGroup')}
+                  size="medium"
+                />
+              </BoldCard>
             )}
           </View>
         )}
       </ScrollView>
-    </View>
+    </ListLayout>
   );
-}
-
-function getCategoryColor(category: string): string {
-  const colors: { [key: string]: string } = {
-    food: 'bg-orange-500',
-    transportation: 'bg-blue-500',
-    utilities: 'bg-yellow-500',
-    entertainment: 'bg-purple-500',
-    shopping: 'bg-pink-500',
-    healthcare: 'bg-red-500',
-    education: 'bg-indigo-500',
-    rent: 'bg-green-500',
-    groceries: 'bg-teal-500',
-    other: 'bg-gray-500',
-  };
-  return colors[category] || 'bg-gray-500';
 }

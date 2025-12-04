@@ -1,5 +1,11 @@
 import { PersonalExpense, Expense } from "../types";
-import { format, subDays, startOfMonth, endOfMonth, eachDayOfInterval, isWithinInterval } from "date-fns";
+// Optimized imports to avoid Metro resolver warnings
+import { format } from 'date-fns/format';
+import { subDays } from 'date-fns/subDays';
+import { startOfMonth } from 'date-fns/startOfMonth';
+import { endOfMonth } from 'date-fns/endOfMonth';
+import { eachDayOfInterval } from 'date-fns/eachDayOfInterval';
+import { isWithinInterval } from 'date-fns/isWithinInterval';
 
 export interface SpendingPattern {
   id: string;

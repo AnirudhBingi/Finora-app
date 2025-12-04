@@ -1,15 +1,16 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { View, Text, Pressable, Alert, FlatList } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useNavigation } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { RootStackParamList } from "../navigation/AppNavigator";
+import { RootStackParamList } from "../types";
 import { useExpenseStore } from "../state/useExpenseStore";
 import { useUserStore } from "../state/useUserStore";
 import { budgetGoalTracker, BudgetUsage } from "../services/BudgetGoalTracker";
 import GlassCard from "./GlassCard";
 import { cn } from "../utils/cn";
 import Animated, { FadeInUp } from "react-native-reanimated";
+import { getPresetColor } from "../utils/darkModeColors";
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -30,27 +31,36 @@ export default function BudgetTrackerCard({ selectedMode, currentCurrency }: Bud
   const isHomeCountry = selectedMode === "home";
   const userId = currentUser?.id || "";
 
-  // Filter budgets for current mode
-  const userBudgets = budgets.filter((b) => b.userId === userId && b.isHomeCountry === isHomeCountry && b.isActive);
+  // Filter budgets for current mode - memoized to prevent infinite loops
+  const userBudgets = useMemo(() => 
+    budgets.filter((b) => b.userId === userId && b.isHomeCountry === isHomeCountry && b.isActive),
+    [budgets, userId, isHomeCountry]
+  );
 
-  useEffect(() => {
-    calculateBudgetUsages();
-  }, [userBudgets, personalExpenses, allExpenses, transactions]);
-
-  const calculateBudgetUsages = () => {
+  const calculateBudgetUsages = useCallback(() => {
     const usages = userBudgets.map((budget) =>
       budgetGoalTracker.calculateBudgetUsage(budget, personalExpenses, allExpenses, transactions, userId),
     );
-    setBudgetUsages(usages);
+    
+    // Ensure uniqueness by budgetId to prevent duplicate keys
+    const uniqueUsages = usages.filter((usage, index, self) => 
+      index === self.findIndex(u => u.budgetId === usage.budgetId)
+    );
+    
+    setBudgetUsages(uniqueUsages);
 
     // Check for budget alerts
-    const alerts = budgetGoalTracker.generateBudgetAlerts(usages);
+    const alerts = budgetGoalTracker.generateBudgetAlerts(uniqueUsages);
     alerts.forEach((alert) => {
       if (alert.type === "critical") {
         Alert.alert("Budget Exceeded!", alert.message);
       }
     });
-  };
+  }, [userBudgets, personalExpenses, allExpenses, transactions, userId]);
+
+  useEffect(() => {
+    calculateBudgetUsages();
+  }, [calculateBudgetUsages]);
 
   const handleDeleteBudget = (budgetId: string) => {
     Alert.alert("Delete Budget", "Are you sure you want to delete this budget?", [
@@ -68,10 +78,10 @@ export default function BudgetTrackerCard({ selectedMode, currentCurrency }: Bud
     const isNearLimit = usage.usagePercentage >= 80;
     const isExceeded = usage.isExceeded;
 
-    let statusColor = "#10B981"; // Green
+    let statusColor = getPresetColor('success', isDark); // Green
     if (isExceeded)
-      statusColor = "#EF4444"; // Red
-    else if (isNearLimit) statusColor = "#F59E0B"; // Orange
+      statusColor = getPresetColor('error', isDark); // Red
+    else if (isNearLimit) statusColor = getPresetColor('warning', isDark); // Orange
 
     return (
       <Animated.View entering={FadeInUp}>
@@ -98,7 +108,7 @@ export default function BudgetTrackerCard({ selectedMode, currentCurrency }: Bud
             </View>
 
             <Pressable onPress={() => handleDeleteBudget(usage.budgetId)} className="ml-2 p-2">
-              <Ionicons name="trash-outline" size={16} color="#EF4444" />
+              <Ionicons name="trash-outline" size={16} color={getPresetColor('error', isDark)} />
             </Pressable>
           </View>
 
@@ -187,7 +197,7 @@ export default function BudgetTrackerCard({ selectedMode, currentCurrency }: Bud
         />
       ) : (
         <GlassCard className="p-8 items-center">
-          <Ionicons name="pie-chart-outline" size={48} color="#9CA3AF" />
+          <Ionicons name="pie-chart-outline" size={48} color={isDark ? '#9CA3AF' : '#6B7280'} />
           <Text className={cn("text-center mt-4 font-medium", isDark ? "text-white" : "text-gray-900")}>
             No budgets created yet
           </Text>

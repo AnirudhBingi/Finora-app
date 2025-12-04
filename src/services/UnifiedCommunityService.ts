@@ -1,8 +1,34 @@
-import { firestoreService, storageService, functionsService } from "./firebase";
+import { firestore as db, storage } from "../lib/firebase";
+import {
+  collection,
+  doc,
+  setDoc,
+  getDoc,
+  getDocs,
+  updateDoc,
+  deleteDoc,
+  addDoc,
+  onSnapshot,
+  writeBatch,
+  Timestamp,
+  serverTimestamp,
+  query as firestoreQuery,
+  where,
+  orderBy,
+  limit,
+  increment,
+  getDocsFromCache,
+  getDocsFromServer,
+  startAfter,
+  QueryDocumentSnapshot,
+  DocumentData,
+} from "firebase/firestore";
+import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import {
   CommunityPost,
   CommunityMember,
   CommunityBadge,
+  CommunityEvent,
   VibeTag,
   RoomListing,
   RoommateSearch,
@@ -11,17 +37,19 @@ import {
   CommunityLeaderboard,
   ReliabilityScore,
   User,
-  RoomListingStatus,
-  MarketplaceItemStatus,
+  FeedComment,
 } from "../types";
 import { CommunityInsightsService } from "./CommunityInsightsService";
+import { RoommateReliabilityScoringService, RoommateReliabilityScore } from "./RoommateReliabilityScoringService";
 
 export class UnifiedCommunityService {
   private static instance: UnifiedCommunityService;
   private insightsService: CommunityInsightsService;
+  private reliabilityScoringService: RoommateReliabilityScoringService;
 
   private constructor() {
     this.insightsService = CommunityInsightsService.getInstance();
+    this.reliabilityScoringService = RoommateReliabilityScoringService.getInstance();
   }
 
   public static getInstance(): UnifiedCommunityService {
@@ -31,25 +59,115 @@ export class UnifiedCommunityService {
     return UnifiedCommunityService.instance;
   }
 
+  // ==================== UTILITY METHODS ====================
+
+  /**
+   * Validate user authentication and permissions
+   */
+  private async validateUserAccess(userId: string): Promise<boolean> {
+    try {
+      if (!userId || typeof userId !== 'string') {
+        return false;
+      }
+      const userDoc = await getDoc(doc(db, "users", userId));
+      const user = userDoc.data();
+      return !!user && user.isActive !== false;
+    } catch (error) {
+      // User validation failed - return false for security
+      return false;
+    }
+  }
+
+  /**
+   * Generate unique ID for community items
+   */
+  private generateCommunityId(prefix: string): string {
+    return `${prefix}_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+  }
+
+  /**
+   * Upload multiple images with proper error handling
+   */
+  private async uploadImages(images: string[], userId: string, collection: string): Promise<string[]> {
+    if (!images || images.length === 0) return [];
+    if (!userId || typeof userId !== 'string') return [];
+
+    try {
+      const uploadPromises = images.map(async (image, index) => {
+        try {
+          if (!image || typeof image !== 'string') {
+            throw new Error('Invalid image URI');
+          }
+          
+          const fileName = `${collection}/${userId}/${Date.now()}_${index}.jpg`;
+          const storageRef = ref(storage, fileName);
+          
+          // Convert image URI to blob with timeout
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), 10000); // 10 second timeout
+          
+          const response = await fetch(image, { signal: controller.signal });
+          clearTimeout(timeoutId);
+          
+          if (!response.ok) {
+            throw new Error(`Failed to fetch image: ${response.status}`);
+          }
+          
+          const blob = await response.blob();
+          
+          const snapshot = await uploadBytes(storageRef, blob);
+          return await getDownloadURL(snapshot.ref);
+        } catch (error) {
+          // Individual image upload failed - return empty string
+          return '';
+        }
+      });
+
+      const results = await Promise.all(uploadPromises);
+      return results.filter(url => url !== ''); // Filter out failed uploads
+    } catch (error) {
+      console.error("Image upload failed:", error);
+      throw new Error("Failed to upload images. Please try again.");
+    }
+  }
+
   // ==================== COMMUNITY POSTS ====================
 
   /**
-   * Create a new community post
+   * Create a new community post with enhanced validation
    */
   async createCommunityPost(postData: Omit<CommunityPost, "id" | "createdAt" | "updatedAt">): Promise<string> {
     try {
+      // Validate user access
+      if (!(await this.validateUserAccess(postData.userId))) {
+        throw new Error("User not authorized to create posts");
+      }
+
+      // Validate post data
+      if (!postData.title?.trim() || !postData.content?.trim()) {
+        throw new Error("Title and content are required");
+      }
+
+      if (postData.title.length < 5 || postData.title.length > 100) {
+        throw new Error("Title must be between 5 and 100 characters");
+      }
+
+      if (postData.content.length < 10 || postData.content.length > 1000) {
+        throw new Error("Content must be between 10 and 1000 characters");
+      }
+
       // Upload images if provided
       let imageUrls: string[] = [];
       if (postData.images && postData.images.length > 0) {
-        imageUrls = await Promise.all(
-          postData.images.map(async (image, index) => {
-            const fileName = `community-posts/${postData.userId}/${Date.now()}_${index}.jpg`;
-            return await storageService.uploadFile(fileName, image);
-          }),
-        );
+        imageUrls = await this.uploadImages(postData.images, postData.userId, "community-posts");
       }
 
-      const postId = await firestoreService.createDocument("community_posts", {
+      // Create post with proper metadata
+      const postId = this.generateCommunityId("post");
+      const now = new Date();
+
+      const postDocument = {
+        id: postId,
         ...postData,
         images: imageUrls,
         likes: 0,
@@ -61,72 +179,117 @@ export class UnifiedCommunityService {
         userShared: false,
         isActive: true,
         isVerified: false,
-        status: "active",
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      });
+        status: "active" as const,
+        createdAt: now,
+        updatedAt: now,
+        // Add community-specific fields for multi-user scenarios
+        communityId: "main", // Main community identifier
+        visibility: "public" as const,
+        moderationStatus: "approved" as const,
+        reportedCount: 0,
+        lastModeratedAt: null,
+        moderatorId: null,
+      };
+
+      await setDoc(doc(db, "community_posts", postId), postDocument);
+
+      // Update user's post count and community activity
+      await this.updateUserCommunityStats(postData.userId, "posts", 1);
+
+      // Trigger community insights update
+      await this.insightsService.generateCommunityInsights(
+        postData.userId,
+        "main", // communityId
+        [], // users
+        [], // expenses
+        [], // budgets
+        [], // goals
+        [], // communityPosts
+        [], // roomListings
+        [] // marketplaceItems
+      );
 
       console.log("✅ Community post created successfully:", postId);
       return postId;
     } catch (error) {
+      console.error("❌ Failed to create community post:", error);
       throw error;
     }
   }
 
-  /**
-   * Get community posts with filters
-   */
+
   async getCommunityPosts(filters?: {
     type?: string;
     userId?: string;
     category?: string;
     location?: string;
     limit?: number;
+    offset?: number;
+    sortBy?: 'recent' | 'popular' | 'trending';
   }): Promise<CommunityPost[]> {
     try {
-      const queryFilters: Array<{ field: string; operator: any; value: any }> = [
-        { field: "isActive", operator: "==", value: true },
+      const queryConstraints: any[] = [
+        where("isActive", "==", true),
+        where("moderationStatus", "==", "approved"),
+        where("visibility", "==", "public"),
       ];
 
       if (filters?.type && filters.type !== "all") {
-        queryFilters.push({ field: "type", operator: "==", value: filters.type });
+        queryConstraints.push(where("type", "==", filters.type));
       }
 
       if (filters?.userId) {
-        queryFilters.push({ field: "userId", operator: "==", value: filters.userId });
+        queryConstraints.push(where("userId", "==", filters.userId));
       }
 
       if (filters?.category) {
-        queryFilters.push({ field: "tags", operator: "array-contains", value: filters.category });
+        queryConstraints.push(where("tags", "array-contains", filters.category));
       }
 
       if (filters?.location) {
-        queryFilters.push({ field: "location.city", operator: "==", value: filters.location });
+        queryConstraints.push(where("location.city", "==", filters.location));
       }
 
-      const posts = await firestoreService.queryDocuments(
-        "community_posts",
-        queryFilters,
-        "createdAt",
-        "desc",
-        filters?.limit,
-      );
-      return posts as CommunityPost[];
+      // Add sorting
+      let orderByField = "createdAt";
+      let orderDirection: "desc" | "asc" = "desc";
+
+      if (filters?.sortBy === "popular") {
+        orderByField = "likes";
+        orderDirection = "desc";
+      } else if (filters?.sortBy === "trending") {
+        orderByField = "views";
+        orderDirection = "desc";
+      }
+
+      queryConstraints.push(orderBy(orderByField, orderDirection));
+      queryConstraints.push(limit(filters?.limit || 20));
+
+      const postsQuery = firestoreQuery(collection(db, "community_posts"), ...queryConstraints);
+      const postsSnapshot = await getDocs(postsQuery);
+      const posts = postsSnapshot.docs.map(doc => doc.data() as CommunityPost);
+
+      // Update view counts for trending posts
+      if (filters?.sortBy === "trending") {
+        await this.updatePostViews(posts.map(p => p.id));
+      }
+
+      return posts;
     } catch (error) {
-      return [];
+      console.error("❌ Failed to fetch community posts:", error);
+      throw new Error("Failed to load community posts");
     }
   }
 
   /**
-   * Update community post
+   * Update a community post
    */
   async updateCommunityPost(postId: string, updates: Partial<CommunityPost>): Promise<void> {
     try {
-      await firestoreService.updateDocument("community_posts", postId, {
+      await updateDoc(doc(db, "community_posts", postId), {
         ...updates,
         updatedAt: new Date(),
       });
-      console.log("✅ Community post updated successfully");
     } catch (error) {
       console.error("❌ Failed to update community post:", error);
       throw error;
@@ -134,16 +297,15 @@ export class UnifiedCommunityService {
   }
 
   /**
-   * Delete community post
+   * Delete a community post (soft delete)
    */
   async deleteCommunityPost(postId: string): Promise<void> {
     try {
-      await firestoreService.updateDocument("community_posts", postId, {
+      await updateDoc(doc(db, "community_posts", postId), {
         isActive: false,
         status: "removed",
         updatedAt: new Date(),
       });
-      console.log("✅ Community post deleted successfully");
     } catch (error) {
       console.error("❌ Failed to delete community post:", error);
       throw error;
@@ -153,33 +315,63 @@ export class UnifiedCommunityService {
   // ==================== ROOM LISTINGS ====================
 
   /**
-   * Create a new room listing
+   * Create a new room listing with enhanced validation
    */
-  async createRoomListing(listingData: Omit<RoomListing, "id" | "createdAt" | "updatedAt">): Promise<string> {
+  async createRoomListing(roomData: Omit<RoomListing, "id" | "createdAt" | "updatedAt">): Promise<string> {
     try {
-      // Upload photos if provided
-      let photoUrls: string[] = [];
-      if (listingData.photos && listingData.photos.length > 0) {
-        photoUrls = await Promise.all(
-          listingData.photos.map(async (photo, index) => {
-            const fileName = `room-listings/${listingData.userId}/${Date.now()}_${index}.jpg`;
-            return await storageService.uploadFile(fileName, photo);
-          }),
-        );
+      // Validate user access
+      if (!(await this.validateUserAccess(roomData.userId))) {
+        throw new Error("User not authorized to create room listings");
       }
 
-      const listingId = await firestoreService.createDocument("room_listings", {
-        ...listingData,
-        photos: photoUrls,
-        status: "active",
-        views: 0,
-        inquiries: 0,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      });
+      // Validate room data
+      if (!roomData.title?.trim() || roomData.title.length < 10) {
+        throw new Error("Title must be at least 10 characters long");
+      }
 
-      console.log("✅ Room listing created successfully:", listingId);
-      return listingId;
+      if (!roomData.description?.trim() || roomData.description.length < 50) {
+        throw new Error("Description must be at least 50 characters long");
+      }
+
+      if (!roomData.rent || roomData.rent <= 0) {
+        throw new Error("Valid rent amount is required");
+      }
+
+      // Upload images if provided
+      let imageUrls: string[] = [];
+      if (roomData.photos && roomData.photos.length > 0) {
+        imageUrls = await this.uploadImages(roomData.photos, roomData.userId, "room-listings");
+      }
+
+      // Create room listing
+      const roomId = this.generateCommunityId("room");
+      const now = new Date();
+
+      const roomDocument = {
+        id: roomId,
+        ...roomData,
+        photos: imageUrls,
+        status: "active" as const,
+        createdAt: now,
+        updatedAt: now,
+        // Add community-specific fields
+        communityId: "main",
+        visibility: "public" as const,
+        moderationStatus: "approved" as const,
+        reportedCount: 0,
+        lastModeratedAt: null,
+        moderatorId: null,
+        viewCount: 0,
+        inquiryCount: 0,
+      };
+
+      await setDoc(doc(db, "room_listings", roomId), roomDocument);
+
+      // Update user's listing count
+      await this.updateUserCommunityStats(roomData.userId, "listings", 1);
+
+      console.log("✅ Room listing created successfully:", roomId);
+      return roomId;
     } catch (error) {
       console.error("❌ Failed to create room listing:", error);
       throw error;
@@ -187,77 +379,104 @@ export class UnifiedCommunityService {
   }
 
   /**
-   * Get room listings with filters
+   * Get room listings with enhanced filtering
    */
   async getRoomListings(filters?: {
-    city?: string;
-    state?: string;
+    userId?: string;
+    roomType?: string;
     maxRent?: number;
-    roomType?: "shared" | "private";
+    location?: string;
     limit?: number;
   }): Promise<RoomListing[]> {
     try {
-      const queryFilters: Array<{ field: string; operator: any; value: any }> = [
-        { field: "status", operator: "==", value: "active" },
+      const queryFilters: any[] = [
+        where("status", "==", "active"),
+        where("moderationStatus", "==", "approved"),
       ];
 
-      if (filters?.city) {
-        queryFilters.push({ field: "city", operator: "==", value: filters.city });
-      }
-
-      if (filters?.state) {
-        queryFilters.push({ field: "state", operator: "==", value: filters.state });
-      }
-
-      if (filters?.maxRent) {
-        queryFilters.push({ field: "rent", operator: "<=", value: filters.maxRent });
+      if (filters?.userId) {
+        queryFilters.push(where("userId", "==", filters.userId));
       }
 
       if (filters?.roomType) {
-        queryFilters.push({ field: "roomType", operator: "==", value: filters.roomType });
+        queryFilters.push(where("roomType", "==", filters.roomType));
       }
 
-      const listings = await firestoreService.queryDocuments(
-        "room_listings",
-        queryFilters,
-        "createdAt",
-        "desc",
-        filters?.limit,
-      );
-      return listings as RoomListing[];
+      if (filters?.maxRent) {
+        queryFilters.push(where("rent", "<=", filters.maxRent));
+      }
+
+      if (filters?.location) {
+        queryFilters.push(where("city", "==", filters.location));
+      }
+
+      const listings = await getDocs(
+        firestoreQuery(collection(db, "room_listings"), ...queryFilters, orderBy("createdAt", "desc"), limit(filters?.limit || 20))
+      ).then(snapshot => snapshot.docs.map(doc => doc.data() as RoomListing));
+      return listings;
     } catch (error) {
       console.error("❌ Failed to get room listings:", error);
-      return [];
+      throw new Error("Failed to load room listings");
     }
   }
 
-  // ==================== MARKETPLACE ====================
+  // ==================== MARKETPLACE ITEMS ====================
 
   /**
-   * Create marketplace item
+   * Create a new marketplace item with enhanced validation
    */
   async createMarketplaceItem(itemData: Omit<MarketplaceItem, "id" | "createdAt" | "updatedAt">): Promise<string> {
     try {
-      // Upload photos if provided
-      let photoUrls: string[] = [];
-      if (itemData.photos && itemData.photos.length > 0) {
-        photoUrls = await Promise.all(
-          itemData.photos.map(async (photo, index) => {
-            const fileName = `marketplace/${itemData.userId}/${Date.now()}_${index}.jpg`;
-            return await storageService.uploadFile(fileName, photo);
-          }),
-        );
+      // Validate user access
+      if (!(await this.validateUserAccess(itemData.userId))) {
+        throw new Error("User not authorized to create marketplace items");
       }
 
-      const itemId = await firestoreService.createDocument("marketplace_items", {
+      // Validate item data
+      if (!itemData.title?.trim() || itemData.title.length < 5) {
+        throw new Error("Title must be at least 5 characters long");
+      }
+
+      if (!itemData.description?.trim() || itemData.description.length < 10) {
+        throw new Error("Description must be at least 10 characters long");
+      }
+
+      if (!itemData.price || itemData.price <= 0) {
+        throw new Error("Valid price is required");
+      }
+
+      // Upload images if provided
+      let imageUrls: string[] = [];
+      if (itemData.photos && itemData.photos.length > 0) {
+        imageUrls = await this.uploadImages(itemData.photos, itemData.userId, "marketplace-items");
+      }
+
+      // Create marketplace item
+      const itemId = this.generateCommunityId("item");
+      const now = new Date();
+
+      const itemDocument = {
+        id: itemId,
         ...itemData,
-        photos: photoUrls,
-        status: "active",
-        views: 0,
-        inquiries: 0,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      });
+        photos: imageUrls,
+        status: "active" as const,
+        createdAt: now,
+        updatedAt: now,
+        // Add community-specific fields
+        communityId: "main",
+        visibility: "public" as const,
+        moderationStatus: "approved" as const,
+        reportedCount: 0,
+        lastModeratedAt: null,
+        moderatorId: null,
+        viewCount: 0,
+        inquiryCount: 0,
+      };
+
+      await setDoc(doc(db, "marketplace_items", itemId), itemDocument);
+
+      // Update user's item count
+      await this.updateUserCommunityStats(itemData.userId, "items", 1);
 
       console.log("✅ Marketplace item created successfully:", itemId);
       return itemId;
@@ -268,65 +487,97 @@ export class UnifiedCommunityService {
   }
 
   /**
-   * Get marketplace items with filters
+   * Get marketplace items with enhanced filtering
    */
   async getMarketplaceItems(filters?: {
+    userId?: string;
     category?: string;
     maxPrice?: number;
-    condition?: string;
-    userId?: string;
+    location?: string;
     limit?: number;
   }): Promise<MarketplaceItem[]> {
     try {
-      const queryFilters: Array<{ field: string; operator: any; value: any }> = [
-        { field: "status", operator: "==", value: "active" },
+      const queryFilters: any[] = [
+        where("status", "==", "active"),
+        where("moderationStatus", "==", "approved"),
       ];
 
+      if (filters?.userId) {
+        queryFilters.push(where("userId", "==", filters.userId));
+      }
+
       if (filters?.category) {
-        queryFilters.push({ field: "category", operator: "==", value: filters.category });
+        queryFilters.push(where("category", "==", filters.category));
       }
 
       if (filters?.maxPrice) {
-        queryFilters.push({ field: "price", operator: "<=", value: filters.maxPrice });
+        queryFilters.push(where("price", "<=", filters.maxPrice));
       }
 
-      if (filters?.condition) {
-        queryFilters.push({ field: "condition", operator: "==", value: filters.condition });
+      if (filters?.location) {
+        queryFilters.push(where("city", "==", filters.location));
       }
 
-      if (filters?.userId) {
-        queryFilters.push({ field: "userId", operator: "==", value: filters.userId });
-      }
-
-      const items = await firestoreService.queryDocuments(
-        "marketplace_items",
-        queryFilters,
-        "createdAt",
-        "desc",
-        filters?.limit,
-      );
-      return items as MarketplaceItem[];
+      const items = await getDocs(
+        firestoreQuery(collection(db, "marketplace_items"), ...queryFilters, orderBy("createdAt", "desc"), limit(filters?.limit || 20))
+      ).then(snapshot => snapshot.docs.map(doc => doc.data() as MarketplaceItem));
+      return items;
     } catch (error) {
       console.error("❌ Failed to get marketplace items:", error);
-      return [];
+      throw new Error("Failed to load marketplace items");
     }
   }
 
-  // ==================== ROOMMATE SEARCH ====================
+  // ==================== ROOMMATE SEARCHES ====================
 
   /**
-   * Create roommate search
+   * Create a new roommate search with enhanced validation
    */
   async createRoommateSearch(searchData: Omit<RoommateSearch, "id" | "createdAt" | "updatedAt">): Promise<string> {
     try {
-      const searchId = await firestoreService.createDocument("roommate_searches", {
+      // Validate user access
+      if (!(await this.validateUserAccess(searchData.userId))) {
+        throw new Error("User not authorized to create roommate searches");
+      }
+
+      // Validate search data
+      if (!searchData.title?.trim() || searchData.title.length < 10) {
+        throw new Error("Title must be at least 10 characters long");
+      }
+
+      if (!searchData.description?.trim() || searchData.description.length < 50) {
+        throw new Error("Description must be at least 50 characters long");
+      }
+
+      if (!searchData.budget?.min || !searchData.budget?.max || searchData.budget.min >= searchData.budget.max) {
+        throw new Error("Valid budget range is required");
+      }
+
+      // Create roommate search
+      const searchId = this.generateCommunityId("search");
+      const now = new Date();
+
+      const searchDocument = {
+        id: searchId,
         ...searchData,
-        status: "active",
-        views: 0,
-        inquiries: 0,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      });
+        status: "active" as const,
+        createdAt: now,
+        updatedAt: now,
+        // Add community-specific fields
+        communityId: "main",
+        visibility: "public" as const,
+        moderationStatus: "approved" as const,
+        reportedCount: 0,
+        lastModeratedAt: null,
+        moderatorId: null,
+        viewCount: 0,
+        responseCount: 0,
+      };
+
+      await setDoc(doc(db, "roommate_searches", searchId), searchDocument);
+
+      // Update user's search count
+      await this.updateUserCommunityStats(searchData.userId, "searches", 1);
 
       console.log("✅ Roommate search created successfully:", searchId);
       return searchId;
@@ -337,77 +588,198 @@ export class UnifiedCommunityService {
   }
 
   /**
-   * Get roommate searches with filters
+   * Get roommate searches with enhanced filtering
    */
   async getRoommateSearches(filters?: {
-    city?: string;
+    userId?: string;
     maxBudget?: number;
-    moveInDate?: Date;
+    location?: string;
     limit?: number;
   }): Promise<RoommateSearch[]> {
     try {
-      const queryFilters: Array<{ field: string; operator: any; value: any }> = [
-        { field: "status", operator: "==", value: "active" },
+      const queryFilters: any[] = [
+        where("status", "==", "active"),
+        where("moderationStatus", "==", "approved"),
       ];
 
-      if (filters?.city) {
-        queryFilters.push({ field: "location.city", operator: "==", value: filters.city });
+      if (filters?.userId) {
+        queryFilters.push(where("userId", "==", filters.userId));
       }
 
       if (filters?.maxBudget) {
-        queryFilters.push({ field: "budget.max", operator: "<=", value: filters.maxBudget });
+        queryFilters.push(where("budget.max", "<=", filters.maxBudget));
       }
 
-      if (filters?.moveInDate) {
-        queryFilters.push({ field: "moveInDate", operator: ">=", value: filters.moveInDate });
+      if (filters?.location) {
+        queryFilters.push(where("preferredCities", "array-contains", filters.location));
       }
 
-      const searches = await firestoreService.queryDocuments(
-        "roommate_searches",
-        queryFilters,
-        "createdAt",
-        "desc",
-        filters?.limit,
-      );
-      return searches as RoommateSearch[];
+      const searches = await getDocs(
+        firestoreQuery(collection(db, "roommate_searches"), ...queryFilters, orderBy("createdAt", "desc"), limit(filters?.limit || 20))
+      ).then(snapshot => snapshot.docs.map(doc => doc.data() as RoommateSearch));
+      return searches;
     } catch (error) {
       console.error("❌ Failed to get roommate searches:", error);
-      return [];
+      throw new Error("Failed to load roommate searches");
+    }
+  }
+
+  // ==================== COMMUNITY EVENTS ====================
+
+  /**
+   * Create a new community event with enhanced validation
+   */
+  async createEvent(eventData: Omit<CommunityEvent, "id" | "createdAt" | "currentAttendees" | "attendees">): Promise<string> {
+    try {
+      // Validate user access
+      if (!(await this.validateUserAccess(eventData.organizerId))) {
+        throw new Error("User not authorized to create events");
+      }
+
+      // Validate event data
+      if (!eventData.title?.trim() || eventData.title.length < 5) {
+        throw new Error("Title must be at least 5 characters long");
+      }
+
+      if (!eventData.description?.trim() || eventData.description.length < 10) {
+        throw new Error("Description must be at least 10 characters long");
+      }
+
+      if (!eventData.location?.address?.trim()) {
+        throw new Error("Event location is required");
+      }
+
+      if (!eventData.location?.city?.trim()) {
+        throw new Error("Event city is required");
+      }
+
+      if (eventData.startDate >= eventData.endDate) {
+        throw new Error("End date must be after start date");
+      }
+
+      if (eventData.maxAttendees && eventData.maxAttendees < 1) {
+        throw new Error("Max attendees must be at least 1");
+      }
+
+      const eventId = `event_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+      const now = new Date();
+
+      const eventDocument = {
+        ...eventData,
+        currentAttendees: 0,
+        attendees: [],
+        createdAt: now,
+        updatedAt: now,
+        // Add community-specific fields
+        communityId: "main", // Main community identifier
+        isActive: true,
+        reportedCount: 0,
+        lastModeratedAt: null,
+        moderatorId: null,
+      };
+
+      await setDoc(doc(db, "community_events", eventId), eventDocument);
+
+      // Update user's event count and community activity
+      await this.updateUserCommunityStats(eventData.organizerId, "events", 1);
+
+      // Trigger community insights update
+      await this.insightsService.generateCommunityInsights(
+        eventData.organizerId,
+        "main", // communityId
+        [], // users
+        [], // expenses
+        [], // budgets
+        [], // goals
+        [], // communityPosts
+        [], // roomListings
+        [] // marketplaceItems
+      );
+
+      console.log("✅ Community event created successfully:", eventId);
+      return eventId;
+    } catch (error) {
+      console.error("❌ Failed to create community event:", error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get community events with filters
+   */
+  async getCommunityEvents(filters?: {
+    organizerId?: string;
+    eventType?: string;
+    city?: string;
+    status?: string;
+    limit?: number;
+  }): Promise<CommunityEvent[]> {
+    try {
+      const queryFilters: any[] = [
+        where("isActive", "==", true),
+      ];
+
+      if (filters?.organizerId) {
+        queryFilters.push(where("organizerId", "==", filters.organizerId));
+      }
+
+      if (filters?.eventType) {
+        queryFilters.push(where("eventType", "==", filters.eventType));
+      }
+
+      if (filters?.city) {
+        queryFilters.push(where("location.city", "==", filters.city));
+      }
+
+      if (filters?.status) {
+        queryFilters.push(where("status", "==", filters.status));
+      }
+
+      // Get events without ordering to avoid index requirement
+      const eventsSnapshot = await getDocs(
+        firestoreQuery(collection(db, "community_events"), ...queryFilters, limit(filters?.limit || 20))
+      );
+      
+      // Sort events by startDate on the client side
+      const events = eventsSnapshot.docs
+        .map(doc => doc.data() as CommunityEvent)
+        .sort((a, b) => a.startDate.getTime() - b.startDate.getTime());
+      return events;
+    } catch (error) {
+      console.error("❌ Failed to get community events:", error);
+      throw new Error("Failed to load community events");
     }
   }
 
   // ==================== COMMUNITY MEMBERS ====================
 
   /**
-   * Get community members
+   * Get community members with enhanced filtering
    */
   async getCommunityMembers(filters?: {
-    city?: string;
-    interests?: string[];
+    userId?: string;
+    minReliabilityScore?: number;
     limit?: number;
   }): Promise<CommunityMember[]> {
     try {
-      const queryFilters: Array<{ field: string; operator: any; value: any }> = [
-        { field: "isActive", operator: "==", value: true },
+      const queryFilters: any[] = [
+        where("isActive", "==", true),
       ];
 
-      if (filters?.city) {
-        queryFilters.push({ field: "location.city", operator: "==", value: filters.city });
+      if (filters?.userId) {
+        queryFilters.push(where("userId", "==", filters.userId));
       }
 
-      if (filters?.interests && filters.interests.length > 0) {
-        queryFilters.push({ field: "interests", operator: "array-contains-any", value: filters.interests });
+      if (filters?.minReliabilityScore) {
+        queryFilters.push(where("reliabilityScore", ">=", filters.minReliabilityScore));
       }
 
-      const members = await firestoreService.queryDocuments(
-        "community_members",
-        queryFilters,
-        "reliabilityScore",
-        "desc",
-        filters?.limit,
-      );
-      return members as CommunityMember[];
+      const members = await getDocs(
+        firestoreQuery(collection(db, "community_members"), ...queryFilters, orderBy("reliabilityScore", "desc"), limit(filters?.limit || 20))
+      ).then(snapshot => snapshot.docs.map(doc => doc.data() as CommunityMember));
+      return members;
     } catch (error) {
+      console.error("❌ Failed to get community members:", error);
       return [];
     }
   }
@@ -415,14 +787,44 @@ export class UnifiedCommunityService {
   // ==================== RELIABILITY SCORES ====================
 
   /**
-   * Get reliability score for a user
+   * Get user reliability score
    */
   async getReliabilityScore(userId: string): Promise<ReliabilityScore | null> {
     try {
-      const score = await firestoreService.getDocument("reliability_scores", userId);
-      return score as ReliabilityScore;
+      const score = await getDoc(doc(db, "reliability_scores", userId));
+      if (!score.exists()) return null;
+      return { id: score.id, ...score.data() } as ReliabilityScore;
     } catch (error) {
       console.error("❌ Failed to get reliability score:", error);
+      return null;
+    }
+  }
+
+  /**
+   * Get all reliability scores for leaderboard
+   */
+  async getAllReliabilityScores(): Promise<ReliabilityScore[]> {
+    try {
+      const scoresRef = collection(db, "reliability_scores");
+      const q = firestoreQuery(scoresRef, orderBy("score", "desc"), limit(100));
+      const snapshot = await getDocs(q);
+      return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as ReliabilityScore));
+    } catch (error) {
+      console.error("❌ Failed to get all reliability scores:", error);
+      return [];
+    }
+  }
+
+  /**
+   * Get user by ID
+   */
+  async getUserById(userId: string): Promise<User | null> {
+    try {
+      const userDoc = await getDoc(doc(db, "users", userId));
+      if (!userDoc.exists()) return null;
+      return { id: userDoc.id, ...userDoc.data() } as User;
+    } catch (error) {
+      console.error("❌ Failed to get user:", error);
       return null;
     }
   }
@@ -432,12 +834,13 @@ export class UnifiedCommunityService {
    */
   async createReliabilityScore(scoreData: Omit<ReliabilityScore, "id">): Promise<string> {
     try {
-      const scoreId = await firestoreService.createDocument("reliability_scores", {
+      const scoreId = this.generateCommunityId("score");
+      await setDoc(doc(db, "reliability_scores", scoreId), {
         ...scoreData,
+        id: scoreId,
         createdAt: new Date(),
         updatedAt: new Date(),
       });
-      console.log("✅ Reliability score created successfully:", scoreId);
       return scoreId;
     } catch (error) {
       console.error("❌ Failed to create reliability score:", error);
@@ -450,14 +853,67 @@ export class UnifiedCommunityService {
    */
   async updateReliabilityScore(userId: string, scoreData: Partial<ReliabilityScore>): Promise<void> {
     try {
-      await firestoreService.updateDocument("reliability_scores", userId, {
+      await updateDoc(doc(db, "reliability_scores", userId), {
         ...scoreData,
         updatedAt: new Date(),
       });
-      console.log("✅ Reliability score updated successfully");
     } catch (error) {
       console.error("❌ Failed to update reliability score:", error);
       throw error;
+    }
+  }
+
+  // ==================== USER ACHIEVEMENTS ====================
+
+  /**
+   * Get user achievements
+   */
+  async getUserAchievements(userId: string): Promise<any[]> {
+    try {
+      const achievementsRef = collection(db, "user_achievements");
+      const q = firestoreQuery(achievementsRef, where("userId", "==", userId), orderBy("unlockedAt", "desc"));
+      const snapshot = await getDocs(q);
+      return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+    } catch (error) {
+      console.error("❌ Failed to get user achievements:", error);
+      return [];
+    }
+  }
+
+  /**
+   * Unlock achievement for user
+   */
+  async unlockAchievement(achievement: {
+    userId: string;
+    badgeType: string;
+    title: string;
+    description: string;
+  }): Promise<string> {
+    try {
+      const achievementDoc = {
+        ...achievement,
+        unlockedAt: serverTimestamp(),
+        celebrated: false,
+      };
+      const docRef = await addDoc(collection(db, "user_achievements"), achievementDoc);
+      return docRef.id;
+    } catch (error) {
+      console.error("❌ Failed to unlock achievement:", error);
+      throw error;
+    }
+  }
+
+  /**
+   * Mark achievement as celebrated
+   */
+  async markAchievementCelebrated(achievementId: string): Promise<void> {
+    try {
+      await updateDoc(doc(db, "user_achievements", achievementId), {
+        celebrated: true,
+        celebratedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      console.error("❌ Failed to mark achievement celebrated:", error);
     }
   }
 
@@ -468,13 +924,15 @@ export class UnifiedCommunityService {
    */
   async getUserBadges(userId: string): Promise<CommunityBadge[]> {
     try {
-      const queryFilters: Array<{ field: string; operator: any; value: any }> = [
-        { field: "userId", operator: "==", value: userId },
-        { field: "isActive", operator: "==", value: true },
+      const queryFilters = [
+        where("userId", "==", userId),
+        where("isActive", "==", true),
       ];
 
-      const badges = await firestoreService.queryDocuments("community_badges", queryFilters);
-      return badges as CommunityBadge[];
+      const badges = await getDocs(
+        firestoreQuery(collection(db, "community_badges"), ...queryFilters)
+      ).then(snapshot => snapshot.docs.map(doc => doc.data() as CommunityBadge));
+      return badges;
     } catch (error) {
       console.error("❌ Failed to get user badges:", error);
       return [];
@@ -484,17 +942,19 @@ export class UnifiedCommunityService {
   // ==================== VIBE TAGS ====================
 
   /**
-   * Get vibe tags for a user
+   * Get user vibe tags
    */
   async getUserVibeTags(userId: string): Promise<VibeTag[]> {
     try {
-      const queryFilters: Array<{ field: string; operator: any; value: any }> = [
-        { field: "userId", operator: "==", value: userId },
-        { field: "isActive", operator: "==", value: true },
+      const queryFilters = [
+        where("userId", "==", userId),
+        where("isActive", "==", true),
       ];
 
-      const tags = await firestoreService.queryDocuments("vibe_tags", queryFilters);
-      return tags as VibeTag[];
+      const tags = await getDocs(
+        firestoreQuery(collection(db, "vibe_tags"), ...queryFilters)
+      ).then(snapshot => snapshot.docs.map(doc => doc.data() as VibeTag));
+      return tags;
     } catch (error) {
       console.error("❌ Failed to get user vibe tags:", error);
       return [];
@@ -502,17 +962,18 @@ export class UnifiedCommunityService {
   }
 
   /**
-   * Add vibe tag for a user
+   * Add vibe tag
    */
   async addVibeTag(tagData: Omit<VibeTag, "id">): Promise<string> {
     try {
-      const tagId = await firestoreService.createDocument("vibe_tags", {
+      const tagId = this.generateCommunityId("tag");
+      await setDoc(doc(db, "vibe_tags", tagId), {
         ...tagData,
+        id: tagId,
         isActive: true,
         createdAt: new Date(),
         updatedAt: new Date(),
       });
-      console.log("✅ Vibe tag added successfully:", tagId);
       return tagId;
     } catch (error) {
       console.error("❌ Failed to add vibe tag:", error);
@@ -525,9 +986,9 @@ export class UnifiedCommunityService {
    */
   subscribeToUserReliabilityScore(userId: string, callback: (score: ReliabilityScore) => void): () => void {
     try {
-      const unsubscribe = firestoreService.subscribeToDocument("reliability_scores", userId, (doc) => {
-        if (doc) {
-          callback(doc as ReliabilityScore);
+      const unsubscribe = onSnapshot(doc(db, "reliability_scores", userId), (doc) => {
+        if (doc.exists()) {
+          callback(doc.data() as ReliabilityScore);
         }
       });
       return unsubscribe;
@@ -538,45 +999,51 @@ export class UnifiedCommunityService {
   }
 
   /**
-   * Subscribe to user badges
+   * Subscribe to user badges changes
    */
   subscribeToUserBadges(userId: string, callback: (badges: CommunityBadge[]) => void): () => void {
     try {
-      const unsubscribe = firestoreService.subscribeToCollection("community_badges", (docs) => {
-        const userBadges = docs.filter((doc: any) => doc.userId === userId && doc.isActive);
-        callback(userBadges as CommunityBadge[]);
+      const unsubscribe = onSnapshot(collection(db, "community_badges"), (snapshot) => {
+        const userBadges = snapshot.docs
+          .filter((doc: any) => doc.data().userId === userId && doc.data().isActive)
+          .map((doc: any) => doc.data() as CommunityBadge);
+        callback(userBadges);
       });
       return unsubscribe;
     } catch (error) {
       console.error("❌ Failed to subscribe to user badges:", error);
-      throw error;
+      return () => {};
     }
   }
 
   /**
-   * Subscribe to room listings
+   * Subscribe to room listings changes
    */
   subscribeToRoomListings(callback: (listings: RoomListing[]) => void): () => void {
     try {
-      const unsubscribe = firestoreService.subscribeToCollection("room_listings", (docs) => {
-        const activeListings = docs.filter((doc: any) => doc.status === "active");
-        callback(activeListings as RoomListing[]);
+      const unsubscribe = onSnapshot(collection(db, "room_listings"), (snapshot) => {
+        const activeListings = snapshot.docs
+          .filter((doc: any) => doc.data().status === "active")
+          .map((doc: any) => doc.data() as RoomListing);
+        callback(activeListings);
       });
       return unsubscribe;
     } catch (error) {
       console.error("❌ Failed to subscribe to room listings:", error);
-      throw error;
+      return () => {};
     }
   }
 
   /**
-   * Subscribe to marketplace items
+   * Subscribe to marketplace items changes
    */
   subscribeToMarketplaceItems(callback: (items: MarketplaceItem[]) => void): () => void {
     try {
-      const unsubscribe = firestoreService.subscribeToCollection("marketplace_items", (docs) => {
-        const activeItems = docs.filter((doc: any) => doc.status === "active");
-        callback(activeItems as MarketplaceItem[]);
+      const unsubscribe = onSnapshot(collection(db, "marketplace_items"), (snapshot) => {
+        const activeItems = snapshot.docs
+          .filter((doc: any) => doc.data().status === "active")
+          .map((doc: any) => doc.data() as MarketplaceItem);
+        callback(activeItems);
       });
       return unsubscribe;
     } catch (error) {
@@ -590,20 +1057,30 @@ export class UnifiedCommunityService {
   /**
    * Get community leaderboards
    */
-  async getCommunityLeaderboards(type: "reliability" | "activity" | "helpfulness"): Promise<CommunityLeaderboard[]> {
+  async getCommunityLeaderboards(filters?: {
+    type?: string;
+    scope?: string;
+    period?: string;
+  }): Promise<CommunityLeaderboard[]> {
     try {
-      const queryFilters: Array<{ field: string; operator: any; value: any }> = [
-        { field: "type", operator: "==", value: type },
-        { field: "isActive", operator: "==", value: true },
-      ];
+      const queryFilters: any[] = [];
 
-      const leaderboards = await firestoreService.queryDocuments(
-        "community_leaderboards",
-        queryFilters,
-        "updatedAt",
-        "desc",
-      );
-      return leaderboards as CommunityLeaderboard[];
+      if (filters?.type) {
+        queryFilters.push(where("type", "==", filters.type));
+      }
+
+      if (filters?.scope) {
+        queryFilters.push(where("scope", "==", filters.scope));
+      }
+
+      if (filters?.period) {
+        queryFilters.push(where("period", "==", filters.period));
+      }
+
+      const leaderboards = await getDocs(
+        firestoreQuery(collection(db, "community_leaderboards"), ...queryFilters, orderBy("updatedAt", "desc"))
+      ).then(snapshot => snapshot.docs.map(doc => doc.data() as CommunityLeaderboard));
+      return leaderboards;
     } catch (error) {
       console.error("❌ Failed to get community leaderboards:", error);
       return [];
@@ -615,102 +1092,67 @@ export class UnifiedCommunityService {
   /**
    * Get community insights for a user
    */
-  async getCommunityInsights(
-    userId: string,
-    communityId: string,
-    users: User[],
-    expenses: any[],
-    budgets: any[],
-    goals: any[],
-    communityPosts: CommunityPost[],
-    roomListings: RoomListing[],
-    marketplaceItems: MarketplaceItem[],
-  ) {
+  async getCommunityInsights(userId: string, budgets: any[], goals: any[]): Promise<any> {
     try {
       return await this.insightsService.generateCommunityInsights(
         userId,
-        communityId,
-        users,
-        expenses,
+        "main", // communityId
+        [], // users
+        [], // expenses
         budgets,
         goals,
-        communityPosts,
-        roomListings,
-        marketplaceItems,
+        [], // communityPosts
+        [], // roomListings
+        [] // marketplaceItems
       );
     } catch (error) {
-      console.error("❌ Failed to get community insights:", error);
-      throw error;
+      console.error("Failed to get community insights:", error);
+      return null;
     }
   }
 
-  // ==================== ENGAGEMENT ACTIONS ====================
 
   /**
-   * Like a community post
-   */
-  async likePost(postId: string, userId: string): Promise<void> {
-    try {
-      const post = await firestoreService.getDocument("community_posts", postId);
-      if (!post) throw new Error("Post not found");
-
-      const newLikes = (post.likes || 0) + 1;
-      await firestoreService.updateDocument("community_posts", postId, {
-        likes: newLikes,
-        updatedAt: new Date(),
-      });
-
-      console.log("✅ Post liked successfully");
-    } catch (error) {
-      console.error("❌ Failed to like post:", error);
-      throw error;
-    }
-  }
-
-  /**
-   * Comment on a community post
+   * Comment on a post
    */
   async commentOnPost(postId: string, userId: string, comment: string): Promise<void> {
     try {
-      const post = await firestoreService.getDocument("community_posts", postId);
-      if (!post) throw new Error("Post not found");
+      const post = await getDoc(doc(db, "community_posts", postId));
+      if (!post.exists()) throw new Error("Post not found");
 
-      const newComments = (post.comments || 0) + 1;
-      await firestoreService.updateDocument("community_posts", postId, {
+      const newComments = (post.data()?.comments || 0) + 1;
+      await updateDoc(doc(db, "community_posts", postId), {
         comments: newComments,
         updatedAt: new Date(),
       });
 
       // Create comment document
-      await firestoreService.createDocument("post_comments", {
+      await setDoc(doc(db, "post_comments", postId), {
         postId,
         userId,
         comment,
         createdAt: new Date(),
+        updatedAt: new Date(),
       });
-
-      console.log("✅ Comment added successfully");
     } catch (error) {
-      console.error("❌ Failed to add comment:", error);
+      console.error("❌ Failed to comment on post:", error);
       throw error;
     }
   }
 
   /**
-   * Share a community post
+   * Share a post
    */
   async sharePost(postId: string, userId: string): Promise<void> {
     try {
-      const post = await firestoreService.getDocument("community_posts", postId);
-      if (!post) throw new Error("Post not found");
+      const post = await getDoc(doc(db, "community_posts", postId));
+      if (!post.exists()) throw new Error("Post not found");
 
-      const newShares = (post.shares || 0) + 1;
-      await firestoreService.updateDocument("community_posts", postId, {
+      const newShares = (post.data()?.shares || 0) + 1;
+      await updateDoc(doc(db, "community_posts", postId), {
         shares: newShares,
         updatedAt: new Date(),
       });
-
-      console.log("✅ Post shared successfully");
     } catch (error) {
       console.error("❌ Failed to share post:", error);
       throw error;
@@ -737,73 +1179,29 @@ export class UnifiedCommunityService {
     roommates: RoommateSearch[];
   }> {
     try {
-      const searchResults = {
-        posts: [] as CommunityPost[],
-        rooms: [] as RoomListing[],
-        marketplace: [] as MarketplaceItem[],
-        roommates: [] as RoommateSearch[],
+      if (!query.trim()) {
+        return { posts: [], rooms: [], marketplace: [], roommates: [] };
+      }
+
+      const searchQuery = query.toLowerCase().trim();
+      const limit = filters?.limit || 10;
+
+      // Search in multiple collections
+      const [posts, rooms, marketplace, roommates] = await Promise.all([
+        this.searchPosts(searchQuery, filters),
+        this.searchRooms(searchQuery, filters),
+        this.searchMarketplace(searchQuery, filters),
+        this.searchRoommates(searchQuery, filters),
+      ]);
+
+      return {
+        posts: posts.slice(0, limit),
+        rooms: rooms.slice(0, limit),
+        marketplace: marketplace.slice(0, limit),
+        roommates: roommates.slice(0, limit),
       };
-
-      // Search posts
-      if (!filters?.type || filters.type === "all" || filters.type === "post") {
-        const postsFilters = [
-          { field: "isActive", operator: "==", value: true },
-          { field: "title", operator: ">=", value: query },
-          { field: "title", operator: "<=", value: query + "\uf8ff" },
-        ];
-        searchResults.posts = (await firestoreService.queryDocuments(
-          "community_posts",
-          postsFilters,
-        )) as CommunityPost[];
-      }
-
-      // Search rooms
-      if (!filters?.type || filters.type === "all" || filters.type === "room") {
-        const roomsFilters = [
-          { field: "status", operator: "==", value: "active" },
-          { field: "title", operator: ">=", value: query },
-          { field: "title", operator: "<=", value: query + "\uf8ff" },
-        ];
-        searchResults.rooms = (await firestoreService.queryDocuments("room_listings", roomsFilters)) as RoomListing[];
-      }
-
-      // Search marketplace
-      if (!filters?.type || filters.type === "all" || filters.type === "marketplace") {
-        const marketplaceFilters = [
-          { field: "status", operator: "==", value: "active" },
-          { field: "title", operator: ">=", value: query },
-          { field: "title", operator: "<=", value: query + "\uf8ff" },
-        ];
-        searchResults.marketplace = (await firestoreService.queryDocuments(
-          "marketplace_items",
-          marketplaceFilters,
-        )) as MarketplaceItem[];
-      }
-
-      // Search roommates
-      if (!filters?.type || filters.type === "all" || filters.type === "roommate") {
-        const roommatesFilters = [
-          { field: "status", operator: "==", value: "active" },
-          { field: "title", operator: ">=", value: query },
-          { field: "title", operator: "<=", value: query + "\uf8ff" },
-        ];
-        searchResults.roommates = (await firestoreService.queryDocuments(
-          "roommate_searches",
-          roommatesFilters,
-        )) as RoommateSearch[];
-      }
-
-      // Apply limit if specified
-      if (filters?.limit) {
-        searchResults.posts = searchResults.posts.slice(0, filters.limit);
-        searchResults.rooms = searchResults.rooms.slice(0, filters.limit);
-        searchResults.marketplace = searchResults.marketplace.slice(0, filters.limit);
-        searchResults.roommates = searchResults.roommates.slice(0, filters.limit);
-      }
-
-      return searchResults;
     } catch (error) {
-      console.error("❌ Failed to search community:", error);
+      console.error("❌ Search failed:", error);
       return {
         posts: [],
         rooms: [],
@@ -827,18 +1225,18 @@ export class UnifiedCommunityService {
   }> {
     try {
       const [members, posts, rooms, marketplace] = await Promise.all([
-        firestoreService.queryDocuments("community_members", [{ field: "isActive", operator: "==", value: true }]),
-        firestoreService.queryDocuments("community_posts", [{ field: "isActive", operator: "==", value: true }]),
-        firestoreService.queryDocuments("room_listings", [{ field: "status", operator: "==", value: "active" }]),
-        firestoreService.queryDocuments("marketplace_items", [{ field: "status", operator: "==", value: "active" }]),
+        getDocs(firestoreQuery(collection(db, "community_members"), where("isActive", "==", true))),
+        getDocs(firestoreQuery(collection(db, "community_posts"), where("isActive", "==", true))),
+        getDocs(firestoreQuery(collection(db, "room_listings"), where("status", "==", "active"))),
+        getDocs(firestoreQuery(collection(db, "marketplace_items"), where("status", "==", "active"))),
       ]);
 
       return {
-        totalMembers: members.length,
-        totalPosts: posts.length,
-        totalRooms: rooms.length,
-        totalMarketplaceItems: marketplace.length,
-        activeUsers: members.filter((m: any) => m.lastActiveAt > new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)).length,
+        totalMembers: members.docs.length,
+        totalPosts: posts.docs.length,
+        totalRooms: rooms.docs.length,
+        totalMarketplaceItems: marketplace.docs.length,
+        activeUsers: members.docs.filter((doc: any) => doc.data().lastActiveAt > new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)).length,
       };
     } catch (error) {
       console.error("❌ Failed to get community stats:", error);
@@ -849,6 +1247,891 @@ export class UnifiedCommunityService {
         totalMarketplaceItems: 0,
         activeUsers: 0,
       };
+    }
+  }
+
+  /**
+   * Report inappropriate content
+   */
+  async reportContent(contentId: string, contentType: string, userId: string, reason: string): Promise<void> {
+    try {
+      const reportId = this.generateCommunityId("report");
+      
+      await setDoc(doc(db, "content_reports", reportId), {
+        id: reportId,
+        contentId,
+        contentType,
+        reportedBy: userId,
+        reason,
+        status: "pending",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+
+      // Increment report count on the content
+      const collectionName = this.getCollectionName(contentType);
+      if (collectionName) {
+        await updateDoc(doc(db, collectionName, contentId), {
+          reportedCount: increment(1),
+          updatedAt: new Date(),
+        });
+      }
+
+      console.log("✅ Content reported successfully");
+    } catch (error) {
+      console.error("❌ Failed to report content:", error);
+      throw new Error("Failed to report content");
+    }
+  }
+
+  /**
+   * Get collection name for content type
+   */
+  private getCollectionName(contentType: string): string | null {
+    switch (contentType) {
+      case "post": return "community_posts";
+      case "room": return "room_listings";
+      case "marketplace": return "marketplace_items";
+      case "roommate": return "roommate_searches";
+      default: return null;
+    }
+  }
+
+  // ==================== PRIVATE HELPER METHODS ====================
+
+  /**
+   * Update user's community statistics
+   */
+  private async updateUserCommunityStats(userId: string, statType: string, incrementValue: number): Promise<void> {
+    try {
+      const statsRef = doc(db, "user_community_stats", userId);
+      const statsDoc = await getDoc(statsRef);
+      
+      if (statsDoc.exists()) {
+        const currentStats = statsDoc.data();
+        const currentCount = currentStats[`${statType}Count`] || 0;
+        
+        await updateDoc(statsRef, {
+          [`${statType}Count`]: currentCount + incrementValue,
+          lastActivityAt: new Date(),
+          updatedAt: new Date(),
+        });
+      } else {
+        // Create new stats document
+        await setDoc(statsRef, {
+          [`${statType}Count`]: incrementValue,
+          lastActivityAt: new Date(),
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        });
+      }
+    } catch (error) {
+      console.error("Failed to update user community stats:", error);
+      // Don't throw error as this is not critical
+    }
+  }
+
+  /**
+   * Update post view counts for trending
+   */
+  private async updatePostViews(postIds: string[]): Promise<void> {
+    try {
+      const batch = writeBatch(db);
+      
+      postIds.forEach(postId => {
+        const postRef = doc(db, "community_posts", postId);
+        batch.update(postRef, {
+          views: increment(1),
+          updatedAt: new Date(),
+        });
+      });
+
+      await batch.commit();
+    } catch (error) {
+      console.error("Failed to update post views:", error);
+      // Don't throw error as this is not critical
+    }
+  }
+
+  /**
+   * Search posts with text matching
+   */
+  private async searchPosts(query: string, filters?: any): Promise<CommunityPost[]> {
+    try {
+      const postsQuery = firestoreQuery(
+        collection(db, "community_posts"),
+        where("isActive", "==", true),
+        where("moderationStatus", "==", "approved"),
+        orderBy("createdAt", "desc"),
+        limit(50)
+      );
+      
+      const postsSnapshot = await getDocs(postsQuery);
+      const posts = postsSnapshot.docs.map(doc => doc.data() as CommunityPost);
+
+      return posts.filter(post => 
+        post.title.toLowerCase().includes(query) ||
+        post.content.toLowerCase().includes(query) ||
+        post.tags.some(tag => tag.toLowerCase().includes(query))
+      );
+    } catch (error) {
+      console.error("Post search failed:", error);
+      return [];
+    }
+  }
+
+  /**
+   * Search rooms with text matching
+   */
+  private async searchRooms(query: string, filters?: any): Promise<RoomListing[]> {
+    try {
+      const roomsQuery = firestoreQuery(
+        collection(db, "room_listings"),
+        where("status", "==", "active"),
+        where("moderationStatus", "==", "approved"),
+        orderBy("createdAt", "desc"),
+        limit(50)
+      );
+      
+      const roomsSnapshot = await getDocs(roomsQuery);
+      const rooms = roomsSnapshot.docs.map(doc => doc.data() as RoomListing);
+
+      return rooms.filter(room => 
+        room.title.toLowerCase().includes(query) ||
+        room.description.toLowerCase().includes(query) ||
+        room.city.toLowerCase().includes(query)
+      );
+    } catch (error) {
+      console.error("Room search failed:", error);
+      return [];
+    }
+  }
+
+  /**
+   * Search marketplace items with text matching
+   */
+  private async searchMarketplace(query: string, filters?: any): Promise<MarketplaceItem[]> {
+    try {
+      const itemsQuery = firestoreQuery(
+        collection(db, "marketplace_items"),
+        where("status", "==", "active"),
+        where("moderationStatus", "==", "approved"),
+        orderBy("createdAt", "desc"),
+        limit(50)
+      );
+      
+      const itemsSnapshot = await getDocs(itemsQuery);
+      const items = itemsSnapshot.docs.map(doc => doc.data() as MarketplaceItem);
+
+      return items.filter(item => 
+        item.title.toLowerCase().includes(query) ||
+        item.description.toLowerCase().includes(query) ||
+        item.category.toLowerCase().includes(query)
+      );
+    } catch (error) {
+      console.error("Marketplace search failed:", error);
+      return [];
+    }
+  }
+
+  /**
+   * Search roommate searches with text matching
+   */
+  private async searchRoommates(query: string, filters?: any): Promise<RoommateSearch[]> {
+    try {
+      const searchesQuery = firestoreQuery(
+        collection(db, "roommate_searches"),
+        where("status", "==", "active"),
+        where("moderationStatus", "==", "approved"),
+        orderBy("createdAt", "desc"),
+        limit(50)
+      );
+      
+      const searchesSnapshot = await getDocs(searchesQuery);
+      const searches = searchesSnapshot.docs.map(doc => doc.data() as RoommateSearch);
+
+      return searches.filter(search => 
+        search.title.toLowerCase().includes(query) ||
+        search.description.toLowerCase().includes(query) ||
+        search.preferredCities.some(city => city.toLowerCase().includes(query))
+      );
+    } catch (error) {
+      console.error("Roommate search failed:", error);
+      return [];
+    }
+  }
+
+  // ==================== POST DETAILS & INTERACTIONS ====================
+
+  /**
+   * Get a specific community post by ID
+   */
+  async getCommunityPost(postId: string): Promise<CommunityPost> {
+    try {
+      const postDoc = await getDoc(doc(db, "community_posts", postId));
+      if (!postDoc.exists()) {
+        throw new Error("Post not found");
+      }
+      return postDoc.data() as CommunityPost;
+    } catch (error) {
+      console.error("❌ Failed to get community post:", error);
+      throw new Error("Failed to load post");
+    }
+  }
+
+  /**
+   * Get comments for a specific post
+   */
+  async getPostComments(postId: string): Promise<FeedComment[]> {
+    try {
+      const commentsSnapshot = await getDocs(
+        firestoreQuery(
+          collection(db, "post_comments"),
+          where("postId", "==", postId),
+          orderBy("createdAt", "desc")
+        )
+      );
+      return commentsSnapshot.docs.map(doc => doc.data() as FeedComment);
+    } catch (error) {
+      console.error("❌ Failed to get post comments:", error);
+      throw new Error("Failed to load comments");
+    }
+  }
+
+  /**
+   * Add a comment to a post
+   */
+  async addComment(comment: FeedComment): Promise<void> {
+    try {
+      await setDoc(doc(db, "post_comments", comment.id), {
+        ...comment,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      console.error("❌ Failed to add comment:", error);
+      throw new Error("Failed to add comment");
+    }
+  }
+
+  /**
+   * Like a post
+   */
+  async likePost(postId: string, userId: string): Promise<void> {
+    try {
+      const batch = writeBatch(db);
+      
+      // Add like to post
+      const postRef = doc(db, "community_posts", postId);
+      batch.update(postRef, {
+        likes: increment(1),
+        [`likedBy.${userId}`]: true,
+        userLiked: true,
+      });
+      
+      // Add like record
+      const likeRef = doc(db, "post_likes", `${postId}_${userId}`);
+      batch.set(likeRef, {
+        postId,
+        userId,
+        createdAt: serverTimestamp(),
+      });
+      
+      await batch.commit();
+    } catch (error) {
+      console.error("❌ Failed to like post:", error);
+      throw new Error("Failed to like post");
+    }
+  }
+
+  /**
+   * Unlike a post
+   */
+  async unlikePost(postId: string, userId: string): Promise<void> {
+    try {
+      const batch = writeBatch(db);
+      
+      // Remove like from post
+      const postRef = doc(db, "community_posts", postId);
+      batch.update(postRef, {
+        likes: increment(-1),
+        [`likedBy.${userId}`]: false,
+        userLiked: false,
+      });
+      
+      // Remove like record
+      const likeRef = doc(db, "post_likes", `${postId}_${userId}`);
+      batch.delete(likeRef);
+      
+      await batch.commit();
+    } catch (error) {
+      console.error("❌ Failed to unlike post:", error);
+      throw new Error("Failed to unlike post");
+    }
+  }
+
+  /**
+   * Save a post for later
+   */
+  async savePost(postId: string, userId: string): Promise<void> {
+    try {
+      const saveRef = doc(db, "saved_posts", `${postId}_${userId}`);
+      await setDoc(saveRef, {
+        postId,
+        userId,
+        createdAt: serverTimestamp(),
+      });
+    } catch (error) {
+      console.error("❌ Failed to save post:", error);
+      throw new Error("Failed to save post");
+    }
+  }
+
+  /**
+   * Unsave a post
+   */
+  async unsavePost(postId: string, userId: string): Promise<void> {
+    try {
+      const saveRef = doc(db, "saved_posts", `${postId}_${userId}`);
+      await deleteDoc(saveRef);
+    } catch (error) {
+      console.error("❌ Failed to unsave post:", error);
+      throw new Error("Failed to unsave post");
+    }
+  }
+
+  /**
+   * Report a post
+   */
+  async reportPost(postId: string, userId: string, reason: string): Promise<void> {
+    try {
+      const reportRef = doc(db, "post_reports", `${postId}_${userId}_${Date.now()}`);
+      await setDoc(reportRef, {
+        postId,
+        userId,
+        reason,
+        createdAt: serverTimestamp(),
+      });
+    } catch (error) {
+      console.error("❌ Failed to report post:", error);
+      throw new Error("Failed to report post");
+    }
+  }
+
+  // ==================== MARKETPLACE ITEM DETAILS & INTERACTIONS ====================
+
+  /**
+   * Get marketplace item details
+   */
+  async getMarketplaceItem(itemId: string): Promise<MarketplaceItem> {
+    try {
+      const docRef = doc(db, "marketplace_items", itemId);
+      const docSnap = await getDoc(docRef);
+      
+      if (docSnap.exists()) {
+        return { id: docSnap.id, ...docSnap.data() } as MarketplaceItem;
+      } else {
+        throw new Error("Marketplace item not found");
+      }
+    } catch (error) {
+      console.error("❌ Failed to get marketplace item:", error);
+      throw new Error("Failed to load item details");
+    }
+  }
+
+  /**
+   * Like a marketplace item
+   */
+  async likeMarketplaceItem(itemId: string, userId: string): Promise<void> {
+    try {
+      const batch = writeBatch(db);
+      
+      // Add like to item
+      const itemRef = doc(db, "marketplace_items", itemId);
+      batch.update(itemRef, {
+        likes: increment(1),
+        [`likedBy.${userId}`]: true,
+        userLiked: true,
+      });
+      
+      // Add like record
+      const likeRef = doc(db, "marketplace_likes", `${itemId}_${userId}`);
+      batch.set(likeRef, {
+        itemId,
+        userId,
+        createdAt: serverTimestamp(),
+      });
+      
+      await batch.commit();
+    } catch (error) {
+      console.error("❌ Failed to like marketplace item:", error);
+      throw new Error("Failed to like item");
+    }
+  }
+
+  /**
+   * Unlike a marketplace item
+   */
+  async unlikeMarketplaceItem(itemId: string, userId: string): Promise<void> {
+    try {
+      const batch = writeBatch(db);
+      
+      // Remove like from item
+      const itemRef = doc(db, "marketplace_items", itemId);
+      batch.update(itemRef, {
+        likes: increment(-1),
+        [`likedBy.${userId}`]: deleteField(),
+        userLiked: false,
+      });
+      
+      // Remove like record
+      const likeRef = doc(db, "marketplace_likes", `${itemId}_${userId}`);
+      batch.delete(likeRef);
+      
+      await batch.commit();
+    } catch (error) {
+      console.error("❌ Failed to unlike marketplace item:", error);
+      throw new Error("Failed to unlike item");
+    }
+  }
+
+  /**
+   * Save a marketplace item
+   */
+  async saveMarketplaceItem(itemId: string, userId: string): Promise<void> {
+    try {
+      await setDoc(doc(db, "user_saved_items", `${itemId}_${userId}`), {
+        userId,
+        itemId,
+        itemType: "marketplace",
+        createdAt: serverTimestamp(),
+      });
+    } catch (error) {
+      console.error("❌ Failed to save marketplace item:", error);
+      throw new Error("Failed to save item");
+    }
+  }
+
+  /**
+   * Unsave a marketplace item
+   */
+  async unsaveMarketplaceItem(itemId: string, userId: string): Promise<void> {
+    try {
+      const savedRef = doc(db, "user_saved_items", `${itemId}_${userId}`);
+      await deleteDoc(savedRef);
+    } catch (error) {
+      console.error("❌ Failed to unsave marketplace item:", error);
+      throw new Error("Failed to unsave item");
+    }
+  }
+
+  // ==================== ROOM LISTING DETAILS & INTERACTIONS ====================
+
+  /**
+   * Get room listing details
+   */
+  async getRoomListing(roomId: string): Promise<RoomListing> {
+    try {
+      const docRef = doc(db, "room_listings", roomId);
+      const docSnap = await getDoc(docRef);
+      
+      if (docSnap.exists()) {
+        return { id: docSnap.id, ...docSnap.data() } as RoomListing;
+      } else {
+        throw new Error("Room listing not found");
+      }
+    } catch (error) {
+      console.error("❌ Failed to get room listing:", error);
+      throw new Error("Failed to load room details");
+    }
+  }
+
+  /**
+   * Like a room listing
+   */
+  async likeRoomListing(roomId: string, userId: string): Promise<void> {
+    try {
+      const batch = writeBatch(db);
+      
+      // Add like to room
+      const roomRef = doc(db, "room_listings", roomId);
+      batch.update(roomRef, {
+        likes: increment(1),
+        [`likedBy.${userId}`]: true,
+        userLiked: true,
+      });
+      
+      // Add like record
+      const likeRef = doc(db, "room_likes", `${roomId}_${userId}`);
+      batch.set(likeRef, {
+        roomId,
+        userId,
+        createdAt: serverTimestamp(),
+      });
+      
+      await batch.commit();
+    } catch (error) {
+      console.error("❌ Failed to like room listing:", error);
+      throw new Error("Failed to like room");
+    }
+  }
+
+  /**
+   * Unlike a room listing
+   */
+  async unlikeRoomListing(roomId: string, userId: string): Promise<void> {
+    try {
+      const batch = writeBatch(db);
+      
+      // Remove like from room
+      const roomRef = doc(db, "room_listings", roomId);
+      batch.update(roomRef, {
+        likes: increment(-1),
+        [`likedBy.${userId}`]: deleteField(),
+        userLiked: false,
+      });
+      
+      // Remove like record
+      const likeRef = doc(db, "room_likes", `${roomId}_${userId}`);
+      batch.delete(likeRef);
+      
+      await batch.commit();
+    } catch (error) {
+      console.error("❌ Failed to unlike room listing:", error);
+      throw new Error("Failed to unlike room");
+    }
+  }
+
+  /**
+   * Save a room listing
+   */
+  async saveRoomListing(roomId: string, userId: string): Promise<void> {
+    try {
+      await setDoc(doc(db, "user_saved_items", `${roomId}_${userId}`), {
+        userId,
+        itemId: roomId,
+        itemType: "room",
+        createdAt: serverTimestamp(),
+      });
+    } catch (error) {
+      console.error("❌ Failed to save room listing:", error);
+      throw new Error("Failed to save room");
+    }
+  }
+
+  /**
+   * Unsave a room listing
+   */
+  async unsaveRoomListing(roomId: string, userId: string): Promise<void> {
+    try {
+      const savedRef = doc(db, "user_saved_items", `${roomId}_${userId}`);
+      await deleteDoc(savedRef);
+    } catch (error) {
+      console.error("❌ Failed to unsave room listing:", error);
+      throw new Error("Failed to unsave room");
+    }
+  }
+
+  // ==================== ROOMMATE SEARCH DETAILS & INTERACTIONS ====================
+
+  /**
+   * Get roommate search details
+   */
+  async getRoommateSearch(searchId: string): Promise<RoommateSearch> {
+    try {
+      const docRef = doc(db, "roommate_searches", searchId);
+      const docSnap = await getDoc(docRef);
+      
+      if (docSnap.exists()) {
+        return { id: docSnap.id, ...docSnap.data() } as RoommateSearch;
+      } else {
+        throw new Error("Roommate search not found");
+      }
+    } catch (error) {
+      console.error("❌ Failed to get roommate search:", error);
+      throw new Error("Failed to load roommate details");
+    }
+  }
+
+  /**
+   * Like a roommate search
+   */
+  async likeRoommateSearch(searchId: string, userId: string): Promise<void> {
+    try {
+      const batch = writeBatch(db);
+      
+      // Add like to search
+      const searchRef = doc(db, "roommate_searches", searchId);
+      batch.update(searchRef, {
+        likes: increment(1),
+        [`likedBy.${userId}`]: true,
+        userLiked: true,
+      });
+      
+      // Add like record
+      const likeRef = doc(db, "roommate_likes", `${searchId}_${userId}`);
+      batch.set(likeRef, {
+        searchId,
+        userId,
+        createdAt: serverTimestamp(),
+      });
+      
+      await batch.commit();
+    } catch (error) {
+      console.error("❌ Failed to like roommate search:", error);
+      throw new Error("Failed to like roommate");
+    }
+  }
+
+  /**
+   * Unlike a roommate search
+   */
+  async unlikeRoommateSearch(searchId: string, userId: string): Promise<void> {
+    try {
+      const batch = writeBatch(db);
+      
+      // Remove like from search
+      const searchRef = doc(db, "roommate_searches", searchId);
+      batch.update(searchRef, {
+        likes: increment(-1),
+        [`likedBy.${userId}`]: deleteField(),
+        userLiked: false,
+      });
+      
+      // Remove like record
+      const likeRef = doc(db, "roommate_likes", `${searchId}_${userId}`);
+      batch.delete(likeRef);
+      
+      await batch.commit();
+    } catch (error) {
+      console.error("❌ Failed to unlike roommate search:", error);
+      throw new Error("Failed to unlike roommate");
+    }
+  }
+
+  /**
+   * Save a roommate search
+   */
+  async saveRoommateSearch(searchId: string, userId: string): Promise<void> {
+    try {
+      await setDoc(doc(db, "user_saved_items", `${searchId}_${userId}`), {
+        userId,
+        itemId: searchId,
+        itemType: "roommate",
+        createdAt: serverTimestamp(),
+      });
+    } catch (error) {
+      console.error("❌ Failed to save roommate search:", error);
+      throw new Error("Failed to save roommate");
+    }
+  }
+
+  /**
+   * Unsave a roommate search
+   */
+  async unsaveRoommateSearch(searchId: string, userId: string): Promise<void> {
+    try {
+      const savedRef = doc(db, "user_saved_items", `${searchId}_${userId}`);
+      await deleteDoc(savedRef);
+    } catch (error) {
+      console.error("❌ Failed to unsave roommate search:", error);
+      throw new Error("Failed to unsave roommate");
+    }
+  }
+
+  // ==================== COMMUNITY EVENT DETAILS & INTERACTIONS ====================
+
+  /**
+   * Get community event details
+   */
+  async getCommunityEvent(eventId: string): Promise<CommunityEvent> {
+    try {
+      const docRef = doc(db, "community_events", eventId);
+      const docSnap = await getDoc(docRef);
+      
+      if (docSnap.exists()) {
+        return { id: docSnap.id, ...docSnap.data() } as CommunityEvent;
+      } else {
+        throw new Error("Community event not found");
+      }
+    } catch (error) {
+      console.error("❌ Failed to get community event:", error);
+      throw new Error("Failed to load event details");
+    }
+  }
+
+  /**
+   * Like a community event
+   */
+  async likeCommunityEvent(eventId: string, userId: string): Promise<void> {
+    try {
+      const batch = writeBatch(db);
+      
+      // Add like to event
+      const eventRef = doc(db, "community_events", eventId);
+      batch.update(eventRef, {
+        likes: increment(1),
+        [`likedBy.${userId}`]: true,
+        userLiked: true,
+      });
+      
+      // Add like record
+      const likeRef = doc(db, "event_likes", `${eventId}_${userId}`);
+      batch.set(likeRef, {
+        eventId,
+        userId,
+        createdAt: serverTimestamp(),
+      });
+      
+      await batch.commit();
+    } catch (error) {
+      console.error("❌ Failed to like community event:", error);
+      throw new Error("Failed to like event");
+    }
+  }
+
+  /**
+   * Unlike a community event
+   */
+  async unlikeCommunityEvent(eventId: string, userId: string): Promise<void> {
+    try {
+      const batch = writeBatch(db);
+      
+      // Remove like from event
+      const eventRef = doc(db, "community_events", eventId);
+      batch.update(eventRef, {
+        likes: increment(-1),
+        [`likedBy.${userId}`]: deleteField(),
+        userLiked: false,
+      });
+      
+      // Remove like record
+      const likeRef = doc(db, "event_likes", `${eventId}_${userId}`);
+      batch.delete(likeRef);
+      
+      await batch.commit();
+    } catch (error) {
+      console.error("❌ Failed to unlike community event:", error);
+      throw new Error("Failed to unlike event");
+    }
+  }
+
+  /**
+   * Save a community event
+   */
+  async saveCommunityEvent(eventId: string, userId: string): Promise<void> {
+    try {
+      await setDoc(doc(db, "user_saved_items", `${eventId}_${userId}`), {
+        userId,
+        itemId: eventId,
+        itemType: "event",
+        createdAt: serverTimestamp(),
+      });
+    } catch (error) {
+      console.error("❌ Failed to save community event:", error);
+      throw new Error("Failed to save event");
+    }
+  }
+
+  /**
+   * Unsave a community event
+   */
+  async unsaveCommunityEvent(eventId: string, userId: string): Promise<void> {
+    try {
+      const savedRef = doc(db, "user_saved_items", `${eventId}_${userId}`);
+      await deleteDoc(savedRef);
+    } catch (error) {
+      console.error("❌ Failed to unsave community event:", error);
+      throw new Error("Failed to unsave event");
+    }
+  }
+
+  /**
+   * Update event RSVP status
+   */
+  async updateEventRSVP(eventId: string, userId: string, status: 'going' | 'maybe' | 'not_going'): Promise<void> {
+    try {
+      const batch = writeBatch(db);
+      
+      // Update event RSVP
+      const eventRef = doc(db, "community_events", eventId);
+      batch.update(eventRef, {
+        [`rsvp.${userId}`]: status,
+        userRsvp: status,
+      });
+      
+      // Add RSVP record
+      const rsvpRef = doc(db, "event_rsvps", `${eventId}_${userId}`);
+      batch.set(rsvpRef, {
+        eventId,
+        userId,
+        status,
+        createdAt: serverTimestamp(),
+      });
+      
+      await batch.commit();
+    } catch (error) {
+      console.error("❌ Failed to update event RSVP:", error);
+      throw new Error("Failed to update RSVP");
+    }
+  }
+
+  // ===== ROOMMATE RELIABILITY SCORING =====
+
+  /**
+   * Calculate roommate reliability score for a user
+   */
+  async calculateRoommateReliabilityScore(
+    userId: string,
+    expenses: any[],
+    chores: any[],
+    transactions: any[],
+    friends: any[]
+  ): Promise<RoommateReliabilityScore> {
+    try {
+      return await this.reliabilityScoringService.calculateReliabilityScore(
+        userId,
+        expenses,
+        chores,
+        transactions,
+        friends
+      );
+    } catch (error) {
+      console.error("❌ Failed to calculate reliability score:", error);
+      throw new Error("Failed to calculate reliability score");
+    }
+  }
+
+  /**
+   * Get cached roommate reliability score
+   */
+  async getRoommateReliabilityScore(userId: string): Promise<RoommateReliabilityScore | null> {
+    try {
+      return await this.reliabilityScoringService.getReliabilityScore(userId);
+    } catch (error) {
+      console.error("❌ Failed to get reliability score:", error);
+      return null;
+    }
+  }
+
+  /**
+   * Update roommate search with calculated reliability score
+   */
+  async updateRoommateSearchWithReliabilityScore(
+    searchId: string,
+    reliabilityScore: RoommateReliabilityScore
+  ): Promise<void> {
+    try {
+      const searchRef = doc(db, "roommate_searches", searchId);
+      await updateDoc(searchRef, {
+        reliabilityScore: reliabilityScore.breakdown.overallScore,
+        reliabilityBreakdown: reliabilityScore.breakdown,
+        reliabilityMetrics: reliabilityScore.metrics,
+        lastReliabilityUpdate: serverTimestamp(),
+      });
+    } catch (error) {
+      console.error("❌ Failed to update roommate search with reliability score:", error);
+      throw new Error("Failed to update reliability score");
     }
   }
 }

@@ -1,633 +1,819 @@
 import React, { useState } from "react";
-import { View, Text, TextInput, ScrollView, Pressable, Alert } from "react-native";
+import { View, Text, ScrollView, Pressable, Alert, Modal, TextInput, KeyboardAvoidingView, Platform } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import { useNavigation, useRoute } from "@react-navigation/native";
-import { NativeStackNavigationProp, NativeStackScreenProps } from "@react-navigation/native-stack";
-import { RootStackParamList } from "../navigation/AppNavigator";
+import { useNavigation } from "@react-navigation/native";
+import { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import { RootStackParamList } from "../types";
 import { useUserStore } from "../state/useUserStore";
 import { useExpenseStore } from "../state/useExpenseStore";
 import { FinancialGoal } from "../types";
 import Animated, { FadeInUp } from "react-native-reanimated";
+import { LinearGradient } from "expo-linear-gradient";
+import TopBar from "../components/TopBar";
+import { BoldCard, BoldActionButton } from "../components/UIComponents";
+import { useTheme } from "../context/ThemeContext";
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
-type RouteProp = NativeStackScreenProps<RootStackParamList, "GoalManager">["route"];
+
+interface GoalManagerModalProps {
+  visible: boolean;
+  onClose: () => void;
+  selectedMode?: "local" | "home";
+}
 
 const GOAL_TEMPLATES = [
   {
+    id: "emergency",
     title: "Emergency Fund",
-    description: "Save 3-6 months of expenses for emergencies",
-    targetAmount: 5000,
-    category: "savings",
-    months: 12,
+    description: "Build a safety net for unexpected expenses",
+    icon: "shield",
+    color: "#FF6B6B",
+    gradient: ["#FF6B6B", "#FF5252"],
+    suggestedAmount: 5000,
+    category: "emergency" as any,
+    priority: "high" as const
   },
   {
-    title: "Travel Fund",
-    description: "Save for your next vacation or trip home",
-    targetAmount: 2000,
-    category: "travel",
-    months: 6,
+    id: "vacation",
+    title: "Vacation Fund",
+    description: "Save for your dream vacation",
+    icon: "airplane",
+    color: "#4ECDC4",
+    gradient: ["#4ECDC4", "#26A69A"],
+    suggestedAmount: 2000,
+    category: "travel" as any,
+    priority: "medium" as const
   },
   {
-    title: "New Laptop",
-    description: "Save for a new computer or device",
-    targetAmount: 1500,
-    category: "technology",
-    months: 8,
+    id: "car",
+    title: "Car Purchase",
+    description: "Save for a new or used car",
+    icon: "car",
+    color: "#45B7D1",
+    gradient: ["#45B7D1", "#2196F3"],
+    suggestedAmount: 15000,
+    category: "transport" as any,
+    priority: "high" as const
   },
   {
-    title: "Graduation Gift",
-    description: "Save for a special graduation celebration",
-    targetAmount: 1000,
-    category: "celebration",
-    months: 4,
+    id: "home",
+    title: "Home Down Payment",
+    description: "Save for a house down payment",
+    icon: "home",
+    color: "#96CEB4",
+    gradient: ["#96CEB4", "#4CAF50"],
+    suggestedAmount: 50000,
+    category: "housing" as any,
+    priority: "high" as const
   },
+  {
+    id: "education",
+    title: "Education Fund",
+    description: "Save for education or training",
+    icon: "school",
+    color: "#FECA57",
+    gradient: ["#FECA57", "#FF9800"],
+    suggestedAmount: 10000,
+    category: "education" as any,
+    priority: "medium" as const
+  },
+  {
+    id: "retirement",
+    title: "Retirement Fund",
+    description: "Build your retirement savings",
+    icon: "trending-up",
+    color: "#FF9FF3",
+    gradient: ["#FF9FF3", "#E91E63"],
+    suggestedAmount: 100000,
+    category: "retirement" as any,
+    priority: "high" as const
+  }
 ];
 
-export default function GoalManagerModal() {
-  const insets = useSafeAreaInsets();
-  const navigation = useNavigation<NavigationProp>();
-  const route = useRoute<RouteProp>();
-  const { currentUser, settings } = useUserStore();
-  const { addGoal, updateGoal } = useExpenseStore();
+const PRIORITY_LEVELS = [
+  { id: "low", label: "Low", color: "#4CAF50" },
+  { id: "medium", label: "Medium", color: "#FF9800" },
+  { id: "high", label: "High", color: "#F44336" }
+];
 
-  const isDark = settings.theme === "dark";
-  const userId = currentUser?.id || "";
+export default function GoalManagerModal({ visible, onClose, selectedMode = "local" }: GoalManagerModalProps) {
+    const insets = useSafeAreaInsets();
+    const navigation = useNavigation<NavigationProp>();
+  const { colors, isDark } = useTheme();
+  
+    const { currentUser, settings } = useUserStore();
+  const { 
+    financialGoals, 
+    addGoal, 
+    updateGoal, 
+    deleteGoal 
+  } = useExpenseStore();
 
-  // Properly typed route parameters
-  const selectedMode = route.params.selectedMode;
-  const isEditing = !!route.params.goalId && !!route.params.prefill;
-  const prefill = route.params.prefill;
+  const [selectedTab, setSelectedTab] = useState<"templates" | "active" | "completed">("templates");
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [editingGoal, setEditingGoal] = useState<FinancialGoal | null>(null);
+  const [isEdit, setIsEdit] = useState(false);
+  const [formData, setFormData] = useState({
+    title: "",
+    description: "",
+    targetAmount: "",
+    category: "emergency" as any,
+    priority: "medium" as "low" | "medium" | "high",
+    targetDate: ""
+  });
 
-  // Debug logging
-  console.log("GoalManagerModal - Route params:", route.params);
-  console.log("GoalManagerModal - Selected mode:", selectedMode);
+    const userId = currentUser?.id || "";
 
-  if (!route.params || !route.params.selectedMode) {
-    return (
-      <View style={{ flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: "#F3F4F6" }}>
-        <Text style={{ color: "red", fontWeight: "bold", fontSize: 18 }}>
-          Error: Missing navigation parameters. Please return and try again.
-        </Text>
-      </View>
-    );
+    // Safety check for route parameters
+  if (!visible) {
+    return null;
   }
 
-  const [title, setTitle] = useState(prefill ? prefill.title : "");
-  const [description, setDescription] = useState(prefill ? prefill.description || "" : "");
-  const [targetAmount, setTargetAmount] = useState(prefill ? prefill.targetAmount.toString() : "");
-  const [category, setCategory] = useState(prefill ? prefill.category : "savings");
-  const [targetMonths, setTargetMonths] = useState(
-    prefill
-      ? Math.ceil((new Date(prefill.targetDate).getTime() - Date.now()) / (30 * 24 * 60 * 60 * 1000)).toString()
-      : "12",
-  );
-  const [priority, setPriority] = useState<"low" | "medium" | "high">(prefill ? prefill.priority : "medium");
-  const [selectedTemplate, setSelectedTemplate] = useState<string | null>(null);
-
-  // Currency setup based on selected mode
-  const localCurrency = { code: "USD", symbol: "$" };
-  const homeCurrency = { code: "INR", symbol: "₹" };
-  const currentCurrency = selectedMode === "local" ? localCurrency : homeCurrency;
   const isHomeCountry = selectedMode === "home";
 
-  const handleSave = () => {
-    if (!title.trim() || !targetAmount.trim() || parseFloat(targetAmount) <= 0) {
-      Alert.alert("Error", "Please fill in title and target amount");
+  // Currency setup
+  const currentCurrency = selectedMode === "local" 
+    ? { code: "USD", symbol: "$" } 
+    : { code: "INR", symbol: "₹" };
+
+  // Filter goals by user and mode
+  const userGoals = financialGoals.filter(goal => 
+    goal.userId === userId && goal.isHomeCountry === isHomeCountry
+  );
+
+  const activeGoals = userGoals.filter(goal => goal.isActive);
+  const completedGoals = userGoals.filter(goal => !goal.isActive);
+
+  // Handle template selection
+  const handleTemplateSelect = (template: typeof GOAL_TEMPLATES[0]) => {
+    setFormData({
+      title: template.title,
+      description: template.description,
+      targetAmount: template.suggestedAmount.toString(),
+      category: template.category,
+      priority: template.priority,
+      targetDate: ""
+    });
+    setShowCreateModal(true);
+  };
+
+  // Handle goal creation
+  const handleCreateGoal = () => {
+    if (!formData.title.trim() || !formData.targetAmount || parseFloat(formData.targetAmount) <= 0) {
+      Alert.alert("Error", "Please fill in all required fields");
       return;
     }
 
-    const targetDate = new Date();
-    targetDate.setMonth(targetDate.getMonth() + parseInt(targetMonths));
+    const targetDate = formData.targetDate ? new Date(formData.targetDate) : new Date(Date.now() + 365 * 24 * 60 * 60 * 1000); // 1 year from now
 
-    if (isEditing && prefill) {
-      updateGoal(prefill.id, {
-        title: title.trim(),
-        description: description.trim(),
-        targetAmount: parseFloat(targetAmount),
-        category,
-        targetDate,
-        priority,
-        currency: currentCurrency.code,
-        isHomeCountry,
-      });
-      Alert.alert("Success!", "Goal updated successfully!", [{ text: "OK", onPress: () => navigation.goBack() }]);
-      return;
-    }
-
-    const goal: FinancialGoal = {
+    const newGoal: FinancialGoal = {
       id: Date.now().toString(),
-      title: title.trim(),
-      description: description.trim(),
-      targetAmount: parseFloat(targetAmount),
-      currentAmount: 0,
-      currency: currentCurrency.code,
-      category,
-      targetDate,
+      title: formData.title.trim(),
+      description: formData.description.trim(),
+      targetAmount: parseFloat(formData.targetAmount),
+        currentAmount: 0,
+      category: formData.category as any,
+      priority: formData.priority,
+        targetDate,
+        isActive: true,
       isHomeCountry,
+      currency: currentCurrency.code,
       userId,
       createdAt: new Date(),
-      isCompleted: false,
-      priority,
+      updatedAt: new Date(),
+      progress: 0, // Added missing property
+      status: 'active' as const // Added missing property
     };
 
-    addGoal(goal);
-
-    Alert.alert("Success!", `Goal "${title}" created successfully!`, [
-      { text: "OK", onPress: () => navigation.goBack() },
-    ]);
+    addGoal(newGoal);
+    setShowCreateModal(false);
+    resetForm();
+        Alert.alert("Success", "Goal created successfully!");
   };
 
-  const applyTemplate = (template: (typeof GOAL_TEMPLATES)[0]) => {
-    setTitle(template.title);
-    setDescription(template.description);
-    setTargetAmount(template.targetAmount.toString());
-    setCategory(template.category);
-    setTargetMonths(template.months.toString());
-    setSelectedTemplate(template.title);
+  // Handle goal update
+  const handleUpdateGoal = () => {
+    if (!editingGoal || !formData.title.trim() || !formData.targetAmount || parseFloat(formData.targetAmount) <= 0) {
+      Alert.alert("Error", "Please fill in all required fields");
+      return;
+    }
+
+    const targetDate = formData.targetDate ? new Date(formData.targetDate) : editingGoal.targetDate;
+
+    const updatedGoal = {
+      ...editingGoal,
+      title: formData.title.trim(),
+      description: formData.description.trim(),
+      targetAmount: parseFloat(formData.targetAmount),
+      category: formData.category as any,
+      priority: formData.priority,
+      targetDate
+    };
+
+    updateGoal(editingGoal.id, updatedGoal);
+    setShowEditModal(false);
+    setEditingGoal(null);
+    resetForm();
+    Alert.alert("Success", "Goal updated successfully!");
   };
 
-  return (
-    <View style={{ flex: 1, backgroundColor: isDark ? "#111827" : "#F3F4F6", paddingTop: insets.top }}>
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 20 }}>
-        {/* Header */}
-        <Animated.View entering={FadeInUp} style={{ marginBottom: 24 }}>
-          <Text
-            style={{
-              fontSize: 28,
-              fontWeight: "bold",
-              color: isDark ? "#FFFFFF" : "#111827",
-              marginBottom: 8,
-            }}
-          >
-            🎯 Create Goal
-          </Text>
-          <Text
-            style={{
-              fontSize: 16,
-              color: isDark ? "#9CA3AF" : "#6B7280",
-            }}
-          >
-            Set financial goals and track your progress • {currentCurrency.symbol} {currentCurrency.code}
-          </Text>
-        </Animated.View>
+  // Handle goal deletion
+  const handleDeleteGoal = (goal: FinancialGoal) => {
+      Alert.alert(
+        "Delete Goal",
+      "Are you sure you want to delete this goal?",
+        [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Delete",
+            style: "destructive",
+          onPress: () => {
+            deleteGoal(goal.id);
+              Alert.alert("Success", "Goal deleted successfully!");
+            }
+          }
+        ]
+      );
+  };
 
-        {/* Goal Templates */}
-        <Animated.View
-          entering={FadeInUp.delay(100)}
-          style={{
-            backgroundColor: isDark ? "#1F2937" : "#FFFFFF",
-            borderRadius: 16,
-            padding: 20,
-            marginBottom: 20,
-            shadowColor: "#000",
-            shadowOffset: { width: 0, height: 2 },
-            shadowOpacity: 0.1,
-            shadowRadius: 8,
-            elevation: 3,
-          }}
+  // Handle edit goal
+  const handleEditGoal = (goal: FinancialGoal) => {
+    setEditingGoal(goal);
+    setFormData({
+      title: goal.title,
+      description: goal.description || "",
+      targetAmount: goal.targetAmount.toString(),
+      category: goal.category as any,
+      priority: goal.priority,
+      targetDate: goal.targetDate ? goal.targetDate.toISOString().split('T')[0] : ""
+    });
+    setShowEditModal(true);
+  };
+
+  // Reset form
+  const resetForm = () => {
+    setFormData({
+      title: "",
+      description: "",
+      targetAmount: "",
+      category: "emergency" as any,
+      priority: "medium" as "low" | "medium" | "high",
+      targetDate: ""
+    });
+    setEditingGoal(null);
+    setIsEdit(false);
+  };
+
+  // Render template card
+  const renderTemplateCard = (template: typeof GOAL_TEMPLATES[0]) => (
+    <Animated.View entering={FadeInUp} key={template.id} style={{ marginBottom: 12 }}>
+      <Pressable onPress={() => handleTemplateSelect(template)}>
+        <LinearGradient
+          colors={template.gradient as [string, string]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={{ borderRadius: 16, padding: 16 }}
         >
-          <Text
-            style={{
-              fontSize: 18,
-              fontWeight: "600",
-              color: isDark ? "#FFFFFF" : "#111827",
-              marginBottom: 16,
-            }}
-          >
-            Quick Templates
-          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <View style={{
+              width: 40,
+              height: 40,
+              borderRadius: 20,
+              backgroundColor: 'rgba(255,255,255,0.2)',
+              alignItems: 'center',
+              justifyContent: 'center',
+              marginRight: 12
+            }}>
+              <Ionicons name={template.icon as any} size={20} color="white" />
+            </View>
+            
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 14, fontWeight: '600', color: 'white' }}>
+                {template.title}
+              </Text>
+              <Text style={{ fontSize: 11, color: 'rgba(255,255,255,0.8)', marginTop: 2 }}>
+                {template.description}
+              </Text>
+            </View>
 
-          <View style={{ gap: 12 }}>
-            {GOAL_TEMPLATES.map((template) => (
-              <Pressable
-                key={template.title}
-                onPress={() => applyTemplate(template)}
-                style={{
-                  padding: 16,
-                  borderRadius: 12,
-                  backgroundColor: selectedTemplate === template.title ? "#FEF3C7" : isDark ? "#374151" : "#F9FAFB",
-                  borderWidth: 1,
-                  borderColor: selectedTemplate === template.title ? "#F59E0B" : "#E5E7EB",
-                }}
-              >
-                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                  <View style={{ flex: 1 }}>
-                    <Text
-                      style={{
-                        fontSize: 16,
-                        fontWeight: "600",
-                        color: isDark ? "#FFFFFF" : "#111827",
-                        marginBottom: 4,
-                      }}
-                    >
-                      {template.title}
+            <View style={{ alignItems: 'flex-end' }}>
+              <Text style={{ fontSize: 16, fontWeight: '700', color: 'white' }}>
+                {currentCurrency.symbol}{template.suggestedAmount.toLocaleString()}
+              </Text>
+              <Text style={{ fontSize: 9, color: 'rgba(255,255,255,0.8)' }}>
+                suggested
+              </Text>
+            </View>
+          </View>
+        </LinearGradient>
+      </Pressable>
+    </Animated.View>
+  );
+
+  // Render goal card
+  const renderGoalCard = (goal: FinancialGoal) => {
+    const progressPercentage = (goal.currentAmount / goal.targetAmount) * 100;
+    const isCompleted = progressPercentage >= 100;
+    const isNearTarget = progressPercentage >= 80;
+
+    const getStatusColor = () => {
+      if (isCompleted) return colors.success;
+      if (isNearTarget) return colors.warning;
+      return colors.primary;
+    };
+
+    const getPriorityColor = () => {
+      const priority = PRIORITY_LEVELS.find(p => p.id === goal.priority);
+      return priority?.color || colors.textSecondary;
+    };
+    
+    return (
+      <Animated.View entering={FadeInUp} key={goal.id} style={{ marginBottom: 12 }}>
+        <BoldCard color={colors.surface}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
+            <View style={{
+              width: 48,
+              height: 48,
+              borderRadius: 24,
+              backgroundColor: getStatusColor() + '20',
+              alignItems: 'center',
+              justifyContent: 'center',
+              marginRight: 12
+            }}>
+              <Ionicons name="flag" size={24} color={getStatusColor()} />
+            </View>
+            
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 16, fontWeight: '600', color: colors.textPrimary }}>
+              {goal.title}
+            </Text>
+              <Text style={{ fontSize: 12, color: colors.textSecondary, marginTop: 2 }}>
+                {goal.description}
+            </Text>
+          </View>
+          
+            <View style={{ alignItems: 'flex-end' }}>
+              <Text style={{ fontSize: 16, fontWeight: '700', color: colors.textPrimary }}>
+                {currentCurrency.symbol}{goal.currentAmount.toLocaleString()}
+              </Text>
+              <Text style={{ fontSize: 12, color: colors.textSecondary }}>
+                of {currentCurrency.symbol}{goal.targetAmount.toLocaleString()}
+              </Text>
+          </View>
+        </View>
+        
+          {/* Progress Bar */}
+          <View style={{
+            height: 8,
+            backgroundColor: colors.surfaceVariant,
+            borderRadius: 4,
+            marginBottom: 12,
+            overflow: 'hidden'
+          }}>
+            <View style={{
+              height: '100%',
+              width: `${Math.min(progressPercentage, 100)}%`,
+              backgroundColor: getStatusColor(),
+              borderRadius: 4
+            }} />
+          </View>
+          
+          {/* Status and Actions */}
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <View style={{
+                width: 8,
+                height: 8,
+                borderRadius: 4,
+                backgroundColor: getPriorityColor(),
+                marginRight: 6
+              }} />
+              <Text style={{ fontSize: 12, color: colors.textSecondary }}>
+                {progressPercentage.toFixed(1)}% complete
+            </Text>
+        </View>
+        
+            <View style={{ flexDirection: 'row', gap: 6 }}>
+              <View style={{ flex: 1 }}>
+                <BoldActionButton
+                  title="Edit"
+                  icon="create"
+                  variant="warning"
+                  size="small"
+                  fullWidth
+                  onPress={() => handleEditGoal(goal)}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <BoldActionButton
+                  title="Delete"
+                  icon="trash"
+                  variant="error"
+                  size="small"
+                  fullWidth
+                  onPress={() => handleDeleteGoal(goal)}
+                />
+              </View>
+            </View>
+          </View>
+        </BoldCard>
+      </Animated.View>
+    );
+  };
+
+  // Render create/edit modal
+  const renderCreateEditModal = (isEditMode: boolean) => (
+    <Modal
+      visible={isEditMode ? showEditModal : showCreateModal}
+      animationType="slide"
+      presentationStyle="pageSheet"
+      onRequestClose={() => {
+        if (isEditMode) {
+          setShowEditModal(false);
+        } else {
+          setShowCreateModal(false);
+        }
+        resetForm();
+      }}
+    >
+      <KeyboardAvoidingView 
+        style={{ flex: 1 }} 
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+      >
+        <View style={{ flex: 1, backgroundColor: colors.background }}>
+          <TopBar
+            variant="modal"
+            title={isEditMode ? "Edit Goal" : "Create Goal"}
+            showBack={true}
+            leftIcon="close"
+            onLeftPress={() => {
+              if (isEditMode) {
+                setShowEditModal(false);
+              } else {
+                setShowCreateModal(false);
+              }
+              resetForm();
+            }}
+          />
+
+          <ScrollView style={{ flex: 1, padding: 16 }} showsVerticalScrollIndicator={false}>
+            {/* Goal Title */}
+            <BoldCard color={colors.surface} style={{ marginBottom: 16 }}>
+              <Text style={{ fontSize: 16, fontWeight: '600', color: colors.textPrimary, marginBottom: 12 }}>
+                Goal Title
                     </Text>
-                    <Text
-                      style={{
-                        fontSize: 12,
-                        color: isDark ? "#9CA3AF" : "#6B7280",
-                      }}
-                    >
-                      {template.description}
-                    </Text>
-                  </View>
-                  <Text
+              <TextInput
+                value={formData.title}
+                onChangeText={(text) => setFormData({ ...formData, title: text })}
+                placeholder="Enter goal title"
                     style={{
                       fontSize: 16,
-                      fontWeight: "bold",
-                      color: "#F59E0B",
-                    }}
-                  >
-                    {currentCurrency.symbol}
-                    {template.targetAmount.toLocaleString()}
-                  </Text>
-                </View>
-              </Pressable>
-            ))}
-          </View>
-        </Animated.View>
+                  color: colors.textPrimary,
+                  padding: 12,
+                  borderWidth: 1,
+                  borderColor: colors.surfaceVariant,
+                  borderRadius: 8,
+                  backgroundColor: colors.background
+                }}
+              />
+            </BoldCard>
 
-        {/* Goal Details */}
-        <Animated.View
-          entering={FadeInUp.delay(200)}
-          style={{
-            backgroundColor: isDark ? "#1F2937" : "#FFFFFF",
-            borderRadius: 16,
-            padding: 20,
-            marginBottom: 20,
-            shadowColor: "#000",
-            shadowOffset: { width: 0, height: 2 },
-            shadowOpacity: 0.1,
-            shadowRadius: 8,
-            elevation: 3,
-          }}
-        >
-          <Text
-            style={{
-              fontSize: 18,
-              fontWeight: "600",
-              color: isDark ? "#FFFFFF" : "#111827",
-              marginBottom: 16,
-            }}
-          >
-            Goal Details
-          </Text>
-
-          <View style={{ marginBottom: 16 }}>
-            <Text
-              style={{
-                fontSize: 16,
-                fontWeight: "500",
-                color: isDark ? "#FFFFFF" : "#111827",
-                marginBottom: 8,
-              }}
-            >
-              Goal Title *
+            {/* Goal Description */}
+            <BoldCard color={colors.surface} style={{ marginBottom: 16 }}>
+              <Text style={{ fontSize: 16, fontWeight: '600', color: colors.textPrimary, marginBottom: 12 }}>
+                Description
             </Text>
             <TextInput
-              value={title}
-              onChangeText={setTitle}
-              placeholder="e.g., Emergency Fund, Travel Savings"
-              placeholderTextColor="#9CA3AF"
-              style={{
-                backgroundColor: isDark ? "#374151" : "#F9FAFB",
-                borderWidth: 1,
-                borderColor: "#E5E7EB",
-                borderRadius: 12,
-                padding: 16,
-                fontSize: 16,
-                color: isDark ? "#FFFFFF" : "#111827",
-              }}
-            />
-          </View>
-
-          <View style={{ marginBottom: 16 }}>
-            <Text
+                value={formData.description}
+                onChangeText={(text) => setFormData({ ...formData, description: text })}
+                placeholder="Describe your goal"
+                multiline
+                numberOfLines={3}
               style={{
                 fontSize: 16,
-                fontWeight: "500",
-                color: isDark ? "#FFFFFF" : "#111827",
-                marginBottom: 8,
-              }}
-            >
-              Target Amount *
-            </Text>
-            <View style={{ flexDirection: "row", alignItems: "center" }}>
-              <Text
-                style={{
-                  fontSize: 18,
-                  fontWeight: "bold",
-                  color: "#F59E0B",
-                  marginRight: 8,
+                  color: colors.textPrimary,
+                  padding: 12,
+                  borderWidth: 1,
+                  borderColor: colors.surfaceVariant,
+                  borderRadius: 8,
+                  backgroundColor: colors.background,
+                  minHeight: 80
                 }}
-              >
+              />
+            </BoldCard>
+
+            {/* Target Amount */}
+            <BoldCard color={colors.surface} style={{ marginBottom: 16 }}>
+              <Text style={{ fontSize: 16, fontWeight: '600', color: colors.textPrimary, marginBottom: 12 }}>
+                Target Amount
+            </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <Text style={{ fontSize: 18, color: colors.textPrimary, marginRight: 8 }}>
                 {currentCurrency.symbol}
               </Text>
               <TextInput
-                value={targetAmount}
-                onChangeText={setTargetAmount}
-                placeholder="0.00"
-                keyboardType="decimal-pad"
-                placeholderTextColor="#9CA3AF"
+                  value={formData.targetAmount}
+                  onChangeText={(text) => setFormData({ ...formData, targetAmount: text })}
+                  placeholder="Enter target amount"
+                  keyboardType="numeric"
                 style={{
                   flex: 1,
-                  backgroundColor: isDark ? "#374151" : "#F9FAFB",
+                    fontSize: 16,
+                    color: colors.textPrimary,
+                    padding: 12,
                   borderWidth: 1,
-                  borderColor: "#E5E7EB",
-                  borderRadius: 12,
-                  padding: 16,
-                  fontSize: 18,
-                  fontWeight: "600",
-                  color: isDark ? "#FFFFFF" : "#111827",
+                    borderColor: colors.surfaceVariant,
+                    borderRadius: 8,
+                    backgroundColor: colors.background
                 }}
               />
             </View>
-          </View>
+            </BoldCard>
 
-          <View style={{ marginBottom: 16 }}>
-            <Text
-              style={{
-                fontSize: 16,
-                fontWeight: "500",
-                color: isDark ? "#FFFFFF" : "#111827",
-                marginBottom: 8,
-              }}
-            >
+            {/* Category Selection */}
+            <BoldCard color={colors.surface} style={{ marginBottom: 16 }}>
+              <Text style={{ fontSize: 16, fontWeight: '600', color: colors.textPrimary, marginBottom: 12 }}>
               Category
             </Text>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
-              {["savings", "travel", "technology", "education", "celebration", "other"].map((cat) => (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  {GOAL_TEMPLATES.map((template) => (
                 <Pressable
-                  key={cat}
-                  onPress={() => setCategory(cat)}
+                      key={template.id}
+                      onPress={() => setFormData({ ...formData, category: template.category })}
                   style={{
                     paddingHorizontal: 16,
-                    paddingVertical: 12,
-                    borderRadius: 25,
-                    backgroundColor: category === cat ? "#F59E0B" : isDark ? "#374151" : "#F9FAFB",
-                    borderWidth: 2,
-                    borderColor: category === cat ? "#F59E0B" : "#E5E7EB",
-                    minWidth: 80,
-                    alignItems: "center",
-                    shadowColor: "#000",
-                    shadowOffset: { width: 0, height: 2 },
-                    shadowOpacity: category === cat ? 0.15 : 0.05,
-                    shadowRadius: 4,
-                    elevation: category === cat ? 3 : 1,
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontSize: 14,
-                      fontWeight: "600",
-                      color: category === cat ? "white" : isDark ? "#FFFFFF" : "#111827",
-                      textAlign: "center",
-                    }}
-                  >
-                    {cat.charAt(0).toUpperCase() + cat.slice(1)}
+                        paddingVertical: 8,
+                        borderRadius: 20,
+                        backgroundColor: formData.category === template.category ? colors.primary : colors.surfaceVariant,
+                        flexDirection: 'row',
+                        alignItems: 'center'
+                      }}
+                    >
+                      <Ionicons 
+                        name={template.icon as any} 
+                        size={16} 
+                        color={formData.category === template.category ? 'white' : colors.textPrimary}
+                        style={{ marginRight: 6 }}
+                      />
+                      <Text style={{ 
+                        fontSize: 12, 
+                        fontWeight: '600',
+                        color: formData.category === template.category ? 'white' : colors.textPrimary
+                      }}>
+                        {template.title}
                   </Text>
                 </Pressable>
               ))}
             </View>
-          </View>
+              </ScrollView>
+            </BoldCard>
 
-          <View style={{ marginBottom: 16 }}>
-            <Text
-              style={{
-                fontSize: 16,
-                fontWeight: "500",
-                color: isDark ? "#FFFFFF" : "#111827",
-                marginBottom: 8,
-              }}
-            >
-              Target Months
+            {/* Priority Selection */}
+            <BoldCard color={colors.surface} style={{ marginBottom: 16 }}>
+              <Text style={{ fontSize: 16, fontWeight: '600', color: colors.textPrimary, marginBottom: 12 }}>
+                Priority
             </Text>
-            <View style={{ flexDirection: "row", gap: 8 }}>
-              {["3", "6", "12", "18", "24"].map((months) => (
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                {PRIORITY_LEVELS.map((priority) => (
                 <Pressable
-                  key={months}
-                  onPress={() => setTargetMonths(months)}
+                    key={priority.id}
+                    onPress={() => setFormData({ ...formData, priority: priority.id as "low" | "medium" | "high" })}
                   style={{
                     flex: 1,
                     padding: 12,
-                    borderRadius: 12,
-                    backgroundColor: targetMonths === months ? "#F59E0B" : "transparent",
-                    borderWidth: 1,
-                    borderColor: targetMonths === months ? "#F59E0B" : "#E5E7EB",
-                    alignItems: "center",
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      fontWeight: "600",
-                      color: targetMonths === months ? "white" : isDark ? "#FFFFFF" : "#111827",
+                      borderRadius: 8,
+                      backgroundColor: formData.priority === priority.id ? priority.color : colors.surfaceVariant,
+                      alignItems: 'center'
                     }}
                   >
-                    {months} months
+                    <Text style={{ 
+                      fontSize: 14, 
+                      fontWeight: '600',
+                      color: formData.priority === priority.id ? 'white' : colors.textPrimary
+                    }}>
+                      {priority.label}
                   </Text>
                 </Pressable>
               ))}
             </View>
-          </View>
+            </BoldCard>
 
-          <View style={{ marginBottom: 16 }}>
-            <Text
+            {/* Target Date */}
+            <BoldCard color={colors.surface} style={{ marginBottom: 24 }}>
+              <Text style={{ fontSize: 16, fontWeight: '600', color: colors.textPrimary, marginBottom: 12 }}>
+                Target Date (Optional)
+              </Text>
+              <TextInput
+                value={formData.targetDate}
+                onChangeText={(text) => setFormData({ ...formData, targetDate: text })}
+                placeholder="YYYY-MM-DD"
               style={{
                 fontSize: 16,
-                fontWeight: "500",
-                color: isDark ? "#FFFFFF" : "#111827",
-                marginBottom: 8,
-              }}
-            >
-              Priority
+                  color: colors.textPrimary,
+                  padding: 12,
+                  borderWidth: 1,
+                  borderColor: colors.surfaceVariant,
+                  borderRadius: 8,
+                  backgroundColor: colors.background
+                }}
+              />
+              <Text style={{ fontSize: 12, color: colors.textSecondary, marginTop: 4 }}>
+                Leave empty to set 1 year from now
             </Text>
-            <View style={{ flexDirection: "row", gap: 8 }}>
-              {(["low", "medium", "high"] as const).map((p) => (
-                <Pressable
-                  key={p}
-                  onPress={() => setPriority(p)}
-                  style={{
-                    flex: 1,
-                    padding: 12,
-                    borderRadius: 12,
-                    backgroundColor: priority === p ? "#F59E0B" : "transparent",
-                    borderWidth: 1,
-                    borderColor: priority === p ? "#F59E0B" : "#E5E7EB",
-                    alignItems: "center",
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      fontWeight: "600",
-                      color: priority === p ? "white" : isDark ? "#FFFFFF" : "#111827",
-                    }}
-                  >
-                    {p.charAt(0).toUpperCase() + p.slice(1)}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-          </View>
+            </BoldCard>
 
-          <View style={{ marginBottom: 16 }}>
-            <Text
-              style={{
-                fontSize: 16,
-                fontWeight: "500",
-                color: isDark ? "#FFFFFF" : "#111827",
-                marginBottom: 8,
-              }}
-            >
-              Description (Optional)
-            </Text>
-            <TextInput
-              value={description}
-              onChangeText={setDescription}
-              placeholder="Add notes about your goal"
-              placeholderTextColor="#9CA3AF"
-              multiline
-              numberOfLines={3}
-              style={{
-                backgroundColor: isDark ? "#374151" : "#F9FAFB",
-                borderWidth: 1,
-                borderColor: "#E5E7EB",
-                borderRadius: 12,
-                padding: 16,
-                fontSize: 16,
-                color: isDark ? "#FFFFFF" : "#111827",
-                textAlignVertical: "top",
-              }}
-            />
-          </View>
-        </Animated.View>
-
-        {/* Preview */}
-        {title.trim() && targetAmount.trim() && (
-          <Animated.View
-            entering={FadeInUp.delay(300)}
-            style={{
-              backgroundColor: "#FEF3C7",
-              borderRadius: 16,
-              padding: 20,
-              marginBottom: 20,
-              borderWidth: 1,
-              borderColor: "#F59E0B",
-            }}
-          >
-            <Text
-              style={{
-                fontSize: 16,
-                fontWeight: "600",
-                color: isDark ? "#FFFFFF" : "#111827",
-                marginBottom: 12,
-              }}
-            >
-              Goal Preview
-            </Text>
-
-            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+            {/* Action Buttons */}
+            <View style={{ flexDirection: 'row', gap: 8 }}>
               <View style={{ flex: 1 }}>
-                <Text
-                  style={{
-                    fontSize: 18,
-                    fontWeight: "bold",
-                    color: isDark ? "#FFFFFF" : "#111827",
-                    marginBottom: 4,
+                <BoldActionButton
+                  title="Cancel"
+                  icon="close"
+                  variant="secondary"
+                  size="medium"
+                  fullWidth
+                  onPress={() => {
+                    if (isEditMode) {
+                      setShowEditModal(false);
+                    } else {
+                      setShowCreateModal(false);
+                    }
+                    resetForm();
                   }}
-                >
-                  {title}
+                />
+              </View>
+              <View style={{ flex: 2 }}>
+                <BoldActionButton
+                  title={isEditMode ? "Update Goal" : "Create Goal"}
+                  icon={isEditMode ? "checkmark" : "add-circle"}
+                  variant="primary"
+                  size="large"
+                  fullWidth
+                  onPress={isEditMode ? handleUpdateGoal : handleCreateGoal}
+                />
+              </View>
+            </View>
+          </ScrollView>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+
+  return (
+    <Modal
+      visible={visible}
+      animationType="slide"
+      presentationStyle="pageSheet"
+      onRequestClose={onClose}
+    >
+      <KeyboardAvoidingView 
+        style={{ flex: 1 }} 
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+      >
+        <View style={{ flex: 1, backgroundColor: colors.background }}>
+          {/* TopBar */}
+          <TopBar
+            variant="modal"
+            title="Goal Manager"
+            showBack={true}
+            leftIcon="close"
+            onLeftPress={onClose}
+            rightIcon="add"
+            onRightPress={() => setShowCreateModal(true)}
+          />
+
+          {/* Tabs */}
+          <View style={{ 
+            flexDirection: 'row', 
+            backgroundColor: colors.surfaceVariant, 
+            marginHorizontal: 16, 
+            marginTop: 16,
+            borderRadius: 12,
+            padding: 4 
+          }}>
+            {(["templates", "active", "completed"] as const).map((tab) => (
+                <Pressable
+                key={tab}
+                onPress={() => setSelectedTab(tab)}
+                  style={{
+                    flex: 1,
+                  paddingVertical: 8,
+                  borderRadius: 8,
+                  alignItems: 'center',
+                  backgroundColor: selectedTab === tab ? colors.primary : 'transparent'
+                }}
+              >
+                <Text style={{
+                      fontSize: 12,
+                  fontWeight: '600',
+                  color: selectedTab === tab ? 'white' : colors.textPrimary,
+                  textTransform: 'capitalize'
+                }}>
+                  {tab}
+                  </Text>
+                </Pressable>
+              ))}
+          </View>
+
+          {/* Content */}
+          <ScrollView style={{ flex: 1, padding: 16 }} showsVerticalScrollIndicator={false}>
+            {selectedTab === "templates" && (
+              <View>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+                  <Text style={{ fontSize: 18, fontWeight: '600', color: colors.textPrimary }}>
+                    Goal Templates
+            </Text>
+                  <Text style={{ fontSize: 12, color: colors.textSecondary }}>
+                    {GOAL_TEMPLATES.length} templates
+                  </Text>
+          </View>
+
+                {GOAL_TEMPLATES.map((template) => (
+                  renderTemplateCard(template)
+                ))}
+              </View>
+            )}
+
+            {selectedTab === "active" && (
+              <View>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+                  <Text style={{ fontSize: 18, fontWeight: '600', color: colors.textPrimary }}>
+                    Active Goals
                 </Text>
-                <Text
-                  style={{
-                    fontSize: 12,
-                    color: "#F59E0B",
-                    fontWeight: "600",
-                  }}
-                >
-                  {category.charAt(0).toUpperCase() + category.slice(1)} • {targetMonths} months •{" "}
-                  {priority.charAt(0).toUpperCase() + priority.slice(1)} priority
+                  <Text style={{ fontSize: 12, color: colors.textSecondary }}>
+                    {activeGoals.length} goals
                 </Text>
               </View>
 
-              <Text
-                style={{
-                  fontSize: 24,
-                  fontWeight: "bold",
-                  color: "#F59E0B",
-                }}
-              >
-                {currentCurrency.symbol}
-                {parseFloat(targetAmount || "0").toFixed(2)}
+                {activeGoals.length > 0 ? (
+                  activeGoals.map((goal) => (
+                    renderGoalCard(goal)
+                  ))
+                ) : (
+                  <Animated.View entering={FadeInUp}>
+                    <BoldCard color={colors.surface}>
+                      <View style={{ alignItems: 'center', padding: 32 }}>
+                        <Ionicons name="flag-outline" size={48} color={colors.textSecondary} />
+                        <Text style={{ fontSize: 16, fontWeight: '600', color: colors.textPrimary, marginTop: 16, textAlign: 'center' }}>
+                          No Active Goals
               </Text>
+                        <Text style={{ fontSize: 14, color: colors.textSecondary, textAlign: 'center', marginTop: 8 }}>
+                          Create your first goal or check out our templates
+                        </Text>
+                        <BoldActionButton
+                          title="Create Goal"
+                          icon="add-circle"
+                          variant="primary"
+                          onPress={() => setShowCreateModal(true)}
+                        />
             </View>
+                    </BoldCard>
           </Animated.View>
-        )}
+                )}
+              </View>
+            )}
 
-        {/* Bottom spacing */}
-        <View style={{ height: 100 }} />
-      </ScrollView>
-
-      {/* Bottom Action Buttons */}
-      <View
-        style={{
-          position: "absolute",
-          bottom: 0,
-          left: 0,
-          right: 0,
-          backgroundColor: isDark ? "#111827" : "#FFFFFF",
-          borderTopWidth: 1,
-          borderTopColor: "#E5E7EB",
-          padding: 20,
-        }}
-      >
-        <View style={{ flexDirection: "row", gap: 12 }}>
-          <Pressable
-            onPress={() => navigation.goBack()}
-            style={{
-              flex: 1,
-              padding: 16,
-              borderRadius: 12,
-              borderWidth: 2,
-              borderColor: "#E5E7EB",
-              alignItems: "center",
-            }}
-          >
-            <Text
-              style={{
-                fontSize: 16,
-                fontWeight: "600",
-                color: isDark ? "#FFFFFF" : "#111827",
-              }}
-            >
-              Cancel
+            {selectedTab === "completed" && (
+              <View>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+                  <Text style={{ fontSize: 18, fontWeight: '600', color: colors.textPrimary }}>
+                    Completed Goals
             </Text>
-          </Pressable>
+                  <Text style={{ fontSize: 12, color: colors.textSecondary }}>
+                    {completedGoals.length} goals
+                  </Text>
+                </View>
 
-          <Pressable
-            onPress={handleSave}
-            style={{
-              flex: 1,
-              padding: 16,
-              borderRadius: 12,
-              backgroundColor: "#F59E0B",
-              alignItems: "center",
-            }}
-          >
-            <Text
-              style={{
-                fontSize: 16,
-                fontWeight: "600",
-                color: "white",
-              }}
-            >
-              🎯 Create Goal
+                {completedGoals.length > 0 ? (
+                  completedGoals.map((goal) => (
+                    renderGoalCard(goal)
+                  ))
+                ) : (
+                  <Animated.View entering={FadeInUp}>
+                    <BoldCard color={colors.surface}>
+                      <View style={{ alignItems: 'center', padding: 32 }}>
+                        <Ionicons name="trophy-outline" size={48} color={colors.textSecondary} />
+                        <Text style={{ fontSize: 16, fontWeight: '600', color: colors.textPrimary, marginTop: 16, textAlign: 'center' }}>
+                          No Completed Goals
             </Text>
-          </Pressable>
+                        <Text style={{ fontSize: 14, color: colors.textSecondary, textAlign: 'center', marginTop: 8 }}>
+                          Complete your first goal to see it here
+                        </Text>
         </View>
+                    </BoldCard>
+                  </Animated.View>
+                )}
       </View>
+            )}
+          </ScrollView>
+
+          {/* Modals */}
+          {renderCreateEditModal(false)}
+          {renderCreateEditModal(true)}
     </View>
+      </KeyboardAvoidingView>
+    </Modal>
   );
 }

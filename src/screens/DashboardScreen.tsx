@@ -1,685 +1,838 @@
-import React, { useState, useEffect, useRef } from "react";
-import { View, Text, ScrollView, Pressable, Dimensions, Alert, ActivityIndicator } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Ionicons } from "@expo/vector-icons";
-import { useNavigation } from "@react-navigation/native";
-import { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { RootStackParamList } from "../navigation/AppNavigator";
-import { useUserStore } from "../state/useUserStore";
-import { useExpenseStore } from "../state/useExpenseStore";
-import { useChoreStore } from "../state/useChoreStore";
-import { useRideLoggerStore } from "../state/useRideLoggerStore";
-import { mockUsers, mockGroups, mockExpenses, mockChores, mockPersonalExpenses } from "../utils/mockData";
-import { cn } from "../utils/cn";
-import Animated, { FadeInUp, FadeInDown, BounceIn } from "react-native-reanimated";
-import { LinearGradient } from "expo-linear-gradient";
-import CurrencyService from "../services/CurrencyService";
-import QuickRideModal from "../components/QuickRideModal";
-import { HomeLayout } from "../components/ScreenLayout";
-import AddChoreModal from "./AddChoreModal";
-import { HomeTopBar } from "../components/TopBar";
+import React, { useState, useEffect, useCallback, memo } from 'react';
+import { View, Text, ScrollView, TouchableOpacity, RefreshControl, Alert, Platform, Modal } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useNavigation, useRoute } from '@react-navigation/native';
+import { useAuthStore } from '../state/useAuthStore';
+import { useUserStore } from '../state/useUserStore';
+import { useExpenseStore } from '../state/useExpenseStore';
+import { DashboardLayout } from '../components/EnhancedScreenLayout';
+import { useComprehensiveBalance, useFormattedBalance } from '../hooks/useComprehensiveBalance';
+import { useCashFlowAnalytics } from '../hooks/useCashFlowAnalytics';
+import { enhancedCurrencyService } from '../services/EnhancedCurrencyService';
+import { ComprehensiveBalanceCard } from '../components/ComprehensiveBalanceCard';
+import SmartInsightsCard from '../components/SmartInsightsCard';
+import { 
+  BoldCard, 
+  BoldActionButton, 
+  BoldMetricCard, 
+  BoldQuickActionGrid,
+  BoldFinancialOverview,
+  BoldOwesYouCard,
+  BoldYouOweCard,
+  SectionHeader
+} from '../components/UIComponents';
+import { MiniDonutChart } from '../components/CustomCharts';
+import { RootStackParamList } from '../types';
+import { useTheme, getSafeColor, getSafeColorWithAlpha } from '../context/ThemeContext';
+import { adjustColorForDarkMode, getPresetColor } from '../utils/darkModeColors';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import EmptyDashboardState from '../components/EmptyDashboardState';
+import EmptyBalanceState from '../components/EmptyBalanceState';
+import OnboardingSuggestionBanner from '../components/OnboardingSuggestionBanner';
+import { smartSuggestionsService, SmartSuggestion } from '../services/smartSuggestionsService';
+import HelpTooltip from '../components/HelpTooltip';
+import paymentReminderService, { PaymentReminder } from '../services/paymentReminderService';
+import EnhancedDashboardGoalsCard from '../components/EnhancedDashboardGoalsCard';
+import EnhancedDashboardBudgetCard from '../components/EnhancedDashboardBudgetCard';
 
-type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
+type DashboardScreenNavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
-// Dynamic theme colors based on dark/light mode
-const getThemeColors = (isDark: boolean) => ({
-  // Backgrounds
-  background: isDark ? "#111827" : "#FFFFFF",
-  surface: isDark ? "#1F2937" : "#F8FAFC",
-  card: isDark ? "#1F2937" : "#FFFFFF",
+const DashboardScreen = memo(function DashboardScreen() {
+  const navigation = useNavigation<DashboardScreenNavigationProp>();
+  const { currentUser, isAuthenticated } = useAuthStore();
+  const { colors, isDark } = useTheme();
+  
+  // Defensive programming: ensure colors are defined
+  if (!colors) {
+    console.warn('DashboardScreen: Theme colors not available');
+    return null;
+  }
+  const { personalExpenses, expenses, budgets, financialGoals, getUserBalance, getTotalOwed, getTotalOwing } = useExpenseStore();
+  const { friends } = useUserStore();
+  
+  // Use comprehensive balance calculation
+  const { balance: comprehensiveBalance, isLoading: balanceLoading, error: balanceError, refresh: refreshBalance } = useComprehensiveBalance();
+  const { formattedTotal, formattedBreakdown } = useFormattedBalance();
+  
+  // Use real cash flow analytics
+  const { cashFlowData, isLoading: cashFlowLoading, refresh: refreshCashFlow } = useCashFlowAnalytics();
+  
+  // Smart onboarding suggestions
+  const [topSuggestion, setTopSuggestion] = useState<SmartSuggestion | null>(null);
+  
+  // Payment reminders
+  const [activeReminders, setActiveReminders] = useState<PaymentReminder[]>([]);
+  
+  const [refreshing, setRefreshing] = useState(false);
+  const [showMoneyFlowInfo, setShowMoneyFlowInfo] = useState(false);
 
-  // Primary colors - Modern and vibrant
-  primary: "#6366F1", // Indigo
-  primaryLight: "#818CF8",
-  primaryDark: "#4338CA",
-
-  // Secondary colors
-  secondary: "#06B6D4", // Cyan
-  secondaryLight: "#22D3EE",
-  secondaryDark: "#0891B2",
-
-  // Accent colors
-  accent: "#F59E0B", // Amber
-  accentLight: "#FBBF24",
-  accentDark: "#D97706",
-
-  // Status colors
-  success: "#10B981", // Emerald
-  successLight: "#34D399",
-  error: "#EF4444", // Red
-  errorLight: "#F87171",
-  warning: "#F59E0B",
-
-  // Text colors
-  text: isDark ? "#F9FAFB" : "#111827",
-  textSecondary: isDark ? "#D1D5DB" : "#6B7280",
-  textLight: isDark ? "#9CA3AF" : "#9CA3AF",
-
-  // Border and divider
-  border: isDark ? "#374151" : "#E5E7EB",
-  divider: isDark ? "#374151" : "#F3F4F6",
-});
-
-const { width } = Dimensions.get("window");
-
-export default function DashboardScreen() {
-  const insets = useSafeAreaInsets();
-  const navigation = useNavigation<NavigationProp>();
-  const { currentUser, settings, friends, loading: userLoading } = useUserStore();
-  const {
-    expenses,
-    groups,
-    personalExpenses,
-    budgets,
-    financialGoals,
-    getUserBalance,
-    getTotalOwed,
-    getTotalOwing,
-    getDetailedUserBalance,
-    recalculateAllBalances,
-  } = useExpenseStore();
-  const { chores, getUserPoints, loading: choreLoading } = useChoreStore();
-
-  // Force loading states to false if they're stuck for too long
-  const [forceLoadingReset, setForceLoadingReset] = useState(false);
-
+  // Load onboarding suggestions
   useEffect(() => {
-    const timer = setTimeout(() => {
-      if (userLoading || choreLoading) {
-        setForceLoadingReset(true);
-        // Force reset loading states
-        useUserStore.setState({ loading: false });
-        useChoreStore.setState({ loading: false });
-      }
-    }, 3000); // 3 second timeout
-
-    return () => clearTimeout(timer);
-  }, [userLoading, choreLoading]);
-  const { favoriteRiders, logFixedRateRide, getMostUsedRiders } = useRideLoggerStore();
-
-  const isDark = settings.theme === "dark";
-  const userId = currentUser?.id || "";
-  const THEME_COLORS = getThemeColors(isDark);
-
-  // Quick Ride Modal State
-  const [showQuickRideModal, setShowQuickRideModal] = useState(false);
-  const [selectedRider, setSelectedRider] = useState<{ id: string; name: string } | null>(null);
-
-  // Add Chore Modal State
-  const [showAddChoreModal, setShowAddChoreModal] = useState(false);
-
-  // Get favorite riders from RideLogger store
-
-  // Initialize mock data and recalculate balances
-  useEffect(() => {
-    if (!currentUser && __DEV__) {
-      try {
-        useUserStore.getState().setCurrentUser(mockUsers[0]);
-        mockUsers.slice(1).forEach((user) => {
-          useUserStore.getState().addFriend(user);
-        });
-        mockGroups.forEach((group) => {
-          useExpenseStore.getState().addGroup(group);
-        });
-        mockExpenses.forEach((expense) => {
-          useExpenseStore.getState().addExpense(expense);
-        });
-        mockChores.forEach((chore) => {
-          useChoreStore.getState().addChore(chore);
-        });
-        mockPersonalExpenses.forEach((expense) => {
-          useExpenseStore.getState().addPersonalExpense(expense);
-        });
-        // Recalculate all balances after loading mock data
-        recalculateAllBalances();
-      } catch (error) {
-        console.error("Error initializing mock data:", error);
-      }
+    if (currentUser?.id) {
+      smartSuggestionsService.getOnboardingSuggestions(currentUser.id).then((suggestions) => {
+        setTopSuggestion(suggestions[0] || null);
+      });
     }
-  }, [currentUser]);
-
-  // Ensure the component re-renders and recalculates balances on data changes
+  }, [currentUser?.id]);
+  
+  // Subscribe to payment reminders
   useEffect(() => {
-    recalculateAllBalances();
-  }, [expenses, groups, friends, recalculateAllBalances]);
+    if (currentUser?.id) {
+      const unsub = paymentReminderService.subscribeToUserReminders(
+        currentUser.id,
+        setActiveReminders
+      );
+      return () => unsub();
+    }
+  }, [currentUser?.id]);
 
-  // Get unified balance from the expense store
-  const userBalance = getUserBalance(userId);
-  const totalOwed = userBalance ? Object.values(userBalance.owedBy).reduce((sum, amount) => sum + amount, 0) : 0;
-  const totalOwing = userBalance ? Object.values(userBalance.owes).reduce((sum, amount) => sum + amount, 0) : 0;
-  const splitNetBalance = totalOwed - totalOwing;
-
-  // Calculate financial data with combined currency conversion
-  const [combinedBalance, setCombinedBalance] = useState<{
-    totalIncome: number;
-    totalExpenses: number;
-    netBalance: number;
-    currency: string;
-  }>({ totalIncome: 0, totalExpenses: 0, netBalance: 0, currency: "USD" });
-
-  // Calculate combined balance across both local and home currencies
+  // Debug logging for comprehensive balance
   useEffect(() => {
-    const calculateCombinedBalance = async () => {
-      try {
-        const currencyService = CurrencyService.getInstance();
-
-        // Get all personal expenses for the user
-        const userPersonalExpenses = personalExpenses.filter((e) => e.userId === userId);
-        const localExpenses = userPersonalExpenses.filter((e) => !e.isHomeCountry);
-        const homeExpenses = userPersonalExpenses.filter((e) => e.isHomeCountry);
-
-        // Calculate local totals
-        const localIncome = localExpenses.filter((e) => e.type === "income");
-        const localExpenseItems = localExpenses.filter((e) => e.type === "expense");
-        const localTotalIncome = localIncome.reduce((sum, item) => sum + item.amount, 0);
-        const localTotalExpenses = localExpenseItems.reduce((sum, item) => sum + item.amount, 0);
-
-        // Calculate home totals (convert each using locked rate if present)
-        let homeIncomeInUSD = 0;
-        let homeExpensesInUSD = 0;
-        for (const entry of homeExpenses) {
-          const rate = entry.lockedExchangeRate || (await currencyService.getExchangeRate(entry.currency, "USD"));
-          if (entry.type === "income") {
-            homeIncomeInUSD += entry.amount * rate;
-          } else if (entry.type === "expense") {
-            homeExpensesInUSD += entry.amount * rate;
-          }
-        }
-
-        // Calculate combined totals in USD
-        const combinedTotalIncome = localTotalIncome + homeIncomeInUSD;
-        const combinedTotalExpenses = localTotalExpenses + homeExpensesInUSD;
-        const combinedNetBalance = combinedTotalIncome - combinedTotalExpenses;
-
-        setCombinedBalance({
-          totalIncome: combinedTotalIncome,
-          totalExpenses: combinedTotalExpenses,
-          netBalance: combinedNetBalance,
-          currency: "USD",
-        });
-      } catch (error) {
-        console.error("Error calculating combined balance:", error);
-        // Fallback to simple calculation
-        const userPersonalExpenses = personalExpenses.filter((e) => e.userId === userId);
-        const totalIncome = userPersonalExpenses
-          .filter((e) => e.type === "income")
-          .reduce((sum, e) => sum + e.amount, 0);
-        const totalExpenses = userPersonalExpenses
-          .filter((e) => e.type === "expense")
-          .reduce((sum, e) => sum + e.amount, 0);
-        const netBalance = totalIncome - totalExpenses;
-
-        setCombinedBalance({
-          totalIncome,
-          totalExpenses,
-          netBalance,
-          currency: "USD",
-        });
-      }
-    };
-
-    if (userId) {
-      calculateCombinedBalance();
+    if (comprehensiveBalance) {
+      console.log('💰 [Dashboard] Comprehensive Balance Debug:', {
+        convertedTotal: comprehensiveBalance.convertedTotal,
+        localNet: comprehensiveBalance.breakdown.local.net,
+        homeNetConverted: comprehensiveBalance.breakdown.home.convertedToPrimary,
+        splitNet: comprehensiveBalance.breakdown.split.net,
+        primaryCurrency: comprehensiveBalance.primaryCurrency,
+        formattedTotal
+      });
     }
-  }, [personalExpenses, userId]);
+  }, [comprehensiveBalance, formattedTotal]);
 
-  // Use the state-managed balance calculations
-  const { totalIncome, totalExpenses, netBalance } = combinedBalance;
 
-  const userBudgets = budgets.filter((b) => b.userId === userId && b.isActive);
-  const userGoals = financialGoals.filter((g) => g.userId === userId && !g.isCompleted);
-  const activeGoal = userGoals.sort((a, b) => (b.priority === "high" ? 1 : -1))[0];
-
-  const chorePoints = getUserPoints(userId);
-  const pendingChores = chores.filter((c) => c.assignedTo === userId && c.status === "pending").length;
-
-  // Enhanced Quick Actions - More comprehensive and properly aligned
-  const quickActions: Array<{
-    id: string;
-    title: string;
-    icon: keyof typeof Ionicons.glyphMap;
-    colors: [string, string];
-    onPress: () => void;
-    isPinned?: boolean;
-    category: "financial" | "social" | "utilities" | "ai";
-  }> = [
-    {
-      id: "split-bill",
-      title: "Split Bill",
-      icon: "people",
-      colors: [THEME_COLORS.primary, THEME_COLORS.primaryLight],
-      onPress: () => navigation.navigate("SplitBill", { editExpense: undefined }),
-      isPinned: true,
-      category: "social",
-    },
-    {
-      id: "add-chore",
-      title: "Add Chores",
-      icon: "checkmark-circle",
-      colors: [THEME_COLORS.secondary, THEME_COLORS.secondaryLight],
-      onPress: () => setShowAddChoreModal(true),
-      isPinned: true,
-      category: "utilities",
-    },
-    {
-      id: "add-expense",
-      title: "Add Expense",
-      icon: "remove-circle",
-      colors: [THEME_COLORS.error, THEME_COLORS.errorLight],
-      onPress: () => navigation.navigate("PersonalFinance", { initialType: "expense", selectedMode: "local" }),
-      isPinned: true,
-      category: "financial",
-    },
-    {
-      id: "add-income",
-      title: "Add Income",
-      icon: "add-circle",
-      colors: [THEME_COLORS.success, THEME_COLORS.successLight],
-      onPress: () => navigation.navigate("PersonalFinance", { initialType: "income", selectedMode: "local" }),
-      isPinned: true,
-      category: "financial",
-    },
-    {
-      id: "scan-receipt",
-      title: "Scan Receipt",
-      icon: "camera",
-      colors: [THEME_COLORS.accent, THEME_COLORS.accentLight],
-      onPress: () => navigation.navigate("ReceiptScan"),
-      isPinned: false,
-      category: "financial",
-    },
-    {
-      id: "ai-assistant",
-      title: "AI Assistant",
-      icon: "sparkles",
-      colors: ["#8B5CF6", "#A855F7"],
-      onPress: () => navigation.navigate("AIChat"),
-      isPinned: false,
-      category: "ai",
-    },
-    {
-      id: "check-balance",
-      title: "Check Balance",
-      icon: "wallet",
-      colors: ["#84CC16", "#A3E635"],
-      onPress: () => navigation.navigate("PersonalFinance" as any),
-      isPinned: false,
-      category: "financial",
-    },
-    {
-      id: "log-ride",
-      title: "Log Ride",
-      icon: "car",
-      colors: ["#06B6D4", "#22D3EE"],
-      onPress: () => setShowQuickRideModal(true),
-      isPinned: false,
-      category: "utilities",
-    },
-  ];
-
-  // Additional Quick Actions (Secondary)
-  const secondaryQuickActions: Array<{
-    id: string;
-    title: string;
-    icon: keyof typeof Ionicons.glyphMap;
-    colors: [string, string];
-    onPress: () => void;
-  }> = [
-    {
-      id: "user-guide",
-      title: "User Guide",
-      icon: "book",
-      colors: ["#F59E0B", "#FBBF24"],
-      onPress: () => navigation.navigate("UserGuide" as any),
-    },
-    {
-      id: "community",
-      title: "Community",
-      icon: "people-circle",
-      colors: ["#10B981", "#34D399"],
-      onPress: () => navigation.navigate("CommunityFeed" as any),
-    },
-  ];
-
-  const handleQuickRide = (riderId: string) => {
-    const rider = favoriteRiders.find((r) => r.id === riderId);
-    if (rider) {
-      setSelectedRider({ id: riderId, name: rider.name });
-      setShowQuickRideModal(true);
+  const onRefresh = useCallback(async () => {
+    if (!currentUser?.id) {
+      return;
     }
+
+    setRefreshing(true);
+    
+    try {
+      // Refresh comprehensive balance and cash flow analytics
+      await Promise.all([
+        refreshBalance(),
+        refreshCashFlow()
+      ]);
+      await new Promise(resolve => setTimeout(resolve, 500));
+    } catch (error) {
+      console.error('❌ Dashboard refresh failed:', error);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [currentUser?.id, refreshBalance, refreshCashFlow]);
+
+  // Helper to adjust action colors for dark mode
+  const getAdjustedActionColor = (color: string) => adjustColorForDarkMode(color, { isDark });
+
+  // Enhanced Quick Actions with Bold Design
+  // Context-aware: prioritize Settle Up / Collect when balances are non-zero
+  const userId = currentUser?.id || '';
+  const totalOwedToYou = getTotalOwed(userId, friends);
+  const totalYouOwe = getTotalOwing(userId, friends);
+
+  const settleUpAction = {
+    title: totalYouOwe > 0 ? "Settle Up" : (totalOwedToYou > 0 ? "Collect" : "Split"),
+    subtitle: totalYouOwe > 0 
+      ? `You owe $${totalYouOwe.toFixed(0)}` 
+      : (totalOwedToYou > 0 ? `Owed $${totalOwedToYou.toFixed(0)}` : "Smart Division"),
+    icon: (totalYouOwe > 0 ? "swap-vertical" : (totalOwedToYou > 0 ? "cash" : "git-branch")) as keyof typeof Ionicons.glyphMap,
+    color: totalYouOwe > 0 ? getAdjustedActionColor("#F43F5E") : (totalOwedToYou > 0 ? getAdjustedActionColor("#10B981") : getAdjustedActionColor("#06B6D4")),
+    onPress: () => navigation.navigate('Billchop'),
   };
 
-  // Add timeout to prevent infinite loading
-  const [loadingTimeout, setLoadingTimeout] = useState(false);
+  // Define individual actions to render grouped sections
+  const captureAction = {
+    title: "Capture",
+    subtitle: "Scan & Split",
+    icon: "scan-circle" as keyof typeof Ionicons.glyphMap,
+    color: getAdjustedActionColor("#8B5CF6"),
+    onPress: () => navigation.navigate('ReceiptScan'),
+  };
+  const splitBillAction = {
+    title: "Split Bill",
+    subtitle: "Create a split",
+    icon: "git-branch" as keyof typeof Ionicons.glyphMap,
+    color: getAdjustedActionColor("#06B6D4"),
+    onPress: () => navigation.navigate('BillchopCreate'),
+  };
+  const viewHistoryAction = {
+    title: "View History",
+    subtitle: `${expenses.length} splits`,
+    icon: "list" as keyof typeof Ionicons.glyphMap,
+    color: getAdjustedActionColor("#8B5CF6"),
+    onPress: () => navigation.navigate('ExpenseHistory'),
+  };
+  const trackAction = {
+    title: "Track",
+    subtitle: "Monitor Flow",
+    icon: "analytics" as keyof typeof Ionicons.glyphMap,
+    color: getAdjustedActionColor("#F59E0B"),
+    onPress: () => navigation.navigate('SmartInsights'),
+  };
+  const planAction = {
+    title: "Plan",
+    subtitle: "Budget Smart",
+    icon: "layers" as keyof typeof Ionicons.glyphMap,
+    color: getAdjustedActionColor("#EC4899"),
+    onPress: () => navigation.navigate('BudgetManager', { selectedMode: 'local' }),
+  };
+  const choreAction = {
+    title: "Add Chore",
+    subtitle: "Assign & Schedule",
+    icon: "checkbox" as keyof typeof Ionicons.glyphMap,
+    color: getAdjustedActionColor("#10B981"),
+    onPress: () => navigation.navigate('Chores', { openAdd: true }),
+  };
+  const rideAction = {
+    title: "Rideshare",
+    subtitle: "Log a Ride",
+    icon: "car" as keyof typeof Ionicons.glyphMap,
+    color: getAdjustedActionColor("#3B82F6"),
+    onPress: () => navigation.navigate('RideLogger'),
+  };
+  const manageRidersAction = {
+    title: "Manage Riders",
+    subtitle: "Rates & favorites",
+    icon: "people" as keyof typeof Ionicons.glyphMap,
+    color: getAdjustedActionColor("#06B6D4"),
+    onPress: () => navigation.navigate('RiderManager'),
+  };
+  const addFriendAction = {
+    title: "Add Friend",
+    subtitle: "Connect & Share",
+    icon: "person-add" as keyof typeof Ionicons.glyphMap,
+    color: getAdjustedActionColor("#F43F5E"),
+    onPress: () => navigation.navigate('AddFriend'),
+  };
+  const communityAction = {
+    title: "Community",
+    subtitle: "Connect & Share",
+    icon: "people" as keyof typeof Ionicons.glyphMap,
+    color: getAdjustedActionColor("#6366F1"),
+    onPress: () => navigation.navigate('Community'),
+  };
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      if (userLoading || choreLoading) {
-        setLoadingTimeout(true);
-      }
-    }, 5000); // 5 second timeout
+  const splitActions = [settleUpAction, captureAction, splitBillAction, viewHistoryAction];
+  const personalActions = [trackAction, planAction];
+  const choreActions = [choreAction];
+  const rideActions = [rideAction, manageRidersAction];
+  const communityActions = [addFriendAction, communityAction];
 
-    return () => clearTimeout(timer);
-  }, [userLoading, choreLoading]);
+  // Check if user is new (within 3 days) and has no data
+  const userCreatedAt = currentUser?.createdAt ? new Date(currentUser.createdAt) : new Date();
+  const daysSinceCreation = (Date.now() - userCreatedAt.getTime()) / (1000 * 60 * 60 * 24);
+  const isNewUser = daysSinceCreation < 3;
+  const hasNoFriends = friends.length === 0;
+  const hasNoExpenses = personalExpenses.length === 0;
+  const shouldShowEmptyState = isNewUser && hasNoFriends && hasNoExpenses;
 
-  // Debug loading states
-  useEffect(() => {
-    console.log("Dashboard loading states:", { userLoading, choreLoading, forceLoadingReset, loadingTimeout });
-  }, [userLoading, choreLoading, forceLoadingReset, loadingTimeout]);
+  // Smart Goals Display - Show only most important goals
+  const getSmartGoals = useCallback(() => {
+    if (!userId) return [];
 
-  // Determine if we should show loading screen
-  const shouldShowLoading = (userLoading || choreLoading) && !loadingTimeout && !forceLoadingReset;
+    // Get user's actual goals from the store
+    const userGoals = financialGoals.filter(goal => goal.userId === userId);
+    
+    if (userGoals.length === 0) {
+      // Show default goals for new users
+      return [
+        {
+          id: 'safety-net',
+          title: "Safety Net",
+          value: "$0",
+          target: "$5,000",
+          progress: 0,
+          icon: "shield-checkmark" as keyof typeof Ionicons.glyphMap,
+          color: getAdjustedActionColor("#F97316"),
+          gradient: [getAdjustedActionColor("#F97316"), getAdjustedActionColor("#F59E0B")],
+          onPress: () => navigation.navigate('GoalManager', { selectedMode: 'local' }),
+          priority: 10,
+          isDefault: true
+        },
+        {
+          id: 'emergency-fund',
+          title: "Emergency Fund",
+          value: "$0", 
+          target: "$3,000",
+          progress: 0,
+          icon: "medical" as keyof typeof Ionicons.glyphMap,
+          color: getAdjustedActionColor("#EF4444"),
+          gradient: [getAdjustedActionColor("#EF4444"), getAdjustedActionColor("#DC2626")],
+          onPress: () => navigation.navigate('GoalManager', { selectedMode: 'local' }),
+          priority: 9,
+          isDefault: true
+        }
+      ];
+    }
 
-  // If loading is stuck, show dashboard anyway
-  if (loadingTimeout) {
-    console.warn("Dashboard loading timeout - showing dashboard anyway");
-  }
+    // Prioritize goals by:
+    // 1. High priority goals first
+    // 2. Goals closest to completion (but not completed)
+    // 3. Goals with closest deadline
+    const prioritizedGoals = userGoals
+      .filter(goal => goal.isActive && goal.currentAmount < goal.targetAmount) // Only active, incomplete goals
+      .sort((a, b) => {
+        // Priority weight
+        const priorityWeight = (b.priority || 5) - (a.priority || 5);
+        if (priorityWeight !== 0) return priorityWeight;
+        
+        // Progress weight (closer to completion gets higher priority)
+        const progressA = (a.currentAmount / a.targetAmount) * 100;
+        const progressB = (b.currentAmount / b.targetAmount) * 100;
+        return progressB - progressA;
+      })
+      .slice(0, 2) // Show maximum 2 goals on dashboard
+      .map(goal => ({
+        id: goal.id,
+        title: goal.title,
+        value: `${enhancedCurrencyService.getCurrencySymbol(goal.currency)}${goal.currentAmount.toFixed(0)}`,
+        target: `${enhancedCurrencyService.getCurrencySymbol(goal.currency)}${goal.targetAmount.toFixed(0)}`,
+        progress: Math.round((goal.currentAmount / goal.targetAmount) * 100),
+        icon: (goal.category === 'emergency' ? 'medical' :
+               goal.category === 'savings' ? 'shield-checkmark' :
+               goal.category === 'investment' ? 'trending-up' :
+               goal.category === 'debt' ? 'card' : 'flag') as keyof typeof Ionicons.glyphMap,
+        color: getAdjustedActionColor(goal.color || "#3B82F6"),
+        gradient: [getAdjustedActionColor(goal.color || "#3B82F6"), getAdjustedActionColor(goal.color || "#3B82F6") + "CC"],
+        onPress: () => navigation.navigate('GoalManager', { selectedMode: 'local' }),
+        priority: goal.priority || 5,
+        isDefault: false
+      }));
+
+    return prioritizedGoals;
+  }, [userId, financialGoals, navigation, enhancedCurrencyService]);
+
+  const smartGoals = getSmartGoals();
+
+  // Enhanced Recent Activity with Bold Timeline
+  const recentActivity = [
+    {
+      title: "Coffee with Team",
+      subtitle: "Split $24.50 • 2 hours ago",
+      amount: "-$12.25",
+      color: getPresetColor('error', isDark),
+      icon: "cafe" as keyof typeof Ionicons.glyphMap,
+    },
+    {
+      title: "Salary Deposit",
+      subtitle: "Income • 1 day ago",
+      amount: "+$2,500",
+      color: getPresetColor('success', isDark),
+      icon: "card" as keyof typeof Ionicons.glyphMap,
+    },
+    {
+      title: "Grocery Shopping",
+      subtitle: "Split $85.30 • 2 days ago",
+      amount: "-$42.65",
+      color: getPresetColor('error', isDark),
+      icon: "cart" as keyof typeof Ionicons.glyphMap,
+    },
+  ];
 
   return (
-    <View style={{ flex: 1, backgroundColor: THEME_COLORS.background }}>
-      {shouldShowLoading ? (
-        <View className="flex-1 justify-center items-center" style={{ backgroundColor: THEME_COLORS.background }}>
-          <ActivityIndicator size="large" color={THEME_COLORS.primary} />
-          <Text style={{ color: THEME_COLORS.textSecondary, marginTop: 16 }}>Loading your dashboard...</Text>
-        </View>
-      ) : (
-        <>
-          {/* Standardized Header */}
-          <HomeTopBar
-            title={`Welcome, ${currentUser?.name?.split(" ")[0] || "User"}`}
-            subtitle="Manage your expenses effortlessly"
+    <DashboardLayout 
+      variant="home"
+      topBarProps={{
+        title: "Finora",
+        subtitle: undefined,
+        showBack: false,
+        showProfile: true,
+        showSettings: true,
+        showNotifications: true
+      }}
+    >
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+        }
+        contentContainerStyle={{ paddingBottom: 100 }}
+      >
+        {/* Show empty state for new users with no data */}
+        {shouldShowEmptyState ? (
+          <EmptyDashboardState
+            userName={currentUser?.name}
+            onAddFriend={() => navigation.navigate('AddFriend')}
+            onCreateExpense={() => navigation.navigate('BillchopCreate', { editExpense: undefined })}
+            onViewGuide={() => navigation.navigate('UserGuide')}
+            onViewChecklist={() => navigation.navigate('OnboardingChecklist')}
           />
-
-          <ScrollView
-            style={{ flex: 1 }}
-            contentContainerStyle={{ paddingBottom: insets.bottom + 100 }}
-            showsVerticalScrollIndicator={false}
-          >
-            {/* Enhanced Balance Cards - Clean, Consistent, Centered */}
-            <Animated.View entering={FadeInUp.delay(100)} className="px-6 mb-8">
-              <View className="space-y-4">
-                {/* Personal Balance Card */}
-                <Pressable
-                  onPress={() =>
-                    navigation.navigate("PersonalFinance", { initialType: "expense", selectedMode: "local" })
-                  }
-                  className="rounded-3xl overflow-hidden"
-                  style={{
-                    backgroundColor: THEME_COLORS.primary,
-                    shadowColor: THEME_COLORS.primaryDark,
-                    shadowOffset: { width: 0, height: 8 },
-                    shadowOpacity: 0.12,
-                    shadowRadius: 24,
-                    elevation: 8,
-                    paddingVertical: 28,
-                    paddingHorizontal: 24,
-                    alignItems: "center",
-                    justifyContent: "center",
-                    minHeight: 120,
-                  }}
-                >
-                  <Text className="text-white font-semibold text-lg mb-2">Personal Balance</Text>
-                  <Text className="text-4xl font-extrabold text-white mb-1">
-                    ${Math.abs(combinedBalance.netBalance).toFixed(2)}
-                  </Text>
-                  <Text className="text-white opacity-90 text-base mb-1">
-                    {combinedBalance.netBalance >= 0 ? "Positive balance" : "Negative balance"}
-                  </Text>
-                  <Ionicons name="chevron-forward" size={22} color="white" style={{ marginTop: 2 }} />
-                </Pressable>
-
-                {/* Split Balances Row - Consistent Card Style */}
-                <View className="flex-row justify-between space-x-4">
-                  <Pressable
-                    onPress={() => navigation.navigate("Split")}
-                    className="flex-1 rounded-3xl overflow-hidden"
-                    style={{
-                      backgroundColor: THEME_COLORS.success,
-                      shadowColor: THEME_COLORS.success,
-                      shadowOffset: { width: 0, height: 8 },
-                      shadowOpacity: 0.1,
-                      shadowRadius: 20,
-                      elevation: 7,
-                      paddingVertical: 24,
-                      paddingHorizontal: 18,
-                      alignItems: "center",
-                      justifyContent: "center",
-                      minHeight: 100,
-                    }}
-                  >
-                    <Text className="text-white font-semibold text-base mb-2">You Are Owed</Text>
-                    <Text className="text-2xl font-bold text-white mb-1">${totalOwed.toFixed(2)}</Text>
-                    <Ionicons name="chevron-forward" size={18} color="white" />
-                  </Pressable>
-                  <Pressable
-                    onPress={() => navigation.navigate("Split")}
-                    className="flex-1 rounded-3xl overflow-hidden"
-                    style={{
-                      backgroundColor: THEME_COLORS.error,
-                      shadowColor: THEME_COLORS.error,
-                      shadowOffset: { width: 0, height: 8 },
-                      shadowOpacity: 0.1,
-                      shadowRadius: 20,
-                      elevation: 7,
-                      paddingVertical: 24,
-                      paddingHorizontal: 18,
-                      alignItems: "center",
-                      justifyContent: "center",
-                      minHeight: 100,
-                    }}
-                  >
-                    <Text className="text-white font-semibold text-base mb-2">You Owe</Text>
-                    <Text className="text-2xl font-bold text-white mb-1">${totalOwing.toFixed(2)}</Text>
-                    <Ionicons name="chevron-forward" size={18} color="white" />
-                  </Pressable>
-                </View>
-              </View>
-            </Animated.View>
-
-            {/* Quick Actions - Fixed Layout with Proper Icon Alignment */}
-            <Animated.View entering={FadeInUp.delay(150)} className="px-6 mb-8">
-              <Text className="text-lg font-bold mb-4" style={{ color: THEME_COLORS.text }}>
-                ⚡ Quick Actions
-              </Text>
-              <View className="flex-row flex-wrap justify-between gap-y-4">
-                {quickActions.map((action, index) => (
-                  <Animated.View key={action.id} entering={BounceIn.delay(100 * index)} style={{ width: "48%" }}>
-                    <Pressable
-                      onPress={action.onPress}
-                      className="rounded-full overflow-hidden"
-                      style={{
-                        minHeight: 60,
-                        backgroundColor: "transparent",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        shadowColor: action.colors[0],
-                        shadowOffset: { width: 0, height: 2 },
-                        shadowOpacity: 0.1,
-                        shadowRadius: 8,
-                        elevation: 4,
-                      }}
-                    >
-                      <LinearGradient
-                        colors={action.colors as [string, string]}
-                        start={{ x: 0, y: 0 }}
-                        end={{ x: 1, y: 1 }}
-                        className="w-full h-full px-0 py-0 justify-center items-center"
-                        style={{
-                          borderRadius: 9999,
-                          minHeight: 60,
-                          paddingVertical: 12,
-                          paddingHorizontal: 0,
-                          width: "100%",
-                        }}
-                      >
-                        <View className="flex-row items-center justify-center w-full px-4">
-                          <View
-                            className="w-8 h-8 rounded-full items-center justify-center mr-3"
-                            style={{ backgroundColor: "rgba(255,255,255,0.25)" }}
-                          >
-                            <Ionicons name={action.icon} size={18} color="white" />
-                          </View>
-                          <Text className="text-white font-bold text-sm text-center" style={{ flex: 1 }}>
-                            {action.title}
-                          </Text>
-                        </View>
-                      </LinearGradient>
-                    </Pressable>
-                  </Animated.View>
-                ))}
-              </View>
-            </Animated.View>
-
-            {/* Simplified Ride Log - Users with + icons */}
-            <Animated.View entering={FadeInUp.delay(200)} className="px-6 mb-6">
-              <View className="flex-row items-center justify-between mb-4">
-                <Text className="text-lg font-bold" style={{ color: THEME_COLORS.text }}>
-                  🚗 Quick Ride Log
-                </Text>
-                <Pressable onPress={() => navigation.navigate("RideLog")} className="flex-row items-center">
-                  <Text className="text-sm font-medium mr-1" style={{ color: THEME_COLORS.primary }}>
-                    View All
-                  </Text>
-                  <Ionicons name="chevron-forward" size={16} color={THEME_COLORS.primary} />
-                </Pressable>
-              </View>
-
-              <View
-                className="rounded-2xl p-4"
-                style={{
-                  backgroundColor: THEME_COLORS.card,
-                  shadowColor: "#000",
-                  shadowOffset: { width: 0, height: 2 },
-                  shadowOpacity: 0.05,
-                  shadowRadius: 8,
-                  elevation: 3,
-                  borderWidth: 1,
-                  borderColor: THEME_COLORS.border,
+        ) : (
+          <>
+            {/* Smart Onboarding Suggestion Banner */}
+            {topSuggestion && (
+              <OnboardingSuggestionBanner
+                suggestion={{
+                  ...topSuggestion,
+                  icon: topSuggestion.type === 'action' ? 'flash' : 'bulb',
+                  color: topSuggestion.priority === 'urgent' ? getPresetColor('error', isDark) : getPresetColor('primary', isDark),
+                  gradient: topSuggestion.priority === 'urgent' 
+                    ? [getPresetColor('error', isDark), getAdjustedActionColor('#DC2626')] 
+                    : [getAdjustedActionColor('#60A5FA'), getAdjustedActionColor('#A78BFA')],
+                  dismissable: topSuggestion.priority !== 'urgent',
+                  category: 'profile' as any,
                 }}
-              >
-                <Text className="text-sm font-medium mb-4" style={{ color: THEME_COLORS.textSecondary }}>
-                  Favorite Riders
+                onAction={(screen) => {
+                  const targetScreen = topSuggestion.metadata?.screen || screen;
+                  if (targetScreen) {
+                    navigation.navigate(targetScreen as any);
+                  }
+                }}
+                onDismiss={(id) => {
+                  console.log('Dismissed suggestion:', id);
+                  setTopSuggestion(null);
+                }}
+              />
+            )}
+
+            {/* NEW: Comprehensive Balance Card - Multi-Currency with Integrated Split Cards */}
+            <HelpTooltip
+              stepId="dashboard-balance"
+              position="bottom"
+              customMessage="Your total balance across all expenses in all currencies, converted to your primary currency"
+            >
+              <ComprehensiveBalanceCard
+                balance={comprehensiveBalance}
+                isLoading={balanceLoading}
+                onPress={() => navigation.navigate('SmartInsights')}
+                onOwesYouPress={() => navigation.navigate('Split')}
+                onYouOwePress={() => navigation.navigate('Split')}
+              />
+            </HelpTooltip>
+
+        {/* ENHANCED: Money Flow Section - Compact Donut Charts */}
+        <View style={{ marginTop: 8, marginBottom: 16 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+              <View style={{
+                width: 24,
+                height: 24,
+                borderRadius: 12,
+                backgroundColor: getSafeColorWithAlpha(colors.primary, '20'),
+                alignItems: 'center',
+                justifyContent: 'center',
+                marginRight: 8,
+              }}>
+                <Ionicons name="trending-up" size={12} color={getSafeColor(colors.primary)} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{
+                  fontSize: 15,
+                  fontWeight: '600',
+                  color: colors.textPrimary,
+                  marginBottom: 1,
+                  letterSpacing: 0.3,
+                }}>
+                  Money Flow
                 </Text>
-
-                <View className="space-y-3">
-                  {favoriteRiders.slice(0, 3).map((rider, index) => (
-                    <Pressable
-                      key={rider.id}
-                      onPress={() => handleQuickRide(rider.id)}
-                      className="flex-row items-center justify-between p-3 rounded-xl"
-                      style={{ backgroundColor: THEME_COLORS.surface }}
-                    >
-                      <View className="flex-row items-center flex-1">
-                        <View
-                          className="w-10 h-10 rounded-full items-center justify-center mr-3"
-                          style={{ backgroundColor: THEME_COLORS.primary + "20" }}
-                        >
-                          <Text className="text-lg">{rider.avatar}</Text>
-                        </View>
-                        <View className="flex-1">
-                          <Text className="font-semibold" style={{ color: THEME_COLORS.text }}>
-                            {rider.name}
-                          </Text>
-                          <Text className="text-xs" style={{ color: THEME_COLORS.textLight }}>
-                            {rider.totalRides} rides
-                          </Text>
-                        </View>
-                      </View>
-                      <Pressable
-                        onPress={() => handleQuickRide(rider.id)}
-                        className="w-8 h-8 rounded-full items-center justify-center"
-                        style={{ backgroundColor: THEME_COLORS.primary }}
-                      >
-                        <Ionicons name="add" size={16} color="white" />
-                      </Pressable>
-                    </Pressable>
-                  ))}
-                </View>
-
-                <Pressable
-                  onPress={() => navigation.navigate("RideLogger")}
-                  className="mt-4 rounded-xl p-3"
-                  style={{ backgroundColor: THEME_COLORS.primary }}
-                >
-                  <View className="flex-row items-center justify-center">
-                    <Ionicons name="car-sport" size={20} color="white" style={{ marginRight: 8 }} />
-                    <Text className="text-white font-semibold">Rideshare Center</Text>
-                  </View>
-                </Pressable>
+                <Text style={{
+                  fontSize: 11,
+                  fontWeight: '400',
+                  color: colors.textSecondary,
+                  opacity: 0.7,
+                  letterSpacing: 0.2,
+                }}>
+                  Track your financial trends
+                </Text>
               </View>
-            </Animated.View>
+            </View>
+            
+            <TouchableOpacity onPress={() => setShowMoneyFlowInfo(true)}>
+              <Ionicons name="help-circle-outline" size={18} color={colors.textSecondary} />
+            </TouchableOpacity>
+          </View>
+        </View>
+        <View style={{ alignItems: 'flex-end', marginBottom: 8 }}>
+          <TouchableOpacity onPress={() => navigation.navigate('SmartInsights')}>
+            <Text style={{ color: colors.textPrimary, opacity: 0.8, fontWeight: '600' }}>View details</Text>
+          </TouchableOpacity>
+        </View>
+        
+        {cashFlowLoading ? (
+          <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+            {Array.from({ length: 3 }).map((_, i) => (
+              <View key={i} style={{ flex: 1, alignItems: 'center' }}>
+                <MiniDonutChart 
+                  size={120} 
+                  value={0.6} 
+                  label="--" 
+                  color={colors.textTertiary} 
+                  sublabel="..." 
+                  textColor={colors.textPrimary}
+                  subtextColor={colors.textSecondary}
+                />
+              </View>
+            ))}
+          </View>
+        ) : (
+          <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+            <View style={{ flex: 1, alignItems: 'center' }}>
+              <TouchableOpacity onPress={() => navigation.navigate('SmartInsights')}>
+                <MiniDonutChart
+                  size={130}
+                  value={cashFlowData && cashFlowData.inflow.amount + cashFlowData.outflow.amount > 0 ?
+                    Math.min(1, Math.abs(cashFlowData.inflow.amount) / (Math.abs(cashFlowData.inflow.amount) + Math.abs(cashFlowData.outflow.amount))) : 0}
+                  label={`${enhancedCurrencyService.getCurrencySymbol(cashFlowData?.currency || currentUser?.preferences?.currency || 'USD')}${Math.abs(cashFlowData?.inflow.amount || 0).toFixed(0)}`}
+                  color={getPresetColor('success', isDark)}
+                  sublabel="Inflow"
+                  textColor={colors.textPrimary}
+                  subtextColor={colors.textSecondary}
+                />
+              </TouchableOpacity>
+            </View>
+            <View style={{ flex: 1, alignItems: 'center' }}>
+              <TouchableOpacity onPress={() => navigation.navigate('SmartInsights')}>
+                <MiniDonutChart
+                  size={130}
+                  value={cashFlowData && cashFlowData.inflow.amount + cashFlowData.outflow.amount > 0 ?
+                    Math.min(1, Math.abs(cashFlowData.outflow.amount) / (Math.abs(cashFlowData.inflow.amount) + Math.abs(cashFlowData.outflow.amount))) : 0}
+                  label={`${enhancedCurrencyService.getCurrencySymbol(cashFlowData?.currency || currentUser?.preferences?.currency || 'USD')}${Math.abs(cashFlowData?.outflow.amount || 0).toFixed(0)}`}
+                  color={getPresetColor('error', isDark)}
+                  sublabel="Outflow"
+                  textColor={colors.textPrimary}
+                  subtextColor={colors.textSecondary}
+                />
+              </TouchableOpacity>
+            </View>
+            <View style={{ flex: 1, alignItems: 'center' }}>
+              <TouchableOpacity onPress={() => navigation.navigate('SmartInsights')}>
+                <MiniDonutChart
+                  size={130}
+                  value={cashFlowData && (Math.abs(cashFlowData.inflow.amount) + Math.abs(cashFlowData.outflow.amount)) > 0 ?
+                    Math.min(1, Math.abs(cashFlowData.netFlow.amount) / (Math.abs(cashFlowData.inflow.amount) + Math.abs(cashFlowData.outflow.amount))) : 0}
+                  label={`${enhancedCurrencyService.getCurrencySymbol(cashFlowData?.currency || currentUser?.preferences?.currency || 'USD')}${Math.abs(cashFlowData?.netFlow.amount || 0).toFixed(0)}`}
+                  color={cashFlowData && cashFlowData.netFlow.amount >= 0 ? getPresetColor('success', isDark) : getPresetColor('error', isDark)}
+                  sublabel="Net"
+                  textColor={colors.textPrimary}
+                  subtextColor={colors.textSecondary}
+                />
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
 
-            {/* Stats Row */}
-            <Animated.View entering={FadeInUp.delay(250)} className="px-6 mb-4">
-              <View className="flex-row justify-between">
-                <View
-                  className="flex-1 mr-2 p-4 rounded-xl items-center"
+        {/* NEW: Fast Access - Grouped Sections */}
+        <SectionHeader 
+          title="Fast Access" 
+          subtitle="Key features at your fingertips"
+          icon="flash"
+          variant="modern"
+          style={{ marginTop: 24 }}
+        />
+
+        {/* Split */}
+        <SectionHeader 
+          title="Split"
+          subtitle="Shared expenses and settlements"
+          icon="git-branch"
+          variant="minimal"
+          style={{ marginTop: 8 }}
+        />
+        
+        {/* Active Reminders Banner */}
+        {activeReminders.length > 0 && (
+          <Pressable 
+            onPress={() => navigation.navigate('SettleUp')}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              backgroundColor: getPresetColor('warning', isDark) + '20',
+              padding: 12,
+              borderRadius: 12,
+              marginHorizontal: 16,
+              marginBottom: 12,
+              borderWidth: 1,
+              borderColor: getPresetColor('warning', isDark),
+            }}
+          >
+            <Ionicons name="notifications" size={20} color={getPresetColor('warning', isDark)} />
+            <Text style={{ 
+              flex: 1,
+              marginLeft: 12,
+              color: colors.textPrimary,
+              fontWeight: '600',
+              fontSize: 14,
+            }}>
+              {activeReminders.length} payment reminder{activeReminders.length > 1 ? 's' : ''} active
+            </Text>
+            <Ionicons name="chevron-forward" size={20} color={colors.textSecondary} />
+          </Pressable>
+        )}
+        
+        <BoldQuickActionGrid actions={splitActions} columns={2} />
+
+        {/* Personal Finance */}
+        <SectionHeader 
+          title="Personal Finance"
+          subtitle="Track and plan your money"
+          icon="analytics"
+          variant="minimal"
+          style={{ marginTop: 8 }}
+        />
+        <BoldQuickActionGrid actions={personalActions} columns={2} />
+
+        {/* Chores */}
+        <SectionHeader 
+          title="Chores"
+          subtitle="Assign and manage tasks"
+          icon="checkbox"
+          variant="minimal"
+          style={{ marginTop: 8 }}
+        />
+        <BoldQuickActionGrid actions={choreActions} columns={2} />
+
+        {/* Rideshare */}
+        <SectionHeader 
+          title="Rideshare"
+          subtitle="Log your rides"
+          icon="car"
+          variant="minimal"
+          style={{ marginTop: 8 }}
+        />
+        <BoldQuickActionGrid actions={rideActions} columns={2} />
+
+        {/* Community */}
+        <SectionHeader 
+          title="Community"
+          subtitle="Connect and share"
+          icon="people"
+          variant="minimal"
+          style={{ marginTop: 8 }}
+        />
+        <BoldQuickActionGrid actions={communityActions} columns={2} />
+        
+        {/* Smart Insights Card */}
+        <SmartInsightsCard />
+        
+        {/* Enhanced Budget Card */}
+        <View style={{ marginTop: 24 }}>
+          <EnhancedDashboardBudgetCard userId={userId} />
+        </View>
+        
+        {/* Enhanced Goals Card */}
+        <View style={{ marginTop: 24 }}>
+          <EnhancedDashboardGoalsCard userId={userId} maxGoals={2} />
+        </View>
+        
+        {/* Recent Activity - Natural List Design */}
+        <View style={{ marginTop: 24 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 16 }}>
+            <View style={{
+              width: 32,
+              height: 32,
+              borderRadius: 16,
+              backgroundColor: colors.primary + '20',
+              alignItems: 'center',
+              justifyContent: 'center',
+              marginRight: 12,
+            }}>
+              <Ionicons name="time" size={18} color={colors.primary} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 18, fontWeight: '700', color: colors.textPrimary }}>
+                Recent Activity
+              </Text>
+            </View>
+          </View>
+          <View style={{ backgroundColor: colors.surface, borderRadius: 16, padding: 16 }}>
+            {recentActivity.map((activity, index) => (
+              <View key={index} style={{ 
+                flexDirection: 'row', 
+                alignItems: 'center', 
+                paddingVertical: 12,
+                borderBottomWidth: index === recentActivity.length - 1 ? 0 : 1,
+                borderBottomColor: colors.border
+              }}>
+                {/* Activity Icon */}
+                <View style={{ 
+                  width: 40, 
+                  height: 40, 
+                  borderRadius: 20, 
+                  backgroundColor: activity.color || colors.primary,
+                  alignItems: 'center', 
+                  justifyContent: 'center',
+                  marginRight: 12
+                }}>
+                  <Ionicons 
+                    name={activity.icon || 'document'} 
+                    size={20} 
+                    color="white" 
+                  />
+                </View>
+                
+                {/* Activity Details */}
+                <View style={{ flex: 1 }}>
+                  <Text style={{ 
+                    fontSize: 14, 
+                    fontWeight: '600', 
+                    color: colors.textPrimary,
+                    marginBottom: 2
+                  }}>
+                    {activity.title}
+                  </Text>
+                  <Text style={{ 
+                    fontSize: 12, 
+                    color: colors.textSecondary 
+                  }}>
+                    {activity.subtitle}
+                  </Text>
+                </View>
+                
+                {/* Amount */}
+                <Text style={{ 
+                  fontSize: 14, 
+                  fontWeight: '700', 
+                  color: activity.color === colors.error ? colors.error : colors.success
+                }}>
+                  {activity.amount}
+                </Text>
+              </View>
+            ))}
+          </View>
+        </View>
+          </>
+        )}
+      </ScrollView>
+
+      {/* Money Flow Information Modal */}
+      <Modal
+        visible={showMoneyFlowInfo}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setShowMoneyFlowInfo(false)}
+      >
+        <TouchableOpacity 
+          style={{
+            flex: 1,
+            backgroundColor: 'rgba(0,0,0,0.5)',
+            justifyContent: 'center',
+            alignItems: 'center',
+            paddingHorizontal: 20
+          }}
+          activeOpacity={1}
+          onPress={() => setShowMoneyFlowInfo(false)}
+        >
+          <TouchableOpacity activeOpacity={1} onPress={(e) => e.stopPropagation()}>
+            <BoldCard
+              color={colors.primary}
+              style={{
+                padding: 24,
+                maxWidth: 340,
+                borderRadius: 16,
+              }}
+            >
+              {/* Header */}
+              <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 20 }}>
+                <View style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 20,
+                  backgroundColor: 'rgba(255,255,255,0.2)',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  marginRight: 12
+                }}>
+                  <Ionicons name="trending-up" size={20} color="white" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ 
+                    fontSize: 18, 
+                    fontWeight: '700', 
+                    color: 'white',
+                    marginBottom: 2
+                  }}>
+                    Money Flow Analytics
+                  </Text>
+                  <Text style={{ 
+                    fontSize: 12, 
+                    color: 'rgba(255,255,255,0.8)'
+                  }}>
+                    Understanding your financial trends
+                  </Text>
+                </View>
+                <TouchableOpacity 
+                  onPress={() => setShowMoneyFlowInfo(false)}
                   style={{
-                    backgroundColor: THEME_COLORS.card,
-                    shadowColor: "#000",
-                    shadowOffset: { width: 0, height: 1 },
-                    shadowOpacity: 0.05,
-                    shadowRadius: 4,
-                    elevation: 2,
-                    borderWidth: 1,
-                    borderColor: THEME_COLORS.border,
+                    width: 32,
+                    height: 32,
+                    borderRadius: 16,
+                    backgroundColor: 'rgba(255,255,255,0.2)',
+                    alignItems: 'center',
+                    justifyContent: 'center'
                   }}
                 >
-                  <View
-                    className="w-10 h-10 rounded-lg items-center justify-center mb-2"
-                    style={{ backgroundColor: THEME_COLORS.accent + "15" }}
-                  >
-                    <Ionicons name="trophy" size={20} color={THEME_COLORS.accent} />
-                  </View>
-                  <Text className="text-lg font-bold" style={{ color: THEME_COLORS.accent }}>
-                    {chorePoints}
+                  <Ionicons name="close" size={18} color="white" />
+                </TouchableOpacity>
+              </View>
+              
+              {/* Content */}
+              <Text style={{ 
+                fontSize: 15, 
+                color: 'rgba(255,255,255,0.9)',
+                lineHeight: 22,
+                marginBottom: 20,
+                fontWeight: '500'
+              }}>
+                Money Flow provides a comprehensive view of your financial movement through three key metrics:
+              </Text>
+              
+              {/* Metrics */}
+              <View style={{ marginBottom: 20 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
+                  <View style={{
+                    width: 8,
+                    height: 8,
+                    borderRadius: 4,
+                    backgroundColor: getPresetColor('success', isDark),
+                    marginRight: 12
+                  }} />
+                  <Text style={{ fontSize: 14, color: 'rgba(255,255,255,0.9)', fontWeight: '600', flex: 1 }}>
+                    Inflow - Money coming into your accounts
                   </Text>
-                  <Text style={{ color: THEME_COLORS.textSecondary, fontSize: 11 }}>Chore Points</Text>
                 </View>
-
-                <View
-                  className="flex-1 ml-2 p-4 rounded-xl items-center"
-                  style={{
-                    backgroundColor: THEME_COLORS.card,
-                    shadowColor: "#000",
-                    shadowOffset: { width: 0, height: 1 },
-                    shadowOpacity: 0.05,
-                    shadowRadius: 4,
-                    elevation: 2,
-                    borderWidth: 1,
-                    borderColor: THEME_COLORS.border,
-                  }}
-                >
-                  <View
-                    className="w-10 h-10 rounded-lg items-center justify-center mb-2"
-                    style={{ backgroundColor: THEME_COLORS.secondary + "15" }}
-                  >
-                    <Ionicons name="time" size={20} color={THEME_COLORS.secondary} />
-                  </View>
-                  <Text className="text-lg font-bold" style={{ color: THEME_COLORS.secondary }}>
-                    {pendingChores}
+                
+                <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
+                  <View style={{
+                    width: 8,
+                    height: 8,
+                    borderRadius: 4,
+                    backgroundColor: getPresetColor('error', isDark),
+                    marginRight: 12
+                  }} />
+                  <Text style={{ fontSize: 14, color: 'rgba(255,255,255,0.9)', fontWeight: '600', flex: 1 }}>
+                    Outflow - Money going out of your accounts
                   </Text>
-                  <Text style={{ color: THEME_COLORS.textSecondary, fontSize: 11 }}>Pending Tasks</Text>
+                </View>
+                
+                <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
+                  <View style={{
+                    width: 8,
+                    height: 8,
+                    borderRadius: 4,
+                    backgroundColor: getPresetColor('primary', isDark),
+                    marginRight: 12
+                  }} />
+                  <Text style={{ fontSize: 14, color: 'rgba(255,255,255,0.9)', fontWeight: '600', flex: 1 }}>
+                    Net - Your overall financial position
+                  </Text>
                 </View>
               </View>
-            </Animated.View>
-
-            {/* AI Chat now handled by global FloatingAIButton component */}
-          </ScrollView>
-        </>
-      )}
-
-      {/* Quick Ride Modal */}
-      <QuickRideModal
-        visible={showQuickRideModal}
-        onClose={() => setShowQuickRideModal(false)}
-        riderName={selectedRider?.name || ""}
-        riderId={selectedRider?.id || ""}
-        isDark={isDark}
-      />
-
-      {/* Add Chore Modal */}
-      <AddChoreModal visible={showAddChoreModal} onClose={() => setShowAddChoreModal(false)} />
-    </View>
+              
+              <Text style={{ 
+                fontSize: 13, 
+                color: 'rgba(255,255,255,0.7)',
+                lineHeight: 18,
+                fontStyle: 'italic'
+              }}>
+                These metrics help you understand your spending patterns, income trends, and overall financial health at a glance.
+              </Text>
+            </BoldCard>
+          </TouchableOpacity>
+        </TouchableOpacity>
+      </Modal>
+    </DashboardLayout>
   );
-}
+});
+
+export default DashboardScreen;

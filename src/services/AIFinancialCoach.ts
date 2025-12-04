@@ -86,15 +86,28 @@ export class AIFinancialCoach {
     userBalance: Balance | null,
     currentUser: User | null,
   ): CoachingInsight[] {
-    const insights: CoachingInsight[] = [];
-    const patterns = this.analyzeSpendingPatterns(personalExpenses, budgets);
+    try {
+      const insights: CoachingInsight[] = [];
+      
+      // Enhanced validation
+      if (!personalExpenses || personalExpenses.length === 0) {
+        insights.push({
+          id: 'no-data',
+          type: 'tip',
+          title: 'Start Tracking Your Finances',
+          message: 'Begin by adding your first income or expense to get personalized insights.',
+          priority: 5,
+          bookReference: 'The Psychology of Money - Start with small steps'
+        });
+        return insights;
+      }
 
-    // "I Will Teach You to Be Rich" - Automated systems
-    const totalIncome = personalExpenses.filter((e) => e.type === "income").reduce((sum, e) => sum + e.amount, 0);
+      const patterns = this.analyzeSpendingPatterns(personalExpenses, budgets);
 
-    const totalExpenses = personalExpenses.filter((e) => e.type === "expense").reduce((sum, e) => sum + e.amount, 0);
-
-    const savingsRate = totalIncome > 0 ? ((totalIncome - totalExpenses) / totalIncome) * 100 : 0;
+      // "I Will Teach You to Be Rich" - Automated systems
+      const totalIncome = personalExpenses.filter((e) => e.type === "income").reduce((sum, e) => sum + e.amount, 0);
+      const totalExpenses = personalExpenses.filter((e) => e.type === "expense").reduce((sum, e) => sum + e.amount, 0);
+      const savingsRate = totalIncome > 0 ? ((totalIncome - totalExpenses) / totalIncome) * 100 : 0;
 
     // Savings rate coaching (Ramit Sethi principle)
     if (savingsRate < 20) {
@@ -185,6 +198,17 @@ export class AIFinancialCoach {
 
     // Sort by priority (highest first)
     return insights.sort((a, b) => b.priority - a.priority);
+    } catch (error) {
+      console.error('Error generating coaching insights:', error);
+      return [{
+        id: 'error_fallback',
+        type: 'tip',
+        title: 'Keep Tracking Your Finances',
+        message: 'Continue adding your expenses to get personalized insights!',
+        priority: 1,
+        bookReference: 'The Psychology of Money - Consistency is key'
+      }];
+    }
   }
 
   // Smart contextual coaching during user actions

@@ -1,0 +1,50 @@
+import React from 'react';
+import { View, Text, Pressable, StyleSheet, ScrollView } from 'react-native';
+import Animated, { FadeInUp } from 'react-native-reanimated';
+import { useTheme } from '../../context/ThemeContext';
+import { SPACING, RADIUS, FONT_SIZES } from '../../constants/designTokens';
+import { ChoreWizardState } from '../../hooks/useChoreWizard';
+
+interface Props {
+  state: ChoreWizardState;
+  onBack: () => void;
+  onCreate: () => void;
+  members: Array<{ id: string; name: string }>;
+}
+
+export default function Step3_Review({ state, onBack, onCreate, members }: Props) {
+  const { colors } = useTheme();
+  const nameOf = (id?: string) => members.find(m => m.id === id)?.name || '—';
+
+  return (
+    <ScrollView contentContainerStyle={{ padding: SPACING.xl }}>
+      <Animated.View entering={FadeInUp.duration(200)} style={[styles.card, { backgroundColor: colors.surface }]}>
+        <Text style={[styles.title, { color: colors.textPrimary }]}>{state.title}</Text>
+        <Text style={{ color: colors.textSecondary, marginBottom: 8 }}>Group: {state.groupId || '—'}</Text>
+        <Text style={{ color: colors.textSecondary, marginBottom: 8 }}>Category: {state.category}</Text>
+        <Text style={{ color: colors.textSecondary, marginBottom: 8 }}>Points: {state.points}</Text>
+        <Text style={{ color: colors.textSecondary, marginBottom: 8 }}>Due: {state.dueDate ? new Date(state.dueDate).toDateString() : '—'}</Text>
+        <Text style={{ color: colors.textSecondary, marginBottom: 8 }}>Assignment: {state.assignmentMode === 'single' ? nameOf(state.assignees[0]) : state.assignmentMode === 'rotate' ? `${state.rotationPool.length} members (rotate)` : 'Grab task'}</Text>
+        <Text style={{ color: colors.textSecondary, marginBottom: 8 }}>Recurrence: {state.recurrence.type}</Text>
+        <Text style={{ color: colors.textSecondary, marginBottom: 8 }}>Reminders: {state.reminders.enabled ? (state.reminders.when === 'on_due' ? 'On due' : 'Day before') : 'Off'}</Text>
+      </Animated.View>
+
+      <View style={{ flexDirection: 'row', marginTop: SPACING.xl }}>
+        <Pressable onPress={onBack} style={[styles.btn, { backgroundColor: colors.surfaceVariant }]}>
+          <Text style={{ color: colors.textPrimary, fontWeight: '700' }}>← Back</Text>
+        </Pressable>
+        <Pressable onPress={onCreate} style={[styles.primaryBtn, { backgroundColor: colors.primary, marginLeft: 8 }]}>
+          <Text style={{ color: 'white', fontWeight: '800' }}>Create Chore</Text>
+        </Pressable>
+      </View>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: { borderRadius: RADIUS.lg, padding: SPACING.lg },
+  title: { fontSize: FONT_SIZES.lg, fontWeight: '800', marginBottom: 6 },
+  btn: { flex: 1, height: 48, borderRadius: RADIUS.md, alignItems: 'center', justifyContent: 'center' },
+  primaryBtn: { flex: 2, height: 48, borderRadius: RADIUS.md, alignItems: 'center', justifyContent: 'center' },
+});
+

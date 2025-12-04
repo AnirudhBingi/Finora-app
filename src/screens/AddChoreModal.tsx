@@ -7,8 +7,7 @@ import {
   Pressable,
   Alert,
   Modal,
-  StyleSheet,
-  SafeAreaView,
+  // SafeAreaView removed to avoid double top inset
   TouchableOpacity,
   FlatList,
   Image,
@@ -18,16 +17,25 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { RootStackParamList } from '../navigation/AppNavigator';
+import { RootStackParamList } from '../types';
 import { useUserStore } from '../state/useUserStore';
 import { useChoreStore } from '../state/useChoreStore';
 import { useExpenseStore } from '../state/useExpenseStore';
 import { Chore } from '../types';
 import { LinearGradient } from 'expo-linear-gradient';
+import TopBar from '../components/TopBar';
 import PeoplePicker from '../components/PeoplePicker';
 import { calendarService } from '../services/calendarService';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import * as ImagePicker from 'expo-image-picker';
+
+// NEW: Import Bold Design System
+import { useTheme } from '../context/ThemeContext';
+import { 
+  BoldCard,
+  BoldActionButton
+} from '../components/UIComponents';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 interface AddChoreModalProps {
   visible: boolean;
@@ -72,12 +80,13 @@ const QUICK_CHORES = [
 ];
 
 const AddChoreModal: React.FC<AddChoreModalProps> = ({ visible, onClose, groupId }) => {
-  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const { currentUser, settings, friends, validateFriend, loadFriendsFromFirebase } = useUserStore();
+  const { currentUser, settings, friends, loadFriendsFromFirebase } = useUserStore();
   const { groups, loadGroupsFromFirebase } = useExpenseStore();
-  const { addChore, validateChoreAssignment } = useChoreStore();
+  const { addChore, updateChore, validateChoreAssignment } = useChoreStore();
   
-  const isDark = settings.theme === 'dark';
+  // NEW: Use theme context for consistent theming
+  const { colors, isDark } = useTheme();
+  const insets = useSafeAreaInsets();
 
   // Ensure friends and groups are loaded from Firebase
   useEffect(() => {
@@ -100,7 +109,7 @@ const AddChoreModal: React.FC<AddChoreModalProps> = ({ visible, onClose, groupId
   const [assignedTo, setAssignedTo] = useState(currentUser?.id || '');
   const [selectedGroup, setSelectedGroup] = useState<string>(groupId || '');
   const [loading, setLoading] = useState(false);
-  const [showQuickSuggestions, setShowQuickSuggestions] = useState(false);
+  // const [showQuickSuggestions, setShowQuickSuggestions] = useState(false);
   const [choreType, setChoreType] = useState<'individual' | 'group' | 'grab'>('individual');
   const [selectedGroupMembers, setSelectedGroupMembers] = useState<string[]>([]);
   const [showPeoplePicker, setShowPeoplePicker] = useState(false);
@@ -108,6 +117,11 @@ const AddChoreModal: React.FC<AddChoreModalProps> = ({ visible, onClose, groupId
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [photo, setPhoto] = useState<string | null>(null);
   const [categoryManuallySet, setCategoryManuallySet] = useState(false);
+  const [isRecurring, setIsRecurring] = useState(false);
+  const [recurringPattern, setRecurringPattern] = useState<'daily' | 'weekly' | 'monthly'>('weekly');
+  const [priorityLevel, setPriorityLevel] = useState<'low' | 'medium' | 'high' | 'urgent'>('medium');
+  const [tags, setTags] = useState<string[]>([]);
+  const [newTag, setNewTag] = useState('');
 
   // Auto-suggest category based on title
   React.useEffect(() => {
@@ -186,7 +200,10 @@ const AddChoreModal: React.FC<AddChoreModalProps> = ({ visible, onClose, groupId
         grabStatus: choreType === 'grab' ? 'available' : undefined,
         claimedBy: undefined,
         groupMembersNotified: choreType === 'grab' ? selectedGroupMembers : undefined,
-        isRecurring: false,
+        isRecurring,
+        recurringPattern: isRecurring ? recurringPattern : undefined,
+        priorityLevel,
+        tags: tags.length > 0 ? tags : undefined,
         status: 'pending'
       };
 
@@ -204,18 +221,21 @@ const AddChoreModal: React.FC<AddChoreModalProps> = ({ visible, onClose, groupId
       // Add to calendar if due date is set
       if (dueDate) {
         try {
-          await calendarService.addEvent({
-            title: `Chore: ${title}`,
-            description: description || 'Chore task',
-            startDate: dueDate,
-            endDate: new Date(dueDate.getTime() + 60 * 60 * 1000), // 1 hour duration
-            location: choreType === 'group' ? 
-              groups.find(g => g.id === selectedGroup)?.name || 'Group Chore' : 
-              'Personal Chore',
-          });
-        } catch (calendarError) {
-          console.warn('Failed to add to calendar:', calendarError);
+          const calendarEventId = await calendarService.createChoreEvent(newChore);
+          if (calendarEventId) {
+            // Update the chore with the calendar event ID
+            await updateChore(newChore.id, { calendarEventId });
+          }
+        } catch (error) {
+          console.warn('Failed to add to calendar:', error);
         }
+      }
+
+      // Schedule notifications for the chore
+      try {
+        await calendarService.scheduleChoreNotification(newChore);
+      } catch (error) {
+        console.warn('Failed to schedule notifications:', error);
       }
 
       Alert.alert(
@@ -223,8 +243,8 @@ const AddChoreModal: React.FC<AddChoreModalProps> = ({ visible, onClose, groupId
         'Chore created successfully!',
         [{ text: 'Great!', onPress: onClose }]
       );
-    } catch (error) {
-      console.error('Error creating chore:', error);
+    } catch {
+      // console.error('Error creating chore:', error);
       Alert.alert('Error', 'Failed to create chore. Please try again.');
     } finally {
       setLoading(false);
@@ -260,60 +280,72 @@ const AddChoreModal: React.FC<AddChoreModalProps> = ({ visible, onClose, groupId
 
   const handlePhotoPicker = async () => {
     try {
-      const result = await ImagePicker.launchImageLibraryAsync({
+      const hasPermission = await requestMediaLibraryPermissions();
+      
+      if (!hasPermission) {
+        Alert.alert('Permission Required', 'Please allow access to your photo library.');
+        return;
+      }
+
+      const imageUri = await safePickImageFromLibrary({
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
         allowsEditing: true,
         aspect: [4, 3],
         quality: 0.8,
       });
 
-      if (!result.canceled && result.assets[0]) {
-        setPhoto(result.assets[0].uri);
+      if (imageUri && validateImageUri(imageUri)) {
+        setPhoto(imageUri);
+      } else {
+        Alert.alert('Error', 'Failed to select image. Please try again.');
       }
-    } catch (error) {
-      console.error('Error picking image:', error);
+    } catch {
+      // console.error('Error picking image:', error);
       Alert.alert('Error', 'Failed to pick image');
     }
   };
 
   const handleTakePhoto = async () => {
     try {
-      const { status } = await ImagePicker.requestCameraPermissionsAsync();
-      if (status !== 'granted') {
+      const hasPermission = await requestCameraPermissions();
+      
+      if (!hasPermission) {
         Alert.alert('Permission Required', 'Camera permission is required to take photos');
         return;
       }
 
-      const result = await ImagePicker.launchCameraAsync({
+      const imageUri = await safePickImageFromCamera({
         allowsEditing: true,
         aspect: [4, 3],
         quality: 0.8,
       });
 
-      if (!result.canceled && result.assets[0]) {
-        setPhoto(result.assets[0].uri);
+      if (imageUri && validateImageUri(imageUri)) {
+        setPhoto(imageUri);
+      } else {
+        Alert.alert('Error', 'Failed to take photo. Please try again.');
       }
-    } catch (error) {
-      console.error('Error taking photo:', error);
+    } catch {
+      // console.error('Error taking photo:', error);
       Alert.alert('Error', 'Failed to take photo');
     }
   };
 
-  const handleSelectAllMembers = () => {
-    const group = groups.find(g => g.id === selectedGroup);
-    if (group) {
-      const allMemberIds = group.members.map(member => member.id);
-      setSelectedGroupMembers(allMemberIds);
-    }
-  };
+  // const handleSelectAllMembers = () => {
+  //   const group = groups.find(g => g.id === selectedGroup);
+  //   if (group) {
+  //     const allMemberIds = group.members.map(member => member.id);
+  //     setSelectedGroupMembers(allMemberIds);
+  //   }
+  // };
 
-  const handleToggleMember = (memberId: string) => {
-    setSelectedGroupMembers(prev => 
-      prev.includes(memberId) 
-        ? prev.filter(id => id !== memberId)
-        : [...prev, memberId]
-    );
-  };
+  // const handleToggleMember = (memberId: string) => {
+  //   setSelectedGroupMembers(prev => 
+  //     prev.includes(memberId) 
+  //       ? prev.filter(id => id !== memberId)
+  //       : [...prev, memberId]
+  //   );
+  // };
 
   const getAssignedToDisplayText = () => {
     if (choreType === 'individual') {
@@ -327,7 +359,7 @@ const AddChoreModal: React.FC<AddChoreModalProps> = ({ visible, onClose, groupId
       if (!group) return 'Select Group';
       
       const groupName = group.name;
-      const groupMemberIds = group.members.map(member => member.id);
+      const groupMemberIds = group.members.map((member: any) => member.id || member);
       
       if (selectedGroupMembers.length === 0) {
         return `${groupName} (No members selected)`;
@@ -335,31 +367,17 @@ const AddChoreModal: React.FC<AddChoreModalProps> = ({ visible, onClose, groupId
         return `${groupName} (All members)`;
       } else {
         const selectedNames = group.members
-          .filter(member => selectedGroupMembers.includes(member.id))
-          .map(member => member.name)
+          .filter((member: any) => selectedGroupMembers.includes(member.id || member))
+          .map((member: any) => member.name || member)
           .join(', ');
         return `${groupName} (${selectedNames})`;
       }
     }
   };
 
-  // Defensive: Show loading spinner if currentUser is not loaded
+  // Defensive: Don't show modal if currentUser is not loaded
   if (!currentUser) {
-    return (
-      <Modal visible={visible} animationType="slide" presentationStyle="pageSheet">
-        <SafeAreaView style={{
-          flex: 1,
-          backgroundColor: isDark ? '#111827' : '#FFFFFF',
-          justifyContent: 'center',
-          alignItems: 'center',
-        }}>
-          <Text style={{
-            fontSize: 16,
-            color: isDark ? '#FFFFFF' : '#111827',
-          }}>Loading user...</Text>
-        </SafeAreaView>
-      </Modal>
-    );
+    return null;
   }
 
   return (
@@ -368,7 +386,7 @@ const AddChoreModal: React.FC<AddChoreModalProps> = ({ visible, onClose, groupId
       animationType="slide"
       presentationStyle="pageSheet"
     >
-      <SafeAreaView style={{
+      <View style={{
         flex: 1,
         backgroundColor: isDark ? '#111827' : '#FFFFFF'
       }}>
@@ -392,54 +410,18 @@ const AddChoreModal: React.FC<AddChoreModalProps> = ({ visible, onClose, groupId
             }}
           >
             {/* Header */}
-            <View style={{
-              flexDirection: 'row',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              paddingHorizontal: 20,
-              paddingVertical: 15,
-              borderBottomWidth: 1,
-              borderBottomColor: isDark ? '#374151' : '#E5E7EB',
-            }}>
-              <TouchableOpacity
-                onPress={handleCancel}
-                style={{
-                  padding: 8,
-                  borderRadius: 8,
-                  backgroundColor: isDark ? '#374151' : '#F3F4F6',
-                }}
-              >
-                <Ionicons name="close" size={24} color={isDark ? '#FFFFFF' : '#111827'} />
-              </TouchableOpacity>
-              <Text style={{
-                fontSize: 18,
-                fontWeight: '600',
-                color: isDark ? '#FFFFFF' : '#111827',
-              }}>Add Chore</Text>
-              <TouchableOpacity
-                onPress={handleSubmit}
-                disabled={loading || !title.trim()}
-                style={{
-                  paddingHorizontal: 16,
-                  paddingVertical: 8,
-                  borderRadius: 8,
-                  backgroundColor: (loading || !title.trim())
-                    ? (isDark ? '#374151' : '#E5E7EB')
-                    : '#3B82F6',
-                  opacity: (loading || !title.trim()) ? 0.5 : 1,
-                }}
-              >
-                <Text style={{
-                  fontSize: 16,
-                  fontWeight: '600',
-                  color: (loading || !title.trim())
-                    ? (isDark ? '#9CA3AF' : '#6B7280')
-                    : 'white',
-                }}>
-                  {loading ? "Creating..." : "Create"}
-                </Text>
-              </TouchableOpacity>
-            </View>
+            <TopBar
+              variant="modal"
+              title="Add Chore"
+              showBack={false}
+              showSettings={false}
+              showProfile={false}
+              showNotifications={false}
+              leftIcon="close"
+              onLeftPress={handleCancel}
+              rightIcon="checkmark"
+              onRightPress={!loading && title.trim() ? handleSubmit : undefined}
+            />
 
             {/* Pull to close indicator */}
             <View style={{
@@ -464,13 +446,13 @@ const AddChoreModal: React.FC<AddChoreModalProps> = ({ visible, onClose, groupId
               bounces={true}
               alwaysBounceVertical={true}
             >
-              {/* Quick Suggestions */}
+              {/* Quick Suggestions - Bold Design System */}
               {!title.trim() && (
                 <View style={{ marginBottom: 16, paddingHorizontal: 20 }}>
                   <Text style={{
                     fontSize: 16,
                     fontWeight: '500',
-                    color: isDark ? '#FFFFFF' : '#111827',
+                    color: colors.textPrimary,
                     marginBottom: 8,
                   }}>
                     Quick Suggestions
@@ -478,37 +460,36 @@ const AddChoreModal: React.FC<AddChoreModalProps> = ({ visible, onClose, groupId
                   <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                     <View style={{ flexDirection: 'row', gap: 8 }}>
                       {QUICK_CHORES.map((chore, index) => (
-                        <TouchableOpacity
+                        <BoldCard
                           key={index}
                           onPress={() => handleQuickChore(chore)}
+                          color={colors.surface}
                           style={{
-                            backgroundColor: isDark ? '#374151' : '#F3F4F6',
                             paddingHorizontal: 12,
                             paddingVertical: 8,
-                            borderRadius: 8,
                             borderWidth: 1,
-                            borderColor: isDark ? '#4B5563' : '#E5E7EB',
+                            borderColor: colors.border,
                           }}
                         >
                           <Text style={{
                             fontSize: 14,
-                            color: isDark ? '#FFFFFF' : '#111827',
+                            color: colors.textPrimary,
                           }}>
                             {chore.title}
                           </Text>
-                        </TouchableOpacity>
+                        </BoldCard>
                       ))}
                     </View>
                   </ScrollView>
                 </View>
               )}
 
-              {/* Title Input */}
+              {/* Title Input - Bold Design System */}
               <View style={{ marginBottom: 16, paddingHorizontal: 20 }}>
                 <Text style={{
                   fontSize: 16,
                   fontWeight: '500',
-                  color: isDark ? '#FFFFFF' : '#111827',
+                  color: colors.textPrimary,
                   marginBottom: 8,
                 }}>
                   What's this for?
@@ -518,24 +499,24 @@ const AddChoreModal: React.FC<AddChoreModalProps> = ({ visible, onClose, groupId
                   onChangeText={setTitle}
                   placeholder="e.g., Clean Kitchen, Take out trash"
                   style={{
-                    backgroundColor: isDark ? '#374151' : '#F3F4F6',
+                    backgroundColor: colors.input,
                     borderRadius: 12,
                     padding: 16,
                     fontSize: 16,
-                    color: isDark ? '#FFFFFF' : '#111827',
+                    color: colors.textPrimary,
                     borderWidth: 1,
-                    borderColor: isDark ? '#4B5563' : '#E5E7EB',
+                    borderColor: colors.border,
                   }}
-                  placeholderTextColor={isDark ? '#9CA3AF' : '#6B7280'}
+                  placeholderTextColor={colors.textTertiary}
                 />
               </View>
 
-              {/* Assignment Type */}
+              {/* Assignment Type - Bold Design System */}
               <View style={{ marginBottom: 16, paddingHorizontal: 20 }}>
                 <Text style={{
                   fontSize: 16,
                   fontWeight: '500',
-                  color: isDark ? '#FFFFFF' : '#111827',
+                  color: colors.textPrimary,
                   marginBottom: 8,
                 }}>
                   Assignment Type
@@ -544,117 +525,113 @@ const AddChoreModal: React.FC<AddChoreModalProps> = ({ visible, onClose, groupId
                   flexDirection: 'row',
                   gap: 8,
                 }}>
-                  <TouchableOpacity
+                  <BoldCard
                     onPress={() => {
                       setChoreType('individual');
                       setSelectedGroup('');
                       setAssignedTo(currentUser?.id || '');
                     }}
+                    color={choreType === 'individual' ? colors.primary : colors.surface}
                     style={{
                       flex: 1,
-                      backgroundColor: choreType === 'individual' ? '#3B82F6' : (isDark ? '#374151' : '#F3F4F6'),
-                      borderRadius: 8,
                       paddingVertical: 12,
                       alignItems: 'center',
                       borderWidth: 1,
-                      borderColor: choreType === 'individual' ? '#3B82F6' : (isDark ? '#4B5563' : '#E5E7EB'),
+                      borderColor: choreType === 'individual' ? colors.primary : colors.border,
                     }}
                   >
                     <Ionicons 
                       name="person" 
                       size={20} 
-                      color={choreType === 'individual' ? 'white' : (isDark ? '#9CA3AF' : '#6B7280')} 
+                      color={choreType === 'individual' ? 'white' : colors.textSecondary} 
                     />
                     <Text style={{
                       fontSize: 14,
                       fontWeight: '600',
-                      color: choreType === 'individual' ? 'white' : (isDark ? '#9CA3AF' : '#6B7280'),
+                      color: choreType === 'individual' ? 'white' : colors.textSecondary,
                       marginTop: 4,
                     }}>
                       Individual Task
                     </Text>
-                  </TouchableOpacity>
+                  </BoldCard>
                   
-                  <TouchableOpacity
+                  <BoldCard
                     onPress={() => {
                       setChoreType('group');
                       setAssignedTo('');
                     }}
+                    color={choreType === 'group' ? colors.primary : colors.surface}
                     style={{
                       flex: 1,
-                      backgroundColor: choreType === 'group' ? '#3B82F6' : (isDark ? '#374151' : '#F3F4F6'),
-                      borderRadius: 8,
                       paddingVertical: 12,
                       alignItems: 'center',
                       borderWidth: 1,
-                      borderColor: choreType === 'group' ? '#3B82F6' : (isDark ? '#4B5563' : '#E5E7EB'),
+                      borderColor: choreType === 'group' ? colors.primary : colors.border,
                     }}
                   >
                     <Ionicons 
                       name="people" 
                       size={20} 
-                      color={choreType === 'group' ? 'white' : (isDark ? '#9CA3AF' : '#6B7280')} 
+                      color={choreType === 'group' ? 'white' : colors.textSecondary} 
                     />
                     <Text style={{
                       fontSize: 14,
                       fontWeight: '600',
-                      color: choreType === 'group' ? 'white' : (isDark ? '#9CA3AF' : '#6B7280'),
+                      color: choreType === 'group' ? 'white' : colors.textSecondary,
                       marginTop: 4,
                     }}>
                       Group Task
                     </Text>
-                  </TouchableOpacity>
+                  </BoldCard>
 
-                  <TouchableOpacity
+                  <BoldCard
                     onPress={() => {
                       setChoreType('grab');
                       setAssignedTo('');
                     }}
+                    color={choreType === 'grab' ? colors.success : colors.surface}
                     style={{
                       flex: 1,
-                      backgroundColor: choreType === 'grab' ? '#10B981' : (isDark ? '#374151' : '#F3F4F6'),
-                      borderRadius: 8,
                       paddingVertical: 12,
                       alignItems: 'center',
                       borderWidth: 1,
-                      borderColor: choreType === 'grab' ? '#10B981' : (isDark ? '#4B5563' : '#E5E7EB'),
+                      borderColor: choreType === 'grab' ? colors.success : colors.border,
                     }}
                   >
                     <Ionicons 
                       name="hand-left" 
                       size={20} 
-                      color={choreType === 'grab' ? 'white' : (isDark ? '#9CA3AF' : '#6B7280')} 
+                      color={choreType === 'grab' ? 'white' : colors.textSecondary} 
                     />
                     <Text style={{
                       fontSize: 14,
                       fontWeight: '600',
-                      color: choreType === 'grab' ? 'white' : (isDark ? '#9CA3AF' : '#6B7280'),
+                      color: choreType === 'grab' ? 'white' : colors.textSecondary,
                       marginTop: 4,
                     }}>
                       Grab Task
                     </Text>
-                  </TouchableOpacity>
+                  </BoldCard>
                 </View>
               </View>
 
-              {/* Assignment Selection */}
+              {/* Assignment Selection - Bold Design System */}
               <View style={{ marginBottom: 16, paddingHorizontal: 20 }}>
                 <Text style={{
                   fontSize: 16,
                   fontWeight: '500',
-                  color: isDark ? '#FFFFFF' : '#111827',
+                  color: colors.textPrimary,
                   marginBottom: 8,
                 }}>
                   {choreType === 'individual' ? 'Assign To' : choreType === 'grab' ? 'Select Group for Grab Task' : 'Select Group'}
                 </Text>
-                <TouchableOpacity
+                <BoldCard
                   onPress={() => setShowPeoplePicker(true)}
+                  color={colors.surface}
                   style={{
-                    backgroundColor: isDark ? '#374151' : '#F3F4F6',
-                    borderRadius: 12,
                     padding: 16,
                     borderWidth: 1,
-                    borderColor: isDark ? '#4B5563' : '#E5E7EB',
+                    borderColor: colors.border,
                     flexDirection: 'row',
                     alignItems: 'center',
                     justifyContent: 'space-between',
@@ -664,38 +641,37 @@ const AddChoreModal: React.FC<AddChoreModalProps> = ({ visible, onClose, groupId
                     <Ionicons 
                       name={choreType === 'individual' ? 'person' : 'people'} 
                       size={20} 
-                      color="#3B82F6" 
+                      color={colors.primary} 
                     />
                     <Text style={{
                       fontSize: 16,
-                      color: isDark ? '#FFFFFF' : '#111827',
+                      color: colors.textPrimary,
                       marginLeft: 10,
                     }}>
                       {getAssignedToDisplayText()}
                     </Text>
                   </View>
-                  <Ionicons name="chevron-down" size={18} color={isDark ? '#9CA3AF' : '#888'} />
-                </TouchableOpacity>
+                  <Ionicons name="chevron-down" size={18} color={colors.textSecondary} />
+                </BoldCard>
               </View>
 
-              {/* Category Selection */}
+              {/* Category Selection - Bold Design System */}
               <View style={{ marginBottom: 16, paddingHorizontal: 20 }}>
                 <Text style={{
                   fontSize: 16,
                   fontWeight: '500',
-                  color: isDark ? '#FFFFFF' : '#111827',
+                  color: colors.textPrimary,
                   marginBottom: 8,
                 }}>
                   Category
                 </Text>
-                <TouchableOpacity
+                <BoldCard
                   onPress={() => setCategoryModalVisible(true)}
+                  color={colors.surface}
                   style={{
-                    backgroundColor: isDark ? '#374151' : '#F3F4F6',
-                    borderRadius: 12,
                     padding: 16,
                     borderWidth: 1,
-                    borderColor: isDark ? '#4B5563' : '#E5E7EB',
+                    borderColor: colors.border,
                     flexDirection: 'row',
                     alignItems: 'center',
                     justifyContent: 'space-between',
@@ -706,7 +682,7 @@ const AddChoreModal: React.FC<AddChoreModalProps> = ({ visible, onClose, groupId
                       width: 32,
                       height: 32,
                       borderRadius: 16,
-                      backgroundColor: CHORE_CATEGORIES.find(c => c.id === category)?.color || '#6B7280',
+                      backgroundColor: CHORE_CATEGORIES.find(c => c.id === category)?.color || colors.textTertiary,
                       alignItems: 'center',
                       justifyContent: 'center',
                       marginRight: 12,
@@ -717,21 +693,21 @@ const AddChoreModal: React.FC<AddChoreModalProps> = ({ visible, onClose, groupId
                     </View>
                     <Text style={{
                       fontSize: 16,
-                      color: isDark ? '#FFFFFF' : '#111827',
+                      color: colors.textPrimary,
                     }}>
                       {CHORE_CATEGORIES.find(c => c.id === category)?.name || 'Select Category'}
                     </Text>
                   </View>
-                  <Ionicons name="chevron-down" size={18} color={isDark ? '#9CA3AF' : '#888'} />
-                </TouchableOpacity>
+                  <Ionicons name="chevron-down" size={18} color={colors.textSecondary} />
+                </BoldCard>
               </View>
 
-              {/* Difficulty Selection */}
+              {/* Difficulty Selection - Bold Design System */}
               <View style={{ marginBottom: 16, paddingHorizontal: 20 }}>
                 <Text style={{
                   fontSize: 16,
                   fontWeight: '500',
-                  color: isDark ? '#FFFFFF' : '#111827',
+                  color: colors.textPrimary,
                   marginBottom: 8,
                 }}>
                   Difficulty Level
@@ -741,17 +717,16 @@ const AddChoreModal: React.FC<AddChoreModalProps> = ({ visible, onClose, groupId
                   gap: 8,
                 }}>
                   {DIFFICULTY_LEVELS.map((level) => (
-                    <TouchableOpacity
+                    <BoldCard
                       key={level.id}
                       onPress={() => setDifficulty(level.id)}
+                      color={difficulty === level.id ? level.color : colors.surface}
                       style={{
                         flex: 1,
-                        backgroundColor: difficulty === level.id ? level.color : (isDark ? '#374151' : '#F3F4F6'),
-                        borderRadius: 8,
                         paddingVertical: 12,
                         alignItems: 'center',
                         borderWidth: 1,
-                        borderColor: difficulty === level.id ? level.color : (isDark ? '#4B5563' : '#E5E7EB'),
+                        borderColor: difficulty === level.id ? level.color : colors.border,
                       }}
                     >
                       <Text style={{
@@ -763,27 +738,27 @@ const AddChoreModal: React.FC<AddChoreModalProps> = ({ visible, onClose, groupId
                       <Text style={{
                         fontSize: 12,
                         fontWeight: '600',
-                        color: difficulty === level.id ? 'white' : (isDark ? '#9CA3AF' : '#6B7280'),
+                        color: difficulty === level.id ? 'white' : colors.textSecondary,
                       }}>
                         {level.name}
                       </Text>
                       <Text style={{
                         fontSize: 10,
-                        color: difficulty === level.id ? 'white' : (isDark ? '#9CA3AF' : '#6B7280'),
+                        color: difficulty === level.id ? 'white' : colors.textTertiary,
                       }}>
                         {level.points} pts
                       </Text>
-                    </TouchableOpacity>
+                    </BoldCard>
                   ))}
                 </View>
               </View>
 
-              {/* Description Input */}
+              {/* Description Input - Bold Design System */}
               <View style={{ marginBottom: 16, paddingHorizontal: 20 }}>
                 <Text style={{
                   fontSize: 16,
                   fontWeight: '500',
-                  color: isDark ? '#FFFFFF' : '#111827',
+                  color: colors.textPrimary,
                   marginBottom: 8,
                 }}>
                   Description (Optional)
@@ -795,75 +770,276 @@ const AddChoreModal: React.FC<AddChoreModalProps> = ({ visible, onClose, groupId
                   multiline
                   numberOfLines={3}
                   style={{
-                    backgroundColor: isDark ? '#374151' : '#F3F4F6',
+                    backgroundColor: colors.input,
                     borderRadius: 12,
                     padding: 16,
                     fontSize: 16,
-                    color: isDark ? '#FFFFFF' : '#111827',
+                    color: colors.textPrimary,
                     borderWidth: 1,
-                    borderColor: isDark ? '#4B5563' : '#E5E7EB',
+                    borderColor: colors.border,
                     textAlignVertical: 'top',
                     minHeight: 80,
                   }}
-                  placeholderTextColor={isDark ? '#9CA3AF' : '#6B7280'}
+                  placeholderTextColor={colors.textTertiary}
                 />
               </View>
 
-              {/* Due Date */}
+              {/* Due Date - Bold Design System */}
               <View style={{ marginBottom: 16, paddingHorizontal: 20 }}>
                 <Text style={{
                   fontSize: 16,
                   fontWeight: '500',
-                  color: isDark ? '#FFFFFF' : '#111827',
+                  color: colors.textPrimary,
                   marginBottom: 8,
                 }}>
                   Due Date (Optional)
                 </Text>
-                <TouchableOpacity
+                <BoldCard
                   onPress={() => setShowDatePicker(true)}
+                  color={colors.surface}
                   style={{
-                    backgroundColor: isDark ? '#374151' : '#F3F4F6',
-                    borderRadius: 12,
                     padding: 16,
                     borderWidth: 1,
-                    borderColor: isDark ? '#4B5563' : '#E5E7EB',
+                    borderColor: colors.border,
                     flexDirection: 'row',
                     alignItems: 'center',
                     justifyContent: 'space-between',
                   }}
                 >
                   <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                    <Ionicons name="calendar" size={20} color="#3B82F6" />
+                    <Ionicons name="calendar" size={20} color={colors.primary} />
                     <Text style={{
                       fontSize: 16,
-                      color: isDark ? '#FFFFFF' : '#111827',
+                      color: colors.textPrimary,
                       marginLeft: 10,
                     }}>
                       {dueDate ? dueDate.toLocaleDateString() : 'Set due date'}
                     </Text>
                   </View>
-                  <Ionicons name="chevron-down" size={18} color={isDark ? '#9CA3AF' : '#888'} />
-                </TouchableOpacity>
+                  <Ionicons name="chevron-down" size={18} color={colors.textSecondary} />
+                </BoldCard>
               </View>
 
-              {/* Photo */}
+              {/* Recurring Task - Bold Design System */}
+              <View style={{ marginBottom: 16, paddingHorizontal: 20 }}>
+                <Text style={{
+                  fontSize: 16,
+                  fontWeight: '500',
+                  color: colors.textPrimary,
+                  marginBottom: 8,
+                }}>
+                  Recurring Task
+                </Text>
+                <BoldCard
+                  onPress={() => setIsRecurring(!isRecurring)}
+                  color={colors.surface}
+                  style={{
+                    padding: 16,
+                    borderWidth: 1,
+                    borderColor: isRecurring ? colors.primary : colors.border,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                  }}
+                >
+                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    <Ionicons 
+                      name={isRecurring ? "checkmark-circle" : "ellipse-outline"} 
+                      size={20} 
+                      color={isRecurring ? colors.primary : colors.textSecondary} 
+                    />
+                    <Text style={{
+                      fontSize: 16,
+                      color: colors.textPrimary,
+                      marginLeft: 10,
+                    }}>
+                      Make this a recurring task
+                    </Text>
+                  </View>
+                </BoldCard>
+                
+                {isRecurring && (
+                  <View style={{ marginTop: 12 }}>
+                    <Text style={{
+                      fontSize: 14,
+                      fontWeight: '500',
+                      color: colors.textPrimary,
+                      marginBottom: 8,
+                    }}>
+                      Repeat every
+                    </Text>
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      {['daily', 'weekly', 'monthly'].map((pattern) => (
+                        <BoldCard
+                          key={pattern}
+                          onPress={() => setRecurringPattern(pattern as 'daily' | 'weekly' | 'monthly')}
+                          color={recurringPattern === pattern ? colors.primary : colors.surface}
+                          style={{
+                            flex: 1,
+                            padding: 12,
+                            borderWidth: 1,
+                            borderColor: recurringPattern === pattern ? colors.primary : colors.border,
+                            alignItems: 'center',
+                          }}
+                        >
+                          <Text style={{
+                            fontSize: 14,
+                            fontWeight: '600',
+                            color: recurringPattern === pattern ? colors.surface : colors.textPrimary,
+                            textTransform: 'capitalize',
+                          }}>
+                            {pattern}
+                          </Text>
+                        </BoldCard>
+                      ))}
+                    </View>
+                  </View>
+                )}
+              </View>
+
+              {/* Priority Level - Bold Design System */}
+              <View style={{ marginBottom: 16, paddingHorizontal: 20 }}>
+                <Text style={{
+                  fontSize: 16,
+                  fontWeight: '500',
+                  color: colors.textPrimary,
+                  marginBottom: 8,
+                }}>
+                  Priority Level
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  {[
+                    { id: 'low', name: 'Low', color: '#10B981', icon: '🔵' },
+                    { id: 'medium', name: 'Medium', color: '#F59E0B', icon: '🟡' },
+                    { id: 'high', name: 'High', color: '#EF4444', icon: '🔴' },
+                    { id: 'urgent', name: 'Urgent', color: '#DC2626', icon: '🚨' }
+                  ].map((priority) => (
+                    <BoldCard
+                      key={priority.id}
+                      onPress={() => setPriorityLevel(priority.id as 'low' | 'medium' | 'high' | 'urgent')}
+                      color={priorityLevel === priority.id ? priority.color : colors.surface}
+                      style={{
+                        flex: 1,
+                        padding: 12,
+                        borderWidth: 1,
+                        borderColor: priorityLevel === priority.id ? priority.color : colors.border,
+                        alignItems: 'center',
+                      }}
+                    >
+                      <Text style={{ fontSize: 16, marginBottom: 4 }}>{priority.icon}</Text>
+                      <Text style={{
+                        fontSize: 12,
+                        fontWeight: '600',
+                        color: priorityLevel === priority.id ? colors.surface : colors.textPrimary,
+                        textAlign: 'center',
+                      }}>
+                        {priority.name}
+                      </Text>
+                    </BoldCard>
+                  ))}
+                </View>
+              </View>
+
+              {/* Tags - Bold Design System */}
+              <View style={{ marginBottom: 16, paddingHorizontal: 20 }}>
+                <Text style={{
+                  fontSize: 16,
+                  fontWeight: '500',
+                  color: colors.textPrimary,
+                  marginBottom: 8,
+                }}>
+                  Tags (Optional)
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
+                  <TextInput
+                    value={newTag}
+                    onChangeText={setNewTag}
+                    placeholder="Add a tag..."
+                    style={{
+                      flex: 1,
+                      backgroundColor: colors.input,
+                      borderRadius: 8,
+                      padding: 12,
+                      fontSize: 14,
+                      color: colors.textPrimary,
+                      borderWidth: 1,
+                      borderColor: colors.border,
+                    }}
+                    placeholderTextColor={colors.textTertiary}
+                    onSubmitEditing={() => {
+                      if (newTag.trim() && !tags.includes(newTag.trim())) {
+                        setTags([...tags, newTag.trim()]);
+                        setNewTag('');
+                      }
+                    }}
+                  />
+                  <BoldCard
+                    onPress={() => {
+                      if (newTag.trim() && !tags.includes(newTag.trim())) {
+                        setTags([...tags, newTag.trim()]);
+                        setNewTag('');
+                      }
+                    }}
+                    color={colors.primary}
+                    style={{
+                      padding: 12,
+                      borderRadius: 8,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Ionicons name="add" size={20} color={colors.surface} />
+                  </BoldCard>
+                </View>
+                {tags.length > 0 && (
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                    {tags.map((tag, index) => (
+                      <BoldCard
+                        key={index}
+                        color={colors.accent}
+                        style={{
+                          paddingHorizontal: 12,
+                          paddingVertical: 6,
+                          borderRadius: 16,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                        }}
+                      >
+                        <Text style={{
+                          fontSize: 12,
+                          color: colors.surface,
+                          marginRight: 6,
+                        }}>
+                          {tag}
+                        </Text>
+                        <Pressable
+                          onPress={() => setTags(tags.filter((_, i) => i !== index))}
+                        >
+                          <Ionicons name="close" size={14} color={colors.surface} />
+                        </Pressable>
+                      </BoldCard>
+                    ))}
+                  </View>
+                )}
+              </View>
+
+              {/* Photo - Bold Design System */}
               <View style={{ marginBottom: 24, paddingHorizontal: 20 }}>
                 <Text style={{
                   fontSize: 16,
                   fontWeight: '500',
-                  color: isDark ? '#FFFFFF' : '#111827',
+                  color: colors.textPrimary,
                   marginBottom: 8,
                 }}>
                   Photo (Optional)
                 </Text>
-                <TouchableOpacity
+                <BoldCard
                   onPress={handlePhotoAction}
+                  color={colors.surface}
                   style={{
-                    backgroundColor: isDark ? '#374151' : '#F3F4F6',
-                    borderRadius: 12,
                     padding: 16,
                     borderWidth: 1,
-                    borderColor: isDark ? '#4B5563' : '#E5E7EB',
+                    borderColor: colors.border,
                     alignItems: 'center',
                   }}
                 >
@@ -871,24 +1047,24 @@ const AddChoreModal: React.FC<AddChoreModalProps> = ({ visible, onClose, groupId
                     <Image source={{ uri: photo }} style={{ width: 100, height: 100, borderRadius: 8 }} />
                   ) : (
                     <View style={{ alignItems: 'center' }}>
-                      <Ionicons name="camera" size={32} color="#3B82F6" />
+                      <Ionicons name="camera" size={32} color={colors.primary} />
                       <Text style={{
                         fontSize: 14,
-                        color: isDark ? '#9CA3AF' : '#6B7280',
+                        color: colors.textSecondary,
                         marginTop: 8,
                       }}>
                         Add Photo
                       </Text>
                     </View>
                   )}
-                </TouchableOpacity>
+                </BoldCard>
               </View>
             </ScrollView>
           </LinearGradient>
         </KeyboardAvoidingView>
-      </SafeAreaView>
+      </View>
 
-      {/* Category Modal */}
+      {/* Category Modal - Bold Design System */}
       <Modal
         visible={categoryModalVisible}
         transparent
@@ -901,7 +1077,7 @@ const AddChoreModal: React.FC<AddChoreModalProps> = ({ visible, onClose, groupId
         >
           <Pressable
             style={{ 
-              backgroundColor: isDark ? '#1F2937' : '#FFFFFF', 
+              backgroundColor: colors.modal, 
               borderTopLeftRadius: 20, 
               borderTopRightRadius: 20, 
               padding: 20,
@@ -912,7 +1088,7 @@ const AddChoreModal: React.FC<AddChoreModalProps> = ({ visible, onClose, groupId
             <Text style={{
               fontSize: 18,
               fontWeight: '600',
-              color: isDark ? '#FFFFFF' : '#111827',
+              color: colors.textPrimary,
               marginBottom: 16,
               textAlign: 'center',
             }}>
@@ -922,22 +1098,22 @@ const AddChoreModal: React.FC<AddChoreModalProps> = ({ visible, onClose, groupId
               data={CHORE_CATEGORIES}
               keyExtractor={item => item.id}
               renderItem={({ item }) => (
-                <Pressable
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    paddingVertical: 14,
-                    borderBottomWidth: 1,
-                    borderBottomColor: isDark ? '#374151' : '#eee',
-                    paddingHorizontal: 4,
-                  }}
+                <BoldCard
                   onPress={() => {
                     setCategory(item.id);
                     setCategoryManuallySet(true);
                     setCategoryModalVisible(false);
                   }}
-                  accessibilityRole="button"
-                  accessibilityLabel={item.name}
+                  color={colors.surface}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    paddingVertical: 14,
+                    borderBottomWidth: 1,
+                    borderBottomColor: colors.border,
+                    paddingHorizontal: 4,
+                    marginBottom: 8,
+                  }}
                 >
                   <View style={{
                     width: 32,
@@ -954,24 +1130,20 @@ const AddChoreModal: React.FC<AddChoreModalProps> = ({ visible, onClose, groupId
                   </View>
                   <Text style={{
                     fontSize: 16,
-                    color: isDark ? '#FFFFFF' : '#111827',
+                    color: colors.textPrimary,
                   }}>
                     {item.name}
                   </Text>
-                </Pressable>
+                </BoldCard>
               )}
             />
-            <Pressable onPress={() => setCategoryModalVisible(false)}>
-              <Text style={{
-                color: '#007AFF',
-                textAlign: 'center',
-                marginTop: 16,
-                fontWeight: '600',
-                fontSize: 16,
-              }}>
-                Cancel
-              </Text>
-            </Pressable>
+            <BoldActionButton
+              title="Cancel"
+              onPress={() => setCategoryModalVisible(false)}
+              color={colors.textSecondary}
+              size="medium"
+              fullWidth
+            />
           </Pressable>
         </Pressable>
       </Modal>

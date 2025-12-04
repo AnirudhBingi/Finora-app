@@ -7,16 +7,30 @@ export interface User {
   avatar?: string;
   isActive?: boolean;
   joinedAt?: Date;
+  
+  // Enhanced registration fields
+  phone?: string;
+  preferredCurrency?: string;
+  location?: string; // Simple string for city/location
+  useCase?: 'personal' | 'roommate' | 'group' | 'business';
+  profileImage?: string | null;
+  
   preferences?: {
     currency: string;
     language: string;
-    notifications: boolean;
+    notifications: {
+      email: boolean;
+      sms: boolean;
+      push: boolean;
+    };
     privacySettings?: {
       showInCommunity: boolean;
       showDependencyScore: boolean;
       showActivityLevel: boolean;
       showInCommunityDirectory?: boolean;
       allowSearchByEmailName?: boolean;
+      profileVisibility: 'public' | 'friends' | 'private';
+      expenseVisibility: 'public' | 'friends' | 'private';
     };
   };
   createdAt: Date;
@@ -36,8 +50,8 @@ export interface User {
     completionRate: number; // 0.0 to 1.0
   };
   
-  // Location for community matching
-  location?: {
+  // Detailed location for community matching (separate from simple location)
+  detailedLocation?: {
     city: string;
     country: string;
     coordinates?: { latitude: number; longitude: number };
@@ -90,18 +104,26 @@ export interface Group {
     allowMemberExpenses: boolean;
     requireApproval: boolean;
     splitMethod: 'equal' | 'percentage' | 'amount';
+    
+    // ✅ NEW: Chore reward pool settings
+    rewardPoolEnabled?: boolean;
+    pointsToMoneyRate?: number; // e.g., 0.1 means 10 points = $1
+    monthlyRewardBudget?: number;
+    currentRewardPool?: number;
+    lastRewardPoolRefill?: Date;
   };
 }
 
 export interface Expense {
   id: string;
+  createdBy: string; // User ID who created the expense (for tracking/permissions)
   title: string;
   description?: string;
   amount: number;
   currency: string;
   category: string;
-  paidBy: string; // User ID
-  splitBetween: string[]; // User IDs
+  paidBy: string; // User ID who paid
+  splitBetween: string[]; // User IDs sharing the cost
   groupId?: string;
   date: Date;
   createdAt: Date;
@@ -122,6 +144,26 @@ export interface Expense {
     startLocation?: { latitude: number; longitude: number };
     endLocation?: { latitude: number; longitude: number };
   };
+  
+  // ✅ NEW: Chore reward specific properties
+  isChoreReward?: boolean;
+  choreId?: string;
+  chorePoints?: number;
+  
+  // Locked exchange rate (for multi-currency expenses)
+  lockedExchangeRate?: {
+    rate: number;
+    from: string;
+    to: string;
+    lockedAt: Date;
+    source: 'api' | 'fallback';
+    provider?: string;
+  };
+  
+  // Version tracking (for conflict resolution)
+  version?: number;
+  lastModifiedBy?: string;
+  lastModifiedAt?: Date;
 }
 
 export interface Balance {
@@ -178,6 +220,16 @@ export interface Chore {
   rejectedAt?: Date; // When the task was rejected
   rejectionReason?: string; // Reason for rejection
   groupMembersNotified?: string[]; // Members who received grab notifications
+  
+  // Auto-rotation fields
+  lastRotatedAt?: Date; // When the chore was last auto-rotated
+  rotationReason?: string; // Reason for the last rotation
+  autoRotationEnabled?: boolean; // Whether auto-rotation is enabled for this chore
+  
+  // Version tracking (for conflict resolution)
+  version?: number;
+  lastModifiedBy?: string;
+  lastModifiedAt?: Date;
 }
 
 export interface ChoreLeaderboard {
@@ -259,6 +311,13 @@ export interface PersonalExpense {
   userId: string;
   createdAt: Date;
   lockedExchangeRate?: number; // Exchange rate to USD at time of entry
+  isRecurring?: boolean;
+  recurringPattern?: {
+    frequency: 'daily' | 'weekly' | 'monthly' | 'yearly';
+    interval: number; // Every X days/weeks/months/years
+    endDate?: Date;
+    nextDueDate?: Date;
+  };
 }
 
 export interface Budget {
@@ -284,11 +343,15 @@ export interface FinancialGoal {
   currency: string;
   category: string;
   targetDate: Date;
-  isHomeCountry: boolean;
+  isHomeCountry?: boolean;
   userId: string;
   createdAt: Date;
-  isCompleted: boolean;
+  updatedAt: Date;
+  isCompleted?: boolean;
+  isActive: boolean;
   priority: 'low' | 'medium' | 'high';
+  progress: number; // 0-100
+  status: 'active' | 'completed' | 'paused' | 'cancelled';
 }
 
 export interface SpendingInsight {
@@ -346,6 +409,12 @@ export type ExpenseCategory =
   | 'education' 
   | 'rent' 
   | 'groceries' 
+  | 'subscriptions'
+  | 'coffee'
+  | 'gifts'
+  | 'travel'
+  | 'personal_care'
+  | 'fitness'
   | 'other';
 
 export type ChoreCategory = 
@@ -366,6 +435,13 @@ export type IncomeCategory =
   | 'family_support'
   | 'scholarship'
   | 'investment'
+  | 'bonus'
+  | 'refund'
+  | 'side_hustle'
+  | 'rental_income'
+  | 'online_sales'
+  | 'tutoring'
+  | 'gig_work'
   | 'other';
 
 // Community Types
@@ -513,30 +589,51 @@ export interface ReliabilityScore {
   // Main reliability score (0-100)
   score: number; // 0-100
   
-  // Component scores
-  paymentScore: number; // 0-100 - on-time payments
+  // Component scores - ONLY SHARED ACTIVITIES
+  splitBillScore: number; // 0-100 - split bill reliability
   choreScore: number; // 0-100 - chore completion
-  rideshareScore: number; // 0-100 - punctuality
-  disputeScore: number; // 0-100 - dispute-free history
+  verificationScore: number; // 0-100 - account verification status
   
-  // Activity metrics
-  totalPayments: number;
-  onTimePayments: number;
-  totalChores: number;
-  completedChores: number;
-  totalRides: number;
-  onTimeRides: number;
-  totalDisputes: number;
-  resolvedDisputes: number;
+  // Split Bill Trust Metrics (ONLY shared expenses)
+  splitBillMetrics: {
+    settlementTimeliness: number; // % of settlements within 7 days
+    paymentConsistency: number; // % of split bills settled on time
+    disputeResolutionRate: number; // % of disputes resolved amicably
+    groupParticipationLevel: 'low' | 'medium' | 'high'; // Not specific groups
+    currencyDiversity: number; // Number of currencies used in splits
+    averageSettlementDays: number; // Days to settle (not amounts)
+    totalSplitExpenses: number; // Total shared expenses participated in
+    onTimeSettlements: number; // Number of on-time settlements
+  };
+  
+  // Chore Trust Metrics (ONLY shared chores)
+  choreMetrics: {
+    completionRate: number; // % of assigned group tasks completed
+    punctualityScore: number; // % completed on time
+    qualityScore: number; // Based on group verification success
+    initiativeRate: number; // % of self-initiated vs assigned tasks
+    categoryExpertise: string[]; // Categories they excel in
+    grabTaskParticipation: number; // % of grab tasks they complete
+    totalGroupChores: number; // Total group chores participated in
+    completedGroupChores: number; // Number of completed group chores
+  };
+  
+  // Verification & Security Status
+  verificationStatus: {
+    accountAge: string; // Member since [month/year]
+    verificationLevel: 'basic' | 'verified' | 'premium'; // Level, not details
+    securityBadges: string[]; // 2FA enabled, secure practices
+    platformTrust: 'clean' | 'minor_issues' | 'violations'; // Status only
+    lastActivity: string; // Active [timeframe]
+  };
   
   // Historical tracking
   history: Array<{
     date: Date;
     score: number;
-    paymentScore: number;
+    splitBillScore: number;
     choreScore: number;
-    rideshareScore: number;
-    disputeScore: number;
+    verificationScore: number;
   }>;
   
   lastUpdated: Date;
@@ -790,9 +887,15 @@ export interface OnboardingChecklist {
     completedAt?: Date;
     priority: 'low' | 'medium' | 'high';
     category: 'ssn' | 'phone' | 'bank' | 'insurance' | 'utilities' | 'other';
+    estimatedTime?: string;
+    resources?: string[];
+    requirements?: string[];
   }>;
   
   progress: number; // 0-100
+  totalItems: number;
+  completedItems: number;
+  lastUpdated: Date;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -1003,3 +1106,9 @@ export interface CommunityAnnouncement {
   createdBy: string;
   updatedAt: Date;
 }
+
+// Export navigation types
+export * from './navigation';
+
+// Export settlement types
+export * from './settlement';

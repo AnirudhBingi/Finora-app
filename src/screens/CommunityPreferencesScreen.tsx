@@ -4,11 +4,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
 import { useUserStore } from '../state/useUserStore';
+import { useNavigation } from '@react-navigation/native';
+import { LinearGradient } from 'expo-linear-gradient';
+import TopBar from '../components/TopBar';
 import Animated, { FadeInUp } from 'react-native-reanimated';
 
 export default function CommunityPreferencesScreen() {
   const { colors, isDark } = useTheme();
   const { settings, setSettings, deleteCommunitySearch, saveCommunitySearch } = useUserStore();
+  const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   
   const prefs = settings.communityPreferences || { 
@@ -33,22 +37,44 @@ export default function CommunityPreferencesScreen() {
   }) => (
     <Animated.View 
       entering={FadeInUp}
-      className="mb-4"
-      style={{ backgroundColor: colors.surface, borderRadius: 16 }}
+      style={{ 
+        marginBottom: 16,
+        backgroundColor: colors.surface, 
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: colors.border
+      }}
     >
-      <View className="p-4 flex-row items-center">
+      <View style={{ 
+        padding: 16, 
+        flexDirection: 'row', 
+        alignItems: 'center',
+        borderBottomWidth: 1,
+        borderBottomColor: colors.border
+      }}>
         <View 
-          className="w-10 h-10 rounded-full items-center justify-center mr-3"
-          style={{ backgroundColor: color + '20' }}
+          style={{
+            width: 40,
+            height: 40,
+            borderRadius: 20,
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginRight: 12,
+            backgroundColor: color + '20'
+          }}
         >
           <Ionicons name={icon} size={20} color={color} />
         </View>
-        <Text className="text-lg font-semibold" style={{ color: colors.textPrimary }}>
+        <Text style={{ 
+          fontSize: 18, 
+          fontWeight: '600', 
+          color: colors.textPrimary 
+        }}>
           {title}
         </Text>
       </View>
       
-      <View className="px-4 pb-4">
+      <View style={{ padding: 16 }}>
         {children}
       </View>
     </Animated.View>
@@ -71,24 +97,46 @@ export default function CommunityPreferencesScreen() {
   }) => (
     <Pressable
       onPress={onPress}
-      className="flex-row items-center justify-between py-3 border-b border-gray-200 dark:border-gray-700"
-      style={{ borderColor: colors.border }}
+      style={({ pressed }) => ({
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        paddingVertical: 16,
+        borderBottomWidth: 1,
+        borderBottomColor: colors.border,
+        backgroundColor: pressed ? colors.surfaceVariant : 'transparent'
+      })}
     >
-      <View className="flex-row items-center flex-1">
+      <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
         {icon && (
           <View 
-            className="w-8 h-8 rounded-full items-center justify-center mr-3"
-            style={{ backgroundColor: iconColor + '20' }}
+            style={{
+              width: 32,
+              height: 32,
+              borderRadius: 16,
+              alignItems: 'center',
+              justifyContent: 'center',
+              marginRight: 12,
+              backgroundColor: iconColor + '20'
+            }}
           >
             <Ionicons name={icon} size={16} color={iconColor} />
           </View>
         )}
-        <View className="flex-1">
-          <Text className="font-medium" style={{ color: colors.textPrimary }}>
+        <View style={{ flex: 1 }}>
+          <Text style={{ 
+            fontSize: 16,
+            fontWeight: '500',
+            color: colors.textPrimary 
+          }}>
             {title}
           </Text>
           {description && (
-            <Text className="text-sm mt-1" style={{ color: colors.textSecondary }}>
+            <Text style={{ 
+              fontSize: 14, 
+              marginTop: 4, 
+              color: colors.textSecondary 
+            }}>
               {description}
             </Text>
           )}
@@ -96,31 +144,45 @@ export default function CommunityPreferencesScreen() {
       </View>
       
       {showChevron && (
-        <Ionicons name="chevron-forward" size={20} color={colors.textSecondary} />
+        <Text style={{
+          fontSize: 14,
+          color: colors.primary,
+          fontWeight: '600'
+        }}>
+          Tap
+        </Text>
       )}
     </Pressable>
   );
 
   const TabSelector = () => (
-    <View className="mb-4">
-      <Text className="text-sm font-medium mb-3" style={{ color: colors.textSecondary }}>
+    <View style={{ marginBottom: 16 }}>
+      <Text style={{ 
+        fontSize: 14, 
+        fontWeight: '500', 
+        marginBottom: 12, 
+        color: colors.textSecondary 
+      }}>
         Default Tab
       </Text>
-      <View className="flex-row gap-2 flex-wrap">
+      <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
         {(['feed', 'members', 'leaderboard', 'marketplace', 'rooms'] as const).map(tab => (
           <Pressable 
             key={tab} 
-            onPress={() => setSettings({ communityPreferences: { ...prefs, defaultTab: tab } as any })}
-            className="py-2 px-4 rounded-xl"
+            onPress={() => setSettings({ communityPreferences: { ...prefs, defaultTab: tab } })}
             style={{ 
+              paddingVertical: 8,
+              paddingHorizontal: 16,
+              borderRadius: 12,
               backgroundColor: prefs.defaultTab === tab ? colors.primary : colors.surface,
               borderWidth: 1,
               borderColor: prefs.defaultTab === tab ? colors.primary : colors.border
             }}
           >
             <Text 
-              className="font-medium text-sm"
               style={{ 
+                fontSize: 14,
+                fontWeight: '500',
                 color: prefs.defaultTab === tab ? colors.textInverse : colors.textPrimary
               }}
             >
@@ -152,32 +214,21 @@ export default function CommunityPreferencesScreen() {
   return (
     <View style={{ 
       flex: 1, 
-      backgroundColor: colors.background,
-      paddingTop: insets.top 
+      backgroundColor: colors.background
     }}>
-      {/* Header */}
-      <View className="flex-row items-center px-6 py-4">
-        <Pressable 
-          onPress={() => {/* navigation.goBack() */}} 
-          className="mr-4 p-2 rounded-full"
-          style={{ backgroundColor: colors.surface }}
-        >
-          <Ionicons name="arrow-back" size={24} color={colors.textPrimary} />
-        </Pressable>
-        <View className="flex-1">
-          <Text className="text-2xl font-bold" style={{ color: colors.textPrimary }}>
-            Community Preferences
-          </Text>
-          <Text className="text-sm mt-1" style={{ color: colors.textSecondary }}>
-            Customize your community experience
-          </Text>
-        </View>
-      </View>
+      <TopBar
+        variant="screen"
+        title="Community Preferences"
+        showBack={true}
+        showSettings={true}
+        showProfile={false}
+        showNotifications={false}
+      />
 
       <ScrollView 
-        className="flex-1 px-6" 
+        style={{ flex: 1 }}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 100 }}
+        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 100 }}
       >
         {/* Default Settings */}
         <CommunitySection
@@ -187,21 +238,29 @@ export default function CommunityPreferencesScreen() {
         >
           <TabSelector />
           
-          <View className="mb-4">
-            <Text className="text-sm font-medium mb-3" style={{ color: colors.textSecondary }}>
+          <View style={{ marginBottom: 16 }}>
+            <Text style={{ 
+              fontSize: 14, 
+              fontWeight: '500', 
+              marginBottom: 12, 
+              color: colors.textSecondary 
+            }}>
               Default City
             </Text>
             <TextInput
               value={prefs.defaultCity}
-              onChangeText={(text) => setSettings({ communityPreferences: { ...prefs, defaultCity: text } as any })}
+              onChangeText={(text) => setSettings({ communityPreferences: { ...prefs, defaultCity: text } })}
               placeholder="Enter your default city"
               placeholderTextColor={colors.textTertiary}
-              className="py-3 px-4 rounded-xl"
               style={{ 
+                paddingVertical: 12,
+                paddingHorizontal: 16,
+                borderRadius: 12,
                 backgroundColor: colors.input,
                 borderWidth: 1,
                 borderColor: colors.border,
-                color: colors.textPrimary
+                color: colors.textPrimary,
+                fontSize: 16
               }}
             />
           </View>

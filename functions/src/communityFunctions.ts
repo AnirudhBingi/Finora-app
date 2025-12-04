@@ -1,37 +1,102 @@
 import * as functions from 'firebase-functions';
 import * as admin from 'firebase-admin';
 
+// Type definitions
+interface ChangeEvent {
+  before: admin.firestore.DocumentSnapshot;
+  after: admin.firestore.DocumentSnapshot;
+}
+
+interface EventContext {
+  params: { [key: string]: string };
+  auth?: admin.auth.DecodedIdToken;
+}
+
+interface CallableData {
+  userId: string;
+  location?: string;
+  useCase?: string;
+  maxResults?: number;
+}
+
+interface BadgeData {
+  type: string;
+  name: string;
+  description: string;
+  icon: string;
+  category: string;
+}
+
+interface UserData {
+  name?: string;
+  email?: string;
+  location?: string;
+  useCase?: string;
+  reliabilityScore?: number;
+  totalExpenses?: number;
+  totalChores?: number;
+  preferences?: {
+    currency?: string;
+  };
+  profilePicture?: string;
+  lastActiveAt?: admin.firestore.Timestamp;
+  isActive?: boolean;
+}
+
+interface InsightsData {
+  totalUsers: number;
+  averageReliabilityScore: number;
+  topCategories: Array<{ category: string; count: number }>;
+  locationDistribution: Record<string, number>;
+  useCaseDistribution: Record<string, number>;
+  generatedAt: admin.firestore.FieldValue;
+}
+
 // ===== RELIABILITY SCORE CALCULATION =====
 export const calculateReliabilityScore = functions.firestore
   .document('expenses/{expenseId}')
-  .onWrite(async (change, context) => {
+  .onWrite(async (change: ChangeEvent, context: EventContext) => {
     const expenseData = change.after.data();
     if (!expenseData) return;
 
-    const userId = expenseData.createdBy;
+    const userId = expenseData.paidBy || expenseData.createdBy;
     if (!userId) return;
 
     try {
+      console.log('🔄 Calculating reliability score for user:', userId);
+      
       // Get user's recent activity
       const userExpenses = await admin.firestore()
         .collection('expenses')
-        .where('createdBy', '==', userId)
-        .where('status', '==', 'settled')
-        .orderBy('settledAt', 'desc')
-        .limit(50)
+        .where('paidBy', '==', userId)
+        .orderBy('createdAt', 'desc')
+        .limit(100)
         .get();
 
       const userChores = await admin.firestore()
         .collection('chores')
         .where('assignedTo', '==', userId)
-        .where('status', '==', 'completed')
-        .orderBy('completedAt', 'desc')
-        .limit(50)
+        .orderBy('createdAt', 'desc')
+        .limit(100)
         .get();
 
-      // Calculate reliability score components
+      const userRides = await admin.firestore()
+        .collection('rideshares')
+        .where('driverId', '==', userId)
+        .orderBy('createdAt', 'desc')
+        .limit(100)
+        .get();
+
+      const userTransactions = await admin.firestore()
+        .collection('transactions')
+        .where('fromUserId', '==', userId)
+        .orderBy('date', 'desc')
+        .limit(100)
+        .get();
+
+      // Calculate real reliability score components
       const totalExpenses = userExpenses.size;
-      const onTimePayments = userExpenses.docs.filter(doc => {
+      const onTimePayments = userExpenses.docs.filter((doc: admin.firestore.QueryDocumentSnapshot) => {
         const data = doc.data();
         const dueDate = data.dueDate?.toDate();
         const settledAt = data.settledAt?.toDate();
@@ -39,19 +104,38 @@ export const calculateReliabilityScore = functions.firestore
       }).length;
 
       const totalChores = userChores.size;
-      const completedChores = userChores.docs.filter(doc => {
+      const completedChores = userChores.docs.filter((doc: admin.firestore.QueryDocumentSnapshot) => {
         const data = doc.data();
         return data.status === 'completed';
+      }).length;
+
+      const totalRides = userRides.size;
+      const onTimeRides = userRides.docs.filter((doc: admin.firestore.QueryDocumentSnapshot) => {
+        const data = doc.data();
+        return data.isSettled && !data.isLate;
+      }).length;
+
+      // Calculate real dispute data
+      const totalDisputes = userTransactions.docs.filter((doc: admin.firestore.QueryDocumentSnapshot) => {
+        const data = doc.data();
+        return data.status === 'disputed' || data.status === 'pending_resolution';
+      }).length;
+
+      const resolvedDisputes = userTransactions.docs.filter((doc: admin.firestore.QueryDocumentSnapshot) => {
+        const data = doc.data();
+        return data.status === 'resolved';
       }).length;
 
       // Calculate scores (0-100)
       const paymentScore = totalExpenses > 0 ? (onTimePayments / totalExpenses) * 100 : 0;
       const choreScore = totalChores > 0 ? (completedChores / totalChores) * 100 : 0;
+      const rideshareScore = totalRides > 0 ? (onTimeRides / totalRides) * 100 : 0;
+      const disputeScore = totalDisputes > 0 ? ((totalDisputes - resolvedDisputes) / totalDisputes) * 100 : 100;
       
       // Weighted average (payment: 35%, chores: 25%, rideshare: 25%, disputes: 15%)
-      const overallScore = (paymentScore * 0.35) + (choreScore * 0.25) + (85 * 0.25) + (90 * 0.15);
+      const overallScore = (paymentScore * 0.35) + (choreScore * 0.25) + (rideshareScore * 0.25) + (disputeScore * 0.15);
 
-      // Update reliability score
+      // Update reliability score with real data
       await admin.firestore()
         .collection('reliability_scores')
         .doc(userId)
@@ -60,30 +144,43 @@ export const calculateReliabilityScore = functions.firestore
           score: Math.round(overallScore),
           paymentScore: Math.round(paymentScore),
           choreScore: Math.round(choreScore),
-          rideshareScore: 85, // Mock data
-          disputeScore: 90, // Mock data
+          rideshareScore: Math.round(rideshareScore),
+          disputeScore: Math.round(disputeScore),
           totalPayments: totalExpenses,
           onTimePayments,
           totalChores,
           completedChores,
-          totalRides: 10, // Mock data
-          onTimeRides: 9, // Mock data
-          totalDisputes: 0, // Mock data
-          resolvedDisputes: 0, // Mock data
+          totalRides,
+          onTimeRides,
+          totalDisputes,
+          resolvedDisputes,
           updatedAt: admin.firestore.FieldValue.serverTimestamp()
         }, { merge: true });
+
+      // Update user document with reliability score
+      await admin.firestore()
+        .collection('users')
+        .doc(userId)
+        .update({
+          reliabilityScore: Math.round(overallScore),
+          lastReliabilityUpdate: admin.firestore.FieldValue.serverTimestamp()
+        });
+
+      console.log('✅ Reliability score calculated:', Math.round(overallScore));
 
       // Check for badge eligibility
       await checkBadgeEligibility(userId, Math.round(overallScore));
 
     } catch (error) {
-      console.error('Error calculating reliability score:', error);
+      console.error('❌ Error calculating reliability score:', error);
     }
   });
 
 // ===== BADGE AWARDING =====
 async function checkBadgeEligibility(userId: string, score: number) {
   try {
+    console.log('🔄 Checking badge eligibility for user:', userId, 'score:', score);
+    
     const userDoc = await admin.firestore().collection('users').doc(userId).get();
     const userData = userDoc.data();
     
@@ -92,13 +189,21 @@ async function checkBadgeEligibility(userId: string, score: number) {
     const badges = [];
 
     // Check for reliability score badges
-    if (score >= 90) {
+    if (score >= 95) {
+      badges.push({
+        type: 'achievement',
+        name: 'Excellence Award',
+        description: 'Maintained a reliability score of 95+',
+        icon: 'trophy',
+        category: 'excellent_reliability'
+      });
+    } else if (score >= 90) {
       badges.push({
         type: 'achievement',
         name: 'Top Performer',
         description: 'Maintained a reliability score of 90+',
         icon: 'star',
-        category: 'top_helper'
+        category: 'top_performer'
       });
     } else if (score >= 80) {
       badges.push({
@@ -106,239 +211,445 @@ async function checkBadgeEligibility(userId: string, score: number) {
         name: 'Reliable Member',
         description: 'Maintained a reliability score of 80+',
         icon: 'checkmark-circle',
-        category: 'reliable_payer'
+        category: 'reliable_member'
       });
     }
 
-    // Check for activity badges
-    const userExpenses = await admin.firestore()
-      .collection('expenses')
-      .where('createdBy', '==', userId)
-      .where('status', '==', 'settled')
-      .get();
-
-    if (userExpenses.size >= 50) {
-      badges.push({
-        type: 'achievement',
-        name: 'Active Member',
-        description: 'Completed 50+ transactions',
-        icon: 'trending-up',
-        category: 'top_helper'
-      });
-    }
-
-    // Award badges
+    // Award badges if eligible
     for (const badge of badges) {
-      await admin.firestore()
-        .collection('community_badges')
-        .add({
-          userId,
-          ...badge,
-          earnedAt: admin.firestore.FieldValue.serverTimestamp(),
-          isActive: true
-        });
-
-      // Send notification
-      await sendNotification(userId, {
-        title: 'New Badge Earned!',
-        body: `Congratulations! You've earned the "${badge.name}" badge.`,
-        type: 'badge',
-        data: { badgeName: badge.name }
-      });
+      await awardBadgeToUser(userId, badge);
     }
 
   } catch (error) {
-    console.error('Error checking badge eligibility:', error);
+    console.error('❌ Error checking badge eligibility:', error);
   }
 }
 
-// ===== NOTIFICATION SENDING =====
-export const sendNotification = functions.https.onCall(async (data, context) => {
-  if (!context.auth) {
-    throw new functions.https.HttpsError('unauthenticated', 'User must be authenticated');
-  }
-
-  const { userId, notification } = data;
-
+// Award badge to user
+async function awardBadgeToUser(userId: string, badgeData: BadgeData) {
   try {
-    // Get user's FCM token
-    const userDoc = await admin.firestore().collection('users').doc(userId).get();
-    const userData = userDoc.data();
-    
-    if (!userData?.fcmToken) {
-      throw new functions.https.HttpsError('not-found', 'User FCM token not found');
+    // Check if user already has this badge
+    const existingBadge = await admin.firestore()
+      .collection('badges')
+      .where('userId', '==', userId)
+      .where('category', '==', badgeData.category)
+      .where('isActive', '==', true)
+      .get();
+
+    if (!existingBadge.empty) {
+      console.log('ℹ️ User already has badge:', badgeData.category);
+      return;
     }
 
-    // Send push notification
-    const message = {
-      token: userData.fcmToken,
-      notification: {
-        title: notification.title,
-        body: notification.body
-      },
-      data: {
-        type: notification.type,
-        ...notification.data
-      },
-      android: {
-        notification: {
-          channelId: 'community'
-        }
-      },
-      apns: {
-        payload: {
-          aps: {
-            sound: 'default'
-          }
-        }
-      }
-    };
+    // Create new badge
+    await admin.firestore()
+      .collection('badges')
+      .add({
+        userId,
+        type: badgeData.type,
+        name: badgeData.name,
+        description: badgeData.description,
+        icon: badgeData.icon,
+        category: badgeData.category,
+        earnedAt: admin.firestore.FieldValue.serverTimestamp(),
+        isActive: true,
+        createdAt: admin.firestore.FieldValue.serverTimestamp()
+      });
 
-    const response = await admin.messaging().send(message);
-    console.log('Successfully sent notification:', response);
+    console.log('✅ Badge awarded:', badgeData.name, 'to user:', userId);
 
-    // Store notification in Firestore
+    // Send notification to user
+    await sendBadgeNotification(userId, badgeData);
+
+  } catch (error) {
+    console.error('❌ Error awarding badge:', error);
+  }
+}
+
+// Send badge notification
+async function sendBadgeNotification(userId: string, badgeData: BadgeData) {
+  try {
     await admin.firestore()
       .collection('notifications')
       .add({
         userId,
-        title: notification.title,
-        body: notification.body,
-        type: notification.type,
-        data: notification.data,
+        title: 'New Badge Earned! 🏆',
+        body: `Congratulations! You've earned the "${badgeData.name}" badge.`,
+        type: 'badge_earned',
+        data: {
+          badgeId: badgeData.category,
+          badgeName: badgeData.name,
+          badgeIcon: badgeData.icon
+        },
         isRead: false,
         createdAt: admin.firestore.FieldValue.serverTimestamp()
       });
 
-    return { success: true };
+    console.log('✅ Badge notification sent to user:', userId);
+  } catch (error) {
+    console.error('❌ Error sending badge notification:', error);
+  }
+}
+
+// ===== COMMUNITY MATCHING =====
+export const findCommunityMatches = functions.https.onCall(async (data: CallableData, context: functions.https.CallableContext) => {
+  try {
+    const { userId, location, useCase, maxResults = 10 } = data;
+    
+    if (!context.auth) {
+      throw new functions.https.HttpsError('unauthenticated', 'User must be authenticated');
+    }
+
+    console.log('🔄 Finding community matches for user:', userId);
+
+    // Get user's current data
+    const userDoc = await admin.firestore().collection('users').doc(userId).get();
+    if (!userDoc.exists) {
+      throw new functions.https.HttpsError('not-found', 'User not found');
+    }
+
+    const userData = userDoc.data();
+    const userLocation = location || userData?.location;
+    const userUseCase = useCase || userData?.useCase;
+
+    if (!userLocation || !userUseCase) {
+      throw new functions.https.HttpsError('invalid-argument', 'Location and use case required');
+    }
+
+    // Find users with similar characteristics
+    const matchesQuery = await admin.firestore()
+      .collection('users')
+      .where('isActive', '==', true)
+      .where('location', '==', userLocation)
+      .where('useCase', '==', userUseCase)
+      .limit(maxResults)
+      .get();
+
+    const matches = [];
+    
+    for (const doc of matchesQuery.docs) {
+      const matchData = doc.data();
+      if (doc.id === userId) continue; // Skip self
+
+      // Calculate match score based on various factors
+      const matchScore = calculateMatchScore(userData, matchData);
+      
+      matches.push({
+        userId: doc.id,
+        name: matchData.name,
+        email: matchData.email,
+        location: matchData.location,
+        useCase: matchData.useCase,
+        reliabilityScore: matchData.reliabilityScore || 75,
+        matchScore,
+        profilePicture: matchData.profilePicture,
+        lastActiveAt: matchData.lastActiveAt
+      });
+    }
+
+    // Sort by match score
+    matches.sort((a, b) => b.matchScore - a.matchScore);
+
+    console.log('✅ Found', matches.length, 'community matches');
+    return { matches };
 
   } catch (error) {
-    console.error('Error sending notification:', error);
-    throw new functions.https.HttpsError('internal', 'Failed to send notification');
+    console.error('❌ Error finding community matches:', error);
+    throw new functions.https.HttpsError('internal', 'Failed to find community matches');
   }
 });
 
-// ===== MARKETPLACE TRANSACTION PROCESSING =====
-export const processMarketplaceTransaction = functions.firestore
-  .document('marketplace_transactions/{transactionId}')
-  .onCreate(async (snap, context) => {
-    const transactionData = snap.data();
+// Calculate match score between two users
+function calculateMatchScore(user1: UserData, user2: UserData): number {
+  let score = 0;
+  
+  // Location match (40 points)
+  if (user1.location === user2.location) {
+    score += 40;
+  }
+  
+  // Use case match (30 points)
+  if (user1.useCase === user2.useCase) {
+    score += 30;
+  }
+  
+  // Similar reliability score (20 points)
+  const scoreDiff = Math.abs((user1.reliabilityScore || 75) - (user2.reliabilityScore || 75));
+  if (scoreDiff <= 10) score += 20;
+  else if (scoreDiff <= 20) score += 10;
+  
+  // Similar activity level (10 points)
+  const user1Activity = (user1.totalExpenses || 0) + (user1.totalChores || 0);
+  const user2Activity = (user2.totalExpenses || 0) + (user2.totalChores || 0);
+  const activityDiff = Math.abs(user1Activity - user2Activity);
+  if (activityDiff <= 5) score += 10;
+  else if (activityDiff <= 15) score += 5;
+  
+  return Math.min(100, score);
+}
+
+// ===== COMMUNITY INSIGHTS =====
+export const generateCommunityInsights = functions.pubsub.schedule('every 24 hours').onRun(async (context: functions.EventContext) => {
+  try {
+    console.log('🔄 Generating community insights...');
+    
+    // Get all active users
+    const usersSnapshot = await admin.firestore()
+      .collection('users')
+      .where('isActive', '==', true)
+      .get();
+
+    const insights: InsightsData = {
+      totalUsers: usersSnapshot.size,
+      averageReliabilityScore: 0,
+      topCategories: [],
+      locationDistribution: {},
+      useCaseDistribution: {},
+      generatedAt: admin.firestore.FieldValue.serverTimestamp()
+    };
+
+    let totalScore = 0;
+    const categories: Record<string, number> = {};
+    const locations: Record<string, number> = {};
+    const useCases: Record<string, number> = {};
+
+    usersSnapshot.forEach((doc: admin.firestore.QueryDocumentSnapshot) => {
+      const userData = doc.data();
+      
+      // Calculate total reliability score
+      totalScore += userData.reliabilityScore || 75;
+      
+      // Count categories
+      if (userData.preferences?.currency) {
+        categories[userData.preferences.currency] = (categories[userData.preferences.currency] || 0) + 1;
+      }
+      
+      // Count locations
+      if (userData.location) {
+        locations[userData.location] = (locations[userData.location] || 0) + 1;
+      }
+      
+      // Count use cases
+      if (userData.useCase) {
+        useCases[userData.useCase] = (useCases[userData.useCase] || 0) + 1;
+      }
+    });
+
+    // Calculate averages and distributions
+    insights.averageReliabilityScore = Math.round(totalScore / usersSnapshot.size);
+    
+    insights.topCategories = Object.entries(categories)
+      .sort(([,a], [,b]) => (b as number) - (a as number))
+      .slice(0, 5)
+      .map(([category, count]) => ({ category, count: count as number }));
+    
+    insights.locationDistribution = locations;
+    insights.useCaseDistribution = useCases;
+
+    // Save insights
+    await admin.firestore()
+      .collection('communityInsights')
+      .add(insights);
+
+    console.log('✅ Community insights generated and saved');
+    
+  } catch (error) {
+    console.error('❌ Error generating community insights:', error);
+  }
+});
+
+// ===== USER ACTIVITY TRACKING =====
+export const trackUserActivity = functions.firestore
+  .document('users/{userId}')
+  .onUpdate(async (change: ChangeEvent, context: EventContext) => {
+    const newData = change.after.data();
+    const previousData = change.before.data();
+    
+    if (!newData || !previousData) return;
+
+    const userId = context.params.userId;
     
     try {
-      // Update item status
-      await admin.firestore()
-        .collection('marketplace_items')
-        .doc(transactionData.itemId)
-        .update({
-          status: 'sold',
-          soldAt: admin.firestore.FieldValue.serverTimestamp(),
-          soldTo: transactionData.buyerId
+      // Track significant changes
+      const changes = [];
+      
+      if (newData.reliabilityScore !== previousData.reliabilityScore) {
+        changes.push({
+          type: 'reliability_score_change',
+          oldValue: previousData.reliabilityScore,
+          newValue: newData.reliabilityScore,
+          timestamp: admin.firestore.FieldValue.serverTimestamp()
         });
-
-      // Send notifications
-      await sendNotification(transactionData.sellerId, {
-        title: 'Item Sold!',
-        body: `Your item "${transactionData.itemTitle}" has been sold.`,
-        type: 'payment',
-        data: { transactionId: context.params.transactionId }
-      });
-
-      await sendNotification(transactionData.buyerId, {
-        title: 'Purchase Confirmed',
-        body: `Your purchase of "${transactionData.itemTitle}" has been confirmed.`,
-        type: 'payment',
-        data: { transactionId: context.params.transactionId }
-      });
-
-    } catch (error) {
-      console.error('Error processing marketplace transaction:', error);
-    }
-  });
-
-// ===== LEADERBOARD UPDATES =====
-export const updateLeaderboards = functions.pubsub
-  .schedule('every 1 hours')
-  .onRun(async (context) => {
-    try {
-      // Update global leaderboard
-      const globalScores = await admin.firestore()
-        .collection('reliability_scores')
-        .orderBy('score', 'desc')
-        .limit(100)
-        .get();
-
-      const globalEntries = globalScores.docs.map((doc, index) => ({
-        userId: doc.id,
-        userName: doc.data().userName || 'Unknown User',
-        score: doc.data().score,
-        rank: index + 1
-      }));
-
-      await admin.firestore()
-        .collection('community_leaderboards')
-        .doc('global')
-        .set({
-          type: 'global',
-          filter: '',
-          entries: globalEntries,
-          updatedAt: admin.firestore.FieldValue.serverTimestamp()
+      }
+      
+      if (newData.location !== previousData.location) {
+        changes.push({
+          type: 'location_change',
+          oldValue: previousData.location,
+          newValue: newData.location,
+          timestamp: admin.firestore.FieldValue.serverTimestamp()
         });
-
-      // Update university leaderboards (mock data)
-      const universities = ['MIT', 'Stanford', 'Harvard', 'UC Berkeley'];
-      for (const university of universities) {
-        const universityScores = globalEntries.slice(0, 50).map((entry, index) => ({
-          ...entry,
-          rank: index + 1
-        }));
-
-        await admin.firestore()
-          .collection('community_leaderboards')
-          .doc(`university_${university.toLowerCase().replace(' ', '_')}`)
-          .set({
-            type: 'university',
-            filter: university,
-            entries: universityScores,
-            updatedAt: admin.firestore.FieldValue.serverTimestamp()
-          });
+      }
+      
+      if (newData.useCase !== previousData.useCase) {
+        changes.push({
+          type: 'use_case_change',
+          oldValue: previousData.useCase,
+          newValue: newData.useCase,
+          timestamp: admin.firestore.FieldValue.serverTimestamp()
+        });
       }
 
-    } catch (error) {
-      console.error('Error updating leaderboards:', error);
-    }
-  });
-
-// ===== FRIEND REQUEST HANDLING =====
-export const handleFriendRequest = functions.firestore
-  .document('friend_requests/{requestId}')
-  .onUpdate(async (change, context) => {
-    const beforeData = change.before.data();
-    const afterData = change.after.data();
-
-    // Check if request was accepted
-    if (beforeData.status === 'pending' && afterData.status === 'accepted') {
-      try {
-        // Create friendship
+      // Save activity log if there are changes
+      if (changes.length > 0) {
         await admin.firestore()
-          .collection('friendships')
+          .collection('userActivityLogs')
           .add({
-            user1Id: afterData.fromUserId,
-            user2Id: afterData.toUserId,
-            status: 'active',
-            createdAt: admin.firestore.FieldValue.serverTimestamp(),
-            lastInteractionAt: admin.firestore.FieldValue.serverTimestamp()
+            userId,
+            changes,
+            timestamp: admin.firestore.FieldValue.serverTimestamp()
           });
+      }
 
-        // Send notification to requester
-        await sendNotification(afterData.fromUserId, {
-          title: 'Friend Request Accepted',
-          body: `${afterData.toUserName} accepted your friend request!`,
-          type: 'community',
-          data: { communityType: 'friend_request' }
-        });
+    } catch (error) {
+      console.error('❌ Error tracking user activity:', error);
+    }
+  });
 
-      } catch (error) {
-        console.error('Error handling friend request:', error);
+// ===== AUTOMATIC FRIEND SUGGESTIONS =====
+export const suggestFriends = functions.pubsub.schedule('every 12 hours').onRun(async (context: functions.EventContext) => {
+  try {
+    console.log('🔄 Generating friend suggestions...');
+    
+    // Get users who haven't received suggestions recently
+    const usersSnapshot = await admin.firestore()
+      .collection('users')
+      .where('isActive', '==', true)
+      .get();
+
+    for (const userDoc of usersSnapshot.docs) {
+      const userId = userDoc.id;
+      const userData = userDoc.data();
+      
+      // Skip if user already has many friends
+      const friendsSnapshot = await admin.firestore()
+        .collection('friendships')
+        .where('userId', '==', userId)
+        .where('status', '==', 'accepted')
+        .get();
+      
+      if (friendsSnapshot.size >= 20) continue; // Skip users with many friends
+      
+      // Find potential friends
+      const suggestions = await findPotentialFriends(userId, userData);
+      
+      if (suggestions.length > 0) {
+        // Save suggestions
+        await admin.firestore()
+          .collection('friendSuggestions')
+          .doc(userId)
+          .set({
+            suggestions,
+            generatedAt: admin.firestore.FieldValue.serverTimestamp(),
+            expiresAt: admin.firestore.Timestamp.fromDate(
+              new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) // 7 days
+            )
+          });
       }
     }
-  }); 
+
+    console.log('✅ Friend suggestions generated');
+    
+  } catch (error) {
+    console.error('❌ Error generating friend suggestions:', error);
+  }
+});
+
+// Find potential friends for a user
+async function findPotentialFriends(userId: string, userData: UserData) {
+  try {
+    const suggestions = [];
+    
+    // Find users with similar characteristics
+    const potentialFriends = await admin.firestore()
+      .collection('users')
+      .where('isActive', '==', true)
+      .where('location', '==', userData.location)
+      .limit(10)
+      .get();
+
+    for (const doc of potentialFriends.docs) {
+      if (doc.id === userId) continue; // Skip self
+      
+      const friendData = doc.data();
+      
+      // Check if already friends or have pending requests
+      const existingFriendship = await admin.firestore()
+        .collection('friendships')
+        .where('userId', '==', userId)
+        .where('friendId', '==', doc.id)
+        .get();
+      
+      if (!existingFriendship.empty) continue; // Skip existing relationships
+      
+      // Calculate compatibility score
+      const compatibilityScore = calculateCompatibilityScore(userData, friendData);
+      
+      if (compatibilityScore >= 70) { // Only suggest highly compatible users
+        suggestions.push({
+          userId: doc.id,
+          name: friendData.name,
+          email: friendData.email,
+          location: friendData.location,
+          useCase: friendData.useCase,
+          reliabilityScore: friendData.reliabilityScore || 75,
+          compatibilityScore,
+          profilePicture: friendData.profilePicture
+        });
+      }
+    }
+    
+    // Sort by compatibility score
+    suggestions.sort((a, b) => b.compatibilityScore - a.compatibilityScore);
+    
+    return suggestions.slice(0, 5); // Return top 5 suggestions
+    
+  } catch (error) {
+    console.error('❌ Error finding potential friends:', error);
+    return [];
+  }
+}
+
+// Calculate compatibility score between two users
+function calculateCompatibilityScore(user1: UserData, user2: UserData): number {
+  let score = 0;
+  
+  // Location match (30 points)
+  if (user1.location === user2.location) {
+    score += 30;
+  }
+  
+  // Use case match (25 points)
+  if (user1.useCase === user2.useCase) {
+    score += 25;
+  }
+  
+  // Similar reliability score (20 points)
+  const scoreDiff = Math.abs((user1.reliabilityScore || 75) - (user2.reliabilityScore || 75));
+  if (scoreDiff <= 10) score += 20;
+  else if (scoreDiff <= 20) score += 10;
+  
+  // Similar preferences (15 points)
+  if (user1.preferences?.currency === user2.preferences?.currency) {
+    score += 15;
+  }
+  
+  // Activity level compatibility (10 points)
+  const user1Activity = (user1.totalExpenses || 0) + (user1.totalChores || 0);
+  const user2Activity = (user2.totalExpenses || 0) + (user2.totalChores || 0);
+  const activityDiff = Math.abs(user1Activity - user2Activity);
+  if (activityDiff <= 5) score += 10;
+  else if (activityDiff <= 15) score += 5;
+  
+  return Math.min(100, score);
+} 

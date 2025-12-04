@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   View, 
   Text, 
@@ -7,50 +7,67 @@ import {
   Alert, 
   TextInput,
   Modal,
-  Dimensions,
+  // Dimensions,
   KeyboardAvoidingView,
   Platform,
-  SafeAreaView,
   Image,
   FlatList
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
+// import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { RootStackParamList } from '../navigation/AppNavigator';
+import { RootStackParamList } from '../types';
 import { useUserStore } from '../state/useUserStore';
 import { useChoreStore } from '../state/useChoreStore';
 import { useExpenseStore } from '../state/useExpenseStore';
 import { Chore } from '../types';
+import { calendarService } from '../services/calendarService';
 import { LinearGradient } from 'expo-linear-gradient';
+import TopBar from '../components/TopBar';
 import * as ImagePicker from 'expo-image-picker';
+import { 
+  safePickImageFromLibrary, 
+  safePickImageFromCamera, 
+  requestMediaLibraryPermissions, 
+  requestCameraPermissions,
+  validateImageUri 
+} from "../utils/imageUtils";
 import Animated, { 
-  useSharedValue, 
-  useAnimatedStyle, 
-  withSpring,
-  runOnJS
+  FadeInUp,
+  FadeOutUp,
+  SlideInUp,
+  SlideOutUp
 } from 'react-native-reanimated';
+
+// NEW: Import Bold Design System
+import { useTheme } from '../context/ThemeContext';
+import { 
+  BoldCard,
+  BoldActionButton
+} from '../components/UIComponents';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 type RoutePropType = RouteProp<{ EditChore: { choreId: string } }, 'EditChore'>;
 
 export default function EditChoreScreen() {
-  const insets = useSafeAreaInsets();
+  // const insets = useSafeAreaInsets();
   const navigation = useNavigation<NavigationProp>();
   const route = useRoute<RoutePropType>();
   const { currentUser, settings, friends, loadFriendsFromFirebase } = useUserStore();
   const { chores, updateChore } = useChoreStore();
   const { groups } = useExpenseStore();
   
-  // Animation values
-  const scaleAnim = useSharedValue(0);
-  const slideAnim = useSharedValue(50);
+  // NEW: Use theme context for consistent theming
+  const { colors } = useTheme();
+  
+  // Animation values removed - using v2 preset animations instead
   
   // State management
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [category, setCategory] = useState('');
+  const [category, setCategory] = useState<ChoreCategoryType>('cleaning');
   const [difficulty, setDifficulty] = useState('');
   const [assignedTo, setAssignedTo] = useState('');
   const [dueDate, setDueDate] = useState<Date | undefined>(undefined);
@@ -85,7 +102,7 @@ export default function EditChoreScreen() {
     if (chore) {
       setTitle(chore.title);
       setDescription(chore.description || '');
-      setCategory(chore.category);
+      setCategory(chore.category as ChoreCategoryType);
       setDifficulty(chore.points.toString());
       setAssignedTo(chore.assignedTo || '');
       setDueDate(chore.dueDate ? new Date(chore.dueDate) : undefined);
@@ -151,21 +168,18 @@ export default function EditChoreScreen() {
     }
   };
 
-  // Animation effects
-  useEffect(() => {
-    scaleAnim.value = withSpring(1, { damping: 15, stiffness: 150 });
-    slideAnim.value = withSpring(0, { damping: 15, stiffness: 150 });
-  }, []);
+  // Animation effects removed - using v2 preset animations instead
 
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [
-      { scale: scaleAnim.value },
-      { translateY: slideAnim.value }
-    ]
-  }));
-
+  type ChoreCategoryType = 'cleaning' | 'kitchen' | 'bathroom' | 'laundry' | 'maintenance' | 'organization' | 'outdoor' | 'shopping' | 'other';
+  
   // Category and difficulty data
-  const CHORE_CATEGORIES = [
+  const CHORE_CATEGORIES: Array<{
+    id: ChoreCategoryType;
+    name: string;
+    icon: keyof typeof Ionicons.glyphMap;
+    color: string;
+    keywords: string[];
+  }> = [
     { id: 'cleaning', name: 'Cleaning', icon: 'sparkles', color: '#3B82F6', keywords: ['clean', 'dust', 'wipe', 'sweep'] },
     { id: 'kitchen', name: 'Kitchen', icon: 'restaurant', color: '#10B981', keywords: ['cook', 'dishes', 'kitchen', 'food'] },
     { id: 'bathroom', name: 'Bathroom', icon: 'water', color: '#8B5CF6', keywords: ['bathroom', 'toilet', 'shower', 'sink'] },
@@ -221,13 +235,32 @@ export default function EditChoreScreen() {
       };
 
       await updateChore(choreId, updatedChore);
+
+      // Update calendar event if due date is set and chore has calendar event ID
+      if (dueDate && chore.calendarEventId) {
+        try {
+          await calendarService.updateChoreEvent(chore.calendarEventId, { ...chore, ...updatedChore });
+        } catch (error) {
+          console.warn('Failed to update calendar event:', error);
+        }
+      } else if (dueDate && !chore.calendarEventId) {
+        // Create new calendar event if due date is set but no existing event
+        try {
+          const calendarEventId = await calendarService.createChoreEvent({ ...chore, ...updatedChore });
+          if (calendarEventId) {
+            await updateChore(choreId, { calendarEventId });
+          }
+        } catch (error) {
+          console.warn('Failed to create calendar event:', error);
+        }
+      }
       
       Alert.alert(
         'Success!', 
         'Task updated successfully! 🎉',
         [{ text: 'OK', onPress: () => navigation.goBack() }]
       );
-    } catch (error) {
+    } catch {
       Alert.alert('Error', 'Failed to update task. Please try again.');
     } finally {
       setLoading(false);
@@ -245,55 +278,59 @@ export default function EditChoreScreen() {
     );
   };
 
-  const handleQuickChore = (quickChore: any) => {
-    setTitle(quickChore.title);
-    setCategory(quickChore.category);
-    setDifficulty(quickChore.points.toString());
-  };
+  // const handleQuickChore = (quickChore: any) => {
+  //   setTitle(quickChore.title);
+  //   setCategory(quickChore.category);
+  //   setDifficulty(quickChore.points.toString());
+  // };
 
   const handlePhotoPicker = async () => {
     try {
-      const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      const hasPermission = await requestMediaLibraryPermissions();
       
-      if (permissionResult.granted === false) {
+      if (!hasPermission) {
         Alert.alert('Permission Required', 'Please allow access to your photo library to add task photos.');
         return;
       }
 
-      const result = await ImagePicker.launchImageLibraryAsync({
+      const imageUri = await safePickImageFromLibrary({
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
         allowsEditing: true,
         aspect: [4, 3],
         quality: 0.8,
       });
 
-      if (!result.canceled && result.assets && result.assets.length > 0) {
-        setPhoto(result.assets[0].uri);
+      if (imageUri && validateImageUri(imageUri)) {
+        setPhoto(imageUri);
+      } else {
+        Alert.alert('Error', 'Failed to select image. Please try again.');
       }
-    } catch (error) {
+    } catch {
       Alert.alert('Error', 'Failed to pick image. Please try again.');
     }
   };
 
   const handleTakePhoto = async () => {
     try {
-      const permissionResult = await ImagePicker.requestCameraPermissionsAsync();
+      const hasPermission = await requestCameraPermissions();
       
-      if (permissionResult.granted === false) {
+      if (!hasPermission) {
         Alert.alert('Permission Required', 'Please allow access to your camera to take task photos.');
         return;
       }
 
-      const result = await ImagePicker.launchCameraAsync({
+      const imageUri = await safePickImageFromCamera({
         allowsEditing: true,
         aspect: [4, 3],
         quality: 0.8,
       });
 
-      if (!result.canceled && result.assets && result.assets.length > 0) {
-        setPhoto(result.assets[0].uri);
+      if (imageUri && validateImageUri(imageUri)) {
+        setPhoto(imageUri);
+      } else {
+        Alert.alert('Error', 'Failed to take photo. Please try again.');
       }
-    } catch (error) {
+    } catch {
       Alert.alert('Error', 'Failed to take photo. Please try again.');
     }
   };
@@ -310,14 +347,14 @@ export default function EditChoreScreen() {
     );
   };
 
-  const QUICK_CHORES = [
-    { title: 'Clean Kitchen', category: 'kitchen', points: 15, difficulty: 'medium' },
-    { title: 'Do Laundry', category: 'laundry', points: 20, difficulty: 'hard' },
-    { title: 'Vacuum Living Room', category: 'cleaning', points: 10, difficulty: 'easy' },
-    { title: 'Organize Closet', category: 'organization', points: 25, difficulty: 'expert' },
-    { title: 'Take Out Trash', category: 'cleaning', points: 5, difficulty: 'easy' },
-    { title: 'Wash Dishes', category: 'kitchen', points: 10, difficulty: 'easy' }
-  ];
+  // const QUICK_CHORES = [
+  //   { title: 'Clean Kitchen', category: 'kitchen', points: 15, difficulty: 'medium' },
+  //   { title: 'Do Laundry', category: 'laundry', points: 20, difficulty: 'hard' },
+  //   { title: 'Vacuum Living Room', category: 'cleaning', points: 10, difficulty: 'easy' },
+  //   { title: 'Organize Closet', category: 'organization', points: 25, difficulty: 'expert' },
+  //   { title: 'Take Out Trash', category: 'cleaning', points: 5, difficulty: 'easy' },
+  //   { title: 'Wash Dishes', category: 'kitchen', points: 10, difficulty: 'easy' }
+  // ];
 
   // Auto-detect category based on title
   useEffect(() => {
@@ -353,7 +390,7 @@ export default function EditChoreScreen() {
         backgroundColor: isDark ? '#111827' : '#F9FAFB' 
       }}>
         <View style={{ flex: 1 }}>
-          <Animated.View style={[{ flex: 1 }, animatedStyle]}>
+          <Animated.View entering={FadeInUp.duration(300)} exiting={FadeOutUp.duration(200)} style={{ flex: 1 }}>
             <KeyboardAvoidingView 
               style={{ flex: 1 }}
               behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -364,38 +401,17 @@ export default function EditChoreScreen() {
                 start={{ x: 0, y: 0 }}
                 end={{ x: 0, y: 1 }}
               >
-                {/* Header */}
-                <View style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  paddingHorizontal: 20,
-                  paddingTop: 16,
-                  paddingBottom: 16,
-                }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                    <Text style={{
-                      fontSize: 20,
-                      fontWeight: 'bold',
-                      color: isDark ? '#FFFFFF' : '#111827',
-                    }}>
-                      ✏️ Edit Task
-                    </Text>
-                  </View>
-                  <Pressable
-                    onPress={handleCancel}
-                    style={{
-                      width: 32,
-                      height: 32,
-                      borderRadius: 16,
-                      backgroundColor: isDark ? '#374151' : '#F3F4F6',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    <Ionicons name="close" size={20} color={isDark ? '#FFFFFF' : '#111827'} />
-                  </Pressable>
-                </View>
+                {/* Unified TopBar */}
+                <TopBar
+                  variant="screen"
+                  title="✏️ Edit Task"
+                  showBack={true}
+                  showSettings={false}
+                  showProfile={false}
+                  showNotifications={false}
+                  rightIcon="close"
+                  onRightPress={handleCancel}
+                />
                 
                 <ScrollView 
                   style={{ flex: 1 }}
@@ -406,12 +422,12 @@ export default function EditChoreScreen() {
                 >
                   <View style={{ paddingHorizontal: 20 }}>
                     
-                    {/* What's this for? */}
+                    {/* What's this for? - Bold Design System */}
                     <View style={{ marginBottom: 20 }}>
                       <Text style={{
                         fontSize: 16,
                         fontWeight: '500',
-                        color: isDark ? '#FFFFFF' : '#111827',
+                        color: colors.textPrimary,
                         marginBottom: 8,
                       }}>
                         What's this for?
@@ -421,70 +437,70 @@ export default function EditChoreScreen() {
                         onChangeText={setTitle}
                         placeholder="e.g., Clean Kitchen, Take out trash"
                         style={{
-                          backgroundColor: isDark ? '#374151' : '#F3F4F6',
+                          backgroundColor: colors.input,
                           borderRadius: 12,
                           padding: 16,
                           fontSize: 16,
-                          color: isDark ? '#FFFFFF' : '#111827',
+                          color: colors.textPrimary,
                           borderWidth: 1,
-                          borderColor: isDark ? '#4B5563' : '#E5E7EB',
+                          borderColor: colors.border,
                         }}
-                        placeholderTextColor={isDark ? '#9CA3AF' : '#6B7280'}
+                        placeholderTextColor={colors.textTertiary}
                       />
                     </View>
 
-                    {/* How much? */}
+                    {/* How much? - Bold Design System */}
                     <View style={{ marginBottom: 20 }}>
                       <Text style={{
                         fontSize: 16,
                         fontWeight: '500',
-                        color: isDark ? '#FFFFFF' : '#111827',
+                        color: colors.textPrimary,
                         marginBottom: 8,
                       }}>
                         How much?
                       </Text>
-                      <View style={{
-                        backgroundColor: isDark ? '#374151' : '#F3F4F6',
-                        borderRadius: 12,
-                        padding: 16,
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        borderWidth: 1,
-                        borderColor: isDark ? '#4B5563' : '#E5E7EB',
-                      }}>
+                      <BoldCard
+                        color={colors.surface}
+                        style={{
+                          padding: 16,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          borderWidth: 1,
+                          borderColor: colors.border,
+                        }}
+                      >
                         <Text style={{
                           fontSize: 18,
                           fontWeight: '600',
-                          color: isDark ? '#FFFFFF' : '#111827',
+                          color: colors.textPrimary,
                           marginRight: 8,
                         }}>
                           {selectedDifficulty?.points || 15}
                         </Text>
                         <Text style={{
                           fontSize: 16,
-                          color: isDark ? '#9CA3AF' : '#6B7280',
+                          color: colors.textSecondary,
                         }}>
                           points
                         </Text>
-                      </View>
+                      </BoldCard>
                       
-                      {/* Quick Points Buttons */}
+                      {/* Quick Points Buttons - Bold Design System */}
                       <View style={{
                         flexDirection: 'row',
                         marginTop: 12,
                         gap: 8,
                       }}>
                         {[10, 15, 20, 25, 30].map((points) => (
-                          <Pressable
+                          <BoldCard
                             key={points}
                             onPress={() => setDifficulty(points.toString())}
+                            color={(selectedDifficulty?.points || 15) === points ? colors.primary : colors.surface}
                             style={{
                               paddingVertical: 8,
                               paddingHorizontal: 12,
-                              borderRadius: 8,
-                              backgroundColor: (selectedDifficulty?.points || 15) === points 
-                                ? '#3B82F6' 
-                                : (isDark ? '#4B5563' : '#E5E7EB'),
+                              borderWidth: 1,
+                              borderColor: (selectedDifficulty?.points || 15) === points ? colors.primary : colors.border,
                             }}
                           >
                             <Text style={{
@@ -492,50 +508,49 @@ export default function EditChoreScreen() {
                               fontWeight: '600',
                               color: (selectedDifficulty?.points || 15) === points 
                                 ? 'white' 
-                                : (isDark ? '#9CA3AF' : '#6B7280'),
+                                : colors.textSecondary,
                             }}>
                               {points}
                             </Text>
-                          </Pressable>
+                          </BoldCard>
                         ))}
                       </View>
                     </View>
 
-                    {/* Category */}
+                    {/* Category - Bold Design System */}
                     <View style={{ marginBottom: 20 }}>
                       <Text style={{
                         fontSize: 16,
                         fontWeight: '500',
-                        color: isDark ? '#FFFFFF' : '#111827',
+                        color: colors.textPrimary,
                         marginBottom: 8,
                       }}>
                         Category
                       </Text>
-                      <Pressable
+                      <BoldCard
+                        onPress={() => setCategoryModalVisible(true)}
+                        color={colors.surface}
                         style={{
-                          backgroundColor: isDark ? '#374151' : '#F3F4F6',
                           borderWidth: 1,
-                          borderColor: isDark ? '#4B5563' : '#E5E7EB',
-                          borderRadius: 12,
+                          borderColor: colors.border,
                           padding: 16,
                           flexDirection: 'row',
                           alignItems: 'center',
                           justifyContent: 'space-between',
                         }}
-                        onPress={() => setCategoryModalVisible(true)}
                       >
                         <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                          <Ionicons name={selectedCategory?.icon as any} size={20} color={selectedCategory?.color} />
+                          <Ionicons name={selectedCategory?.icon || 'list'} size={20} color={selectedCategory?.color} />
                           <Text style={{
                             fontSize: 16,
-                            color: isDark ? '#FFFFFF' : '#111827',
+                            color: colors.textPrimary,
                             marginLeft: 12,
                           }}>
                             {selectedCategory?.name}
                           </Text>
                         </View>
-                        <Ionicons name="chevron-down" size={18} color={isDark ? '#9CA3AF' : '#888'} />
-                      </Pressable>
+                        <Ionicons name="chevron-down" size={18} color={colors.textSecondary} />
+                      </BoldCard>
                     </View>
 
                     {/* Chore Type Selection */}
@@ -774,32 +789,21 @@ export default function EditChoreScreen() {
                     </View>
                   </View>
                   
-                  {/* Save Button */}
+                  {/* Save Button - Bold Design System */}
                   <View style={{
                     paddingHorizontal: 20,
                     paddingVertical: 16,
                     borderTopWidth: 1,
-                    borderTopColor: isDark ? '#374151' : '#E5E7EB',
+                    borderTopColor: colors.border,
                   }}>
-                    <Pressable
+                    <BoldActionButton
+                      title={loading ? 'Updating...' : 'Update Task'}
                       onPress={handleSave}
                       disabled={loading}
-                      style={{
-                        backgroundColor: '#10B981',
-                        borderRadius: 12,
-                        padding: 16,
-                        alignItems: 'center',
-                        opacity: loading ? 0.6 : 1,
-                      }}
-                    >
-                      <Text style={{
-                        color: 'white',
-                        fontSize: 16,
-                        fontWeight: '600',
-                      }}>
-                        {loading ? 'Updating...' : 'Update Task'}
-                      </Text>
-                    </Pressable>
+                      color={colors.success}
+                      size="medium"
+                      icon="save"
+                    />
                   </View>
                 </ScrollView>
               </LinearGradient>
@@ -808,7 +812,7 @@ export default function EditChoreScreen() {
         </View>
       </SafeAreaView>
 
-      {/* Category Modal */}
+      {/* Category Modal - Bold Design System */}
       <Modal
         visible={categoryModalVisible}
         transparent
@@ -825,7 +829,7 @@ export default function EditChoreScreen() {
         >
           <Pressable
             style={{
-              backgroundColor: isDark ? '#1F2937' : '#FFFFFF',
+              backgroundColor: colors.modal,
               borderTopLeftRadius: 20,
               borderTopRightRadius: 20,
               padding: 20,
@@ -837,32 +841,35 @@ export default function EditChoreScreen() {
               <Text style={{
                 fontSize: 18,
                 fontWeight: '600',
-                color: isDark ? '#FFFFFF' : '#111827',
+                color: colors.textPrimary,
               }}>
                 Select Category
               </Text>
-              <Pressable onPress={() => setCategoryModalVisible(false)}>
-                <Ionicons name="close" size={24} color={isDark ? '#FFFFFF' : '#111827'} />
-              </Pressable>
+              <BoldActionButton
+                title=""
+                onPress={() => setCategoryModalVisible(false)}
+                icon="close"
+                color={colors.surfaceVariant}
+                size="small"
+              />
             </View>
             
             <ScrollView showsVerticalScrollIndicator={false}>
               <View style={{ gap: 12 }}>
                 {CHORE_CATEGORIES.map((cat) => (
-                  <Pressable
+                  <BoldCard
                     key={cat.id}
                     onPress={() => {
                       setCategory(cat.id);
                       setCategoryModalVisible(false);
                     }}
+                    color={colors.surface}
                     style={{
                       flexDirection: 'row',
                       alignItems: 'center',
                       padding: 16,
-                      backgroundColor: isDark ? '#374151' : '#F9FAFB',
-                      borderRadius: 12,
                       borderWidth: 1,
-                      borderColor: category === cat.id ? cat.color : (isDark ? '#4B5563' : '#E5E7EB'),
+                      borderColor: category === cat.id ? cat.color : colors.border,
                     }}
                   >
                     <View style={{
@@ -874,16 +881,16 @@ export default function EditChoreScreen() {
                       justifyContent: 'center',
                       marginRight: 12,
                     }}>
-                      <Ionicons name={cat.icon as any} size={20} color={cat.color} />
+                      <Ionicons name={cat.icon} size={20} color={cat.color} />
                     </View>
                     <Text style={{
                       fontSize: 16,
                       fontWeight: '500',
-                      color: isDark ? '#FFFFFF' : '#111827',
+                      color: colors.textPrimary,
                     }}>
                       {cat.name}
                     </Text>
-                  </Pressable>
+                  </BoldCard>
                 ))}
               </View>
             </ScrollView>
@@ -941,7 +948,7 @@ export default function EditChoreScreen() {
                     width: 32,
                     height: 32,
                     borderRadius: 16,
-                    backgroundColor: (item as any).isCurrentUser ? '#3B82F6' : '#10B981',
+                                                backgroundColor: item.isCurrentUser ? '#3B82F6' : '#10B981',
                     alignItems: 'center',
                     justifyContent: 'center',
                     marginRight: 12,

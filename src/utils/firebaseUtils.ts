@@ -1,11 +1,11 @@
-import { getAuthInstance } from '../services/firebase';
+import { auth } from '../lib/firebase';
 
 /**
  * Get the current Firebase authentication state
  * @returns Firebase auth instance
  */
 export const getFirebaseAuthState = () => {
-  return getAuthInstance();
+  return auth;
 };
 
 /**
@@ -15,7 +15,7 @@ export const getFirebaseAuthState = () => {
  * @throws Error if user is not authenticated
  */
 export const validateFirebaseAuth = (operation: string): string => {
-  const auth = getAuthInstance();
+  // auth is already imported from ../lib/firebase
   const currentUser = auth.currentUser;
   
   if (!currentUser) {
@@ -42,6 +42,6 @@ export const getFirebaseUIDSafe = (): string | null => {
  * @returns true if authenticated, false otherwise
  */
 export const isFirebaseAuthenticated = (): boolean => {
-  const auth = getAuthInstance();
+  // auth is already imported from ../lib/firebase
   return auth.currentUser !== null;
 };

@@ -39,33 +39,49 @@ export default function CreateListingScreen() {
   // Room-specific fields
   const [rent, setRent] = useState('');
   const [deposit, setDeposit] = useState('');
-  const [roomType, setRoomType] = useState<'shared' | 'private'>('private');
+  const [roomType, setRoomType] = useState<RoomType>('private');
   const [availableDate, setAvailableDate] = useState('');
   const [utilities, setUtilities] = useState(false);
   const [furnished, setFurnished] = useState(false);
   const [parking, setParking] = useState(false);
   
   // Marketplace-specific fields
-  const [condition, setCondition] = useState<'new' | 'like_new' | 'good' | 'fair'>('good');
-  const [category, setCategory] = useState('furniture');
+  const [condition, setCondition] = useState<ConditionType>('good');
+  const [category, setCategory] = useState<CategoryType>('furniture');
   const [negotiable, setNegotiable] = useState(false);
   const [pickupOnly, setPickupOnly] = useState(true);
   
   // Prefer theme context over settings
 
-  const roomTypes = [
+  type RoomType = 'private' | 'shared';
+  type ConditionType = 'new' | 'like_new' | 'good' | 'fair';
+  type CategoryType = 'furniture' | 'electronics' | 'kitchen' | 'clothing' | 'books' | 'other';
+
+  const roomTypes: Array<{
+    key: RoomType;
+    label: string;
+    icon: keyof typeof Ionicons.glyphMap;
+  }> = [
     { key: 'private', label: 'Private Room', icon: 'home' },
     { key: 'shared', label: 'Shared Room', icon: 'people' }
   ];
 
-  const conditions = [
+  const conditions: Array<{
+    key: ConditionType;
+    label: string;
+    color: string;
+  }> = [
     { key: 'new', label: 'New', color: '#10B981' },
     { key: 'like_new', label: 'Like New', color: '#3B82F6' },
     { key: 'good', label: 'Good', color: '#F59E0B' },
     { key: 'fair', label: 'Fair', color: '#EF4444' }
   ];
 
-  const categories = [
+  const categories: Array<{
+    key: CategoryType;
+    label: string;
+    icon: keyof typeof Ionicons.glyphMap;
+  }> = [
     { key: 'furniture', label: 'Furniture', icon: 'bed' },
     { key: 'electronics', label: 'Electronics', icon: 'laptop' },
     { key: 'kitchen', label: 'Kitchen', icon: 'restaurant' },
@@ -185,7 +201,7 @@ export default function CreateListingScreen() {
               onPress={() => setRoomType(type.key as 'shared' | 'private')}
             >
               <Ionicons 
-                name={type.icon as any} 
+                                    name={type.icon} 
                 size={20} 
                 color={roomType === type.key ? 'white' : isDark ? '#9CA3AF' : '#6B7280'} 
               />
@@ -344,7 +360,7 @@ export default function CreateListingScreen() {
               onPress={() => setCategory(cat.key)}
             >
               <Ionicons 
-                name={cat.icon as any} 
+                                    name={cat.icon} 
                 size={20} 
                 color={category === cat.key ? 'white' : isDark ? '#9CA3AF' : '#6B7280'} 
               />
@@ -372,7 +388,7 @@ export default function CreateListingScreen() {
                 { backgroundColor: isDark ? '#374151' : '#F9FAFB' },
                 condition === cond.key && { backgroundColor: cond.color }
               ]}
-              onPress={() => setCondition(cond.key as any)}
+                                      onPress={() => setCondition(cond.key)}
             >
               <Text style={[
                 styles.optionText,

@@ -3,7 +3,7 @@ import { View, Text, Pressable, Alert } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useNavigation } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { RootStackParamList } from "../navigation/AppNavigator";
+import { RootStackParamList } from "../types";
 import { aiFinancialCoach } from "../services/AIFinancialCoach";
 import { useExpenseStore } from "../state/useExpenseStore";
 import { useUserStore } from "../state/useUserStore";
@@ -167,14 +167,14 @@ export default function FinancialCoachingCard({
             </View>
 
             <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 16, fontWeight: "600", color: "#111827" }}>{insight.title}</Text>
+              <Text style={{ fontSize: 16, fontWeight: "600", color: colors.textPrimary }}>{insight.title}</Text>
               {showBookReference && insight.bookReference && (
-                <Text style={{ fontSize: 12, color: "#6B7280", marginTop: 2 }}>📚 {insight.bookReference}</Text>
+                <Text style={{ fontSize: 12, color: colors.textSecondary, marginTop: 2 }}>📚 {insight.bookReference}</Text>
               )}
             </View>
 
             <Pressable onPress={dismissInsight} style={{ padding: 4 }}>
-              <Ionicons name="close" size={20} color="#6B7280" />
+              <Ionicons name="close" size={20} color={colors.textSecondary} />
             </Pressable>
           </View>
 
@@ -182,7 +182,7 @@ export default function FinancialCoachingCard({
           <Text
             style={{
               fontSize: 14,
-              color: "#374151",
+              color: colors.textSecondary,
               lineHeight: 20,
               marginBottom: insight.action ? 12 : 0,
             }}
@@ -214,16 +214,16 @@ export default function FinancialCoachingCard({
                 marginTop: 8,
                 paddingTop: 8,
                 borderTopWidth: 1,
-                borderTopColor: "#E5E7EB",
+                borderTopColor: colors.border,
                 flexDirection: "row",
                 alignItems: "center",
                 justifyContent: "center",
               }}
             >
-              <Text style={{ color: "#6B7280", fontSize: 12, marginRight: 4 }}>
+              <Text style={{ color: colors.textSecondary, fontSize: 12, marginRight: 4 }}>
                 +{insights.length - 1} more insight{insights.length > 2 ? "s" : ""}
               </Text>
-              <Ionicons name={isExpanded ? "chevron-up" : "chevron-down"} size={16} color="#6B7280" />
+              <Ionicons name={isExpanded ? "chevron-up" : "chevron-down"} size={16} color={colors.textSecondary} />
             </Pressable>
           )}
         </View>

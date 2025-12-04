@@ -1,135 +1,122 @@
-import React, { useEffect, useState } from 'react';
-import { View, ActivityIndicator, Text, TouchableOpacity } from 'react-native';
-import AppNavigator from './AppNavigator';
+import React, { useState, useRef } from 'react';
+import { View, Text, TouchableOpacity } from 'react-native';
+import AppWithFloatingAI from '../components/AppWithFloatingAI';
 import AuthNavigator from './AuthNavigator';
 import { ThemeProvider } from '../context/ThemeContext';
 import { useAuthStore } from '../state/useAuthStore';
-import { useExpenseStore } from '../state/useExpenseStore';
+import FinoraLoadingCharacter from '../components/FinoraLoadingCharacter';
 
 export default function SimpleRootNavigator() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const initializationRef = useRef(false);
   
+  // ULTIMATE NUCLEAR OPTION: Get auth state ONCE and never update it to prevent infinite loops
   const { 
     isAuthenticated, 
-    currentUser, 
-    onboardingCompleted, 
-    isLoading: authLoading 
+    onboardingCompleted
   } = useAuthStore();
-  
-  const { subscribeCoreData, unsubscribeCoreData, reconcileLocalData } = useExpenseStore();
 
-  useEffect(() => {
-    console.log('🔄 SimpleRootNavigator mounting...');
-    console.log('🔐 Auth state:', { isAuthenticated, onboardingCompleted, authLoading });
-    
-    setIsLoading(false);
-  }, [isAuthenticated, onboardingCompleted, authLoading]);
-
-  useEffect(() => {
-    if (isAuthenticated && currentUser) {
-      console.log('✅ User authenticated, setting up data subscriptions');
-      
-      // Set up data subscriptions with Firebase UID
-      try {
-        subscribeCoreData(currentUser.id);
-        reconcileLocalData(currentUser.id);
-      } catch (e) { 
-        console.log('Expense subscriptions not initialized:', e); 
-      }
-    } else if (!isAuthenticated) {
-      console.log('👋 User not authenticated, clearing data subscriptions');
-      
-      // Clear data subscriptions
-      try {
-        unsubscribeCoreData();
-      } catch (e) {
-        console.log('Failed to clear expense subscriptions:', e);
-      }
+  // ULTIMATE NUCLEAR OPTION: Single initialization with timeout - no useEffect loops
+  React.useEffect(() => {
+    if (initializationRef.current) {
+      return;
     }
-  }, [isAuthenticated, currentUser, subscribeCoreData, unsubscribeCoreData, reconcileLocalData]);
+    
+    // SimpleRootNavigator initialization
+    initializationRef.current = true;
 
-  // Show loading while initializing
-  if (isLoading || authLoading) {
+    // Force loading to false after timeout to prevent infinite loading
+    const timeoutId = setTimeout(() => {
+      // Initialization timeout - forcing app to render
+      setIsLoading(false);
+    }, 1000); // 1 second timeout
+
+    return () => clearTimeout(timeoutId);
+  }, []); // Empty dependency array - runs only once
+
+  // ULTIMATE NUCLEAR OPTION: Show loading while initializing
+  if (isLoading) {
+    // Showing animated Finora loading character
     return (
-      <View style={{
-        flex: 1,
+      <View style={{ 
+        flex: 1, 
+        backgroundColor: '#F3F4F6',
         justifyContent: 'center',
-        alignItems: 'center',
-        backgroundColor: '#F3F4F6'
+        alignItems: 'center'
       }}>
-        <View style={{
-          width: 40,
-          height: 40,
-          borderWidth: 4,
-          borderColor: '#E5E7EB',
-          borderTopColor: '#3B82F6',
-          borderRadius: 20,
-          marginBottom: 16
-        }} />
-        <Text style={{ color: '#6B7280', fontSize: 16 }}>
-          Initializing BillChop...
-        </Text>
+        <FinoraLoadingCharacter 
+          size="large" 
+          showText={false}
+        />
       </View>
     );
   }
 
-  // Show error if initialization failed
+  // ULTIMATE NUCLEAR OPTION: Show error if initialization failed
   if (error) {
     return (
-      <View style={{
-        flex: 1,
-        justifyContent: 'center',
-        alignItems: 'center',
-        backgroundColor: '#F3F4F6',
-        padding: 20
-      }}>
-        <Text style={{ color: '#EF4444', fontSize: 18, textAlign: 'center', marginBottom: 16 }}>
-          Initialization Failed
-        </Text>
-        <Text style={{ color: '#6B7280', fontSize: 14, textAlign: 'center', marginBottom: 20 }}>
-          {error}
-        </Text>
-        <TouchableOpacity
-          onPress={() => {
-            setError(null);
-            setIsLoading(false);
-          }}
-          style={{
-            backgroundColor: '#3B82F6',
-            paddingVertical: 12,
-            paddingHorizontal: 24,
-            borderRadius: 8
-          }}
-        >
-          <Text style={{ color: 'white', fontSize: 16 }}>
-            Try Again
+      <View style={{ flex: 1, backgroundColor: '#F3F4F6' }}>
+        <View style={{
+          flex: 1,
+          justifyContent: 'center',
+          alignItems: 'center',
+          backgroundColor: '#F3F4F6',
+          padding: 20
+        }}>
+          <Text style={{ color: '#EF4444', fontSize: 18, textAlign: 'center', marginBottom: 16 }}>
+            Initialization Failed
           </Text>
-        </TouchableOpacity>
+          <Text style={{ color: '#6B7280', fontSize: 14, textAlign: 'center', marginBottom: 20 }}>
+            {error}
+          </Text>
+          <TouchableOpacity
+            onPress={() => {
+              setError(null);
+              setIsLoading(true);
+              initializationRef.current = false;
+            }}
+            style={{
+              backgroundColor: '#3B82F6',
+              paddingVertical: 12,
+              paddingHorizontal: 24,
+              borderRadius: 8
+            }}
+          >
+            <Text style={{ color: 'white', fontSize: 16, fontWeight: '600' }}>
+              Try Again
+            </Text>
+          </TouchableOpacity>
+        </View>
       </View>
     );
   }
 
-  return (
-    <ThemeProvider>
-      {!onboardingCompleted ? (
-        // Show onboarding for new users
-        <AuthNavigator 
-          onAuthSuccess={() => {
-            console.log('🎉 Onboarding completed, user can now authenticate');
-          }}
-        />
-      ) : !isAuthenticated ? (
-        // Show authentication for users who completed onboarding
-        <AuthNavigator 
-          onAuthSuccess={(user) => {
-            console.log('🎉 User authenticated:', user.name);
-          }}
-        />
-      ) : (
-        // Show main app for authenticated users
-        <AppNavigator />
-      )}
-    </ThemeProvider>
-  );
+  // ULTIMATE NUCLEAR OPTION: Render the appropriate navigator based on static auth state
+  if (isAuthenticated && onboardingCompleted) {
+    // Rendering main app navigator
+    return (
+      <ThemeProvider>
+        <AppWithFloatingAI />
+      </ThemeProvider>
+    );
+  } else if (isAuthenticated && !onboardingCompleted) {
+    // Rendering onboarding navigator
+    return (
+      <ThemeProvider>
+        <AuthNavigator onAuthSuccess={(user) => {
+          // console.log('🎉 User authenticated:', user.name);
+        }} />
+      </ThemeProvider>
+    );
+  } else {
+    // console.log('✅ Rendering auth navigator');
+    return (
+      <ThemeProvider>
+        <AuthNavigator onAuthSuccess={(user) => {
+          // console.log('🎉 User authenticated:', user.name);
+        }} />
+      </ThemeProvider>
+    );
+  }
 }

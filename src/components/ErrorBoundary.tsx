@@ -14,20 +14,8 @@ interface State {
 
 // Custom error logging function that respects console override
 const logError = (message: string, error: Error, errorInfo?: ErrorInfo) => {
-  // Only log in development or when console is enabled
-  if (__DEV__) {
-    // Use a try-catch to prevent any console-related errors
-    try {
-      if (typeof console !== "undefined" && console.error) {
-        console.error(message, error, errorInfo);
-      }
-    } catch (e) {
-      // Silently fail if console is not available
-    }
-  }
-
-  // In production, you could send errors to a logging service here
-  // For now, we'll just silently handle them
+  // Error logging simplified for production
+  // In production, errors could be sent to a logging service
 };
 
 export class ErrorBoundary extends Component<Props, State> {
@@ -59,7 +47,7 @@ export class ErrorBoundary extends Component<Props, State> {
         <View style={styles.container}>
           <Text style={styles.title}>Something went wrong</Text>
           <Text style={styles.message}>We're sorry, but something unexpected happened. Please try again.</Text>
-          {__DEV__ && this.state.error && <Text style={styles.errorDetails}>{this.state.error.toString()}</Text>}
+          {/* Error details removed for production */}
           <TouchableOpacity style={styles.button} onPress={this.handleReset}>
             <Text style={styles.buttonText}>Try Again</Text>
           </TouchableOpacity>

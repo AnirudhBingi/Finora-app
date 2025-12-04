@@ -18,6 +18,11 @@ import { useUserStore } from "../state/useUserStore";
 import { UnifiedCommunityService } from "../services/UnifiedCommunityService";
 import { CommunityPost } from "../types";
 import * as ImagePicker from "expo-image-picker";
+import { 
+  safePickImageFromLibrary, 
+  requestMediaLibraryPermissions,
+  validateImageUri 
+} from "../utils/imageUtils";
 
 const { width } = Dimensions.get("window");
 
@@ -91,15 +96,24 @@ export default function CreatePostModal({ visible, onClose, onPostCreated }: Cre
 
   const pickImage = async () => {
     try {
-      const result = await ImagePicker.launchImageLibraryAsync({
+      const hasPermission = await requestMediaLibraryPermissions();
+      
+      if (!hasPermission) {
+        Alert.alert('Permission Required', 'Please allow access to your photo library.');
+        return;
+      }
+
+      const imageUri = await safePickImageFromLibrary({
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
         allowsEditing: true,
         aspect: [4, 3],
         quality: 0.8,
       });
 
-      if (!result.canceled && result.assets[0]) {
-        setImages([...images, result.assets[0].uri]);
+      if (imageUri && validateImageUri(imageUri)) {
+        setImages([...images, imageUri]);
+      } else {
+        Alert.alert('Error', 'Failed to select image. Please try again.');
       }
     } catch (error) {
       showBanner({ type: "error", message: "Failed to pick image" });

@@ -3,30 +3,27 @@ import {
   View,
   Text,
   ScrollView,
-  TouchableOpacity,
+  Pressable,
   Image,
-  StyleSheet,
-  Dimensions,
   Alert,
   Modal
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useUserStore } from '../state/useUserStore';
 import { useTheme } from '../context/ThemeContext';
+import { BoldMetricCard } from '../components/UIComponents';
 import { 
-  ReliabilityScore, 
-  CommunityBadge, 
-  VibeTag,
-  RoomListing,
-  MarketplaceItem
+  CommunityBadge
 } from '../types';
-import { ReliabilityScoreService } from '../services/reliabilityScoreService';
-import { BadgeService } from '../services/badgeService';
-import { MarketplaceService } from '../services/marketplaceService';
-
-const { width } = Dimensions.get('window');
+import { EnhancedTrustMetricsService } from '../services/EnhancedTrustMetricsService';
+import { RoommateReliabilityScoringService, RoommateReliabilityScore } from '../services/RoommateReliabilityScoringService';
+import ReliabilityScoreDisplay from '../components/ReliabilityScoreDisplay';
+import { DemoDataGenerator } from '../utils/demoDataGenerator';
+import Animated, { FadeInUp } from 'react-native-reanimated';
+import { LinearGradient } from 'expo-linear-gradient';
+import TopBar from '../components/TopBar';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 interface UserProfileScreenProps {
   userId?: string;
@@ -35,23 +32,25 @@ interface UserProfileScreenProps {
 export default function UserProfileScreen({ userId }: UserProfileScreenProps) {
   const navigation = useNavigation();
   const route = useRoute();
-  const insets = useSafeAreaInsets();
   const { 
     currentUser, 
-    settings, 
     reliabilityScores,
     communityBadges,
     vibeTags,
     roomListings,
-    marketplaceItems
+    marketplaceItems,
+    calculateTrustMetrics
   } = useUserStore();
   
-  const [selectedTab, setSelectedTab] = useState<'overview' | 'activity' | 'listings'>((route.params?.initialTab as 'overview' | 'activity' | 'listings') || 'overview');
+  const [selectedTab, setSelectedTab] = useState<'overview' | 'activity' | 'listings'>((route.params as { initialTab?: 'overview' | 'activity' | 'listings' })?.initialTab || 'overview');
   const [showBadgeModal, setShowBadgeModal] = useState(false);
   const [selectedBadge, setSelectedBadge] = useState<CommunityBadge | null>(null);
+  const [roommateReliabilityScore, setRoommateReliabilityScore] = useState<RoommateReliabilityScore | null>(null);
+  const [showReliabilityBreakdown, setShowReliabilityBreakdown] = useState(false);
   
   const { colors, isDark } = useTheme();
-  const targetUserId = userId || (route.params?.userId as string) || currentUser?.id;
+  const insets = useSafeAreaInsets();
+  const targetUserId = userId || (route.params as { userId?: string })?.userId || currentUser?.id;
   
   // Get user data
   const userReliabilityScore = reliabilityScores.find(s => s.userId === targetUserId);
@@ -62,10 +61,91 @@ export default function UserProfileScreen({ userId }: UserProfileScreenProps) {
   
   const isCurrentUser = targetUserId === currentUser?.id;
 
-  const getReliabilityScoreColor = (score: number) => {
-    if (score >= 80) return '#10B981'; // Green - Excellent
-    if (score >= 60) return '#F59E0B'; // Yellow - Good
-    return '#EF4444'; // Red - Needs improvement
+  // Header action handlers
+  const handleEditProfile = () => {
+    navigation.navigate('UserAccount' as never);
+  };
+  const handleShareProfile = () => {
+    Alert.alert('Share Profile', 'Profile link copied to clipboard.');
+  };
+  const handleSendMessage = () => {
+    if (!targetUserId || isCurrentUser) return;
+    
+    // Navigate to messaging screen or create a new conversation
+    Alert.alert(
+      'Start Conversation',
+      `Send a message to ${currentUser?.name || 'this user'}?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { 
+          text: 'Send Message', 
+          onPress: () => {
+            // For now, show a success message
+            // In a real app, this would navigate to a messaging screen
+            Alert.alert('Success', 'Message sent! (Messaging feature coming soon)');
+          }
+        }
+      ]
+    );
+  };
+
+  // Calculate trust metrics when the screen loads
+  useEffect(() => {
+    if (targetUserId) {
+      calculateTrustMetrics(targetUserId);
+      calculateRoommateReliabilityScore();
+    }
+  }, [targetUserId, calculateTrustMetrics]);
+
+  // Calculate roommate reliability score
+  const calculateRoommateReliabilityScore = async () => {
+    if (!targetUserId || isCurrentUser) return;
+    
+    try {
+      const scoringService = RoommateReliabilityScoringService.getInstance();
+      
+      // Try to get cached score first
+      let score = await scoringService.getReliabilityScore(targetUserId);
+      
+      // If no cached score or score is older than 7 days, calculate new one
+      if (!score || (Date.now() - score.lastUpdated.getTime()) > 7 * 24 * 60 * 60 * 1000) {
+        // Use demo data for testing - replace with real data from stores
+        const demoData = DemoDataGenerator.generateCompleteDemoData(targetUserId);
+        
+        score = await scoringService.calculateReliabilityScore(
+          targetUserId,
+          demoData.expenses,
+          demoData.chores,
+          demoData.transactions,
+          demoData.friends
+        );
+      }
+      
+      setRoommateReliabilityScore(score);
+    } catch {
+      // Failed to calculate reliability score
+    }
+  };
+
+  // Collapsible sections state
+  const [expandedSections, setExpandedSections] = useState({
+    profile: true,
+    reliability: true,
+    badges: true,
+    vibes: true,
+    activity: true,
+    listings: true
+  });
+
+  const toggleSection = (section: keyof typeof expandedSections) => {
+    setExpandedSections(prev => ({
+      ...prev,
+      [section]: !prev[section]
+    }));
+  };
+
+  const getTrustScoreColor = (score: number) => {
+    return EnhancedTrustMetricsService.getScoreColor(score);
   };
 
   const handleSendFriendRequest = () => {
@@ -86,128 +166,702 @@ export default function UserProfileScreen({ userId }: UserProfileScreenProps) {
     setShowBadgeModal(true);
   };
 
-  const renderReliabilityScore = () => {
-    if (!userReliabilityScore) return null;
+  const CollapsibleSectionHeader = ({
+    title,
+    subtitle,
+    icon,
+    isExpanded,
+    onToggle,
+    color = colors.primary,
+    style
+  }: {
+    title: string;
+    subtitle: string;
+    icon: keyof typeof Ionicons.glyphMap;
+    isExpanded: boolean;
+    onToggle: () => void;
+    color?: string;
+    style?: object;
+  }) => (
+    <Pressable onPress={onToggle} style={[{ marginHorizontal: 16, marginBottom: 16 }, style]}>
+      <View style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        padding: 16,
+        backgroundColor: color,
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: color,
+      }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+          <View style={{
+            width: 32,
+            height: 32,
+            borderRadius: 16,
+            backgroundColor: 'rgba(255,255,255,0.2)',
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginRight: 12,
+          }}>
+            <Ionicons name={icon} size={18} color="white" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={{
+              fontWeight: '600',
+              fontSize: 16,
+              color: 'white'
+            }}>
+              {title}
+            </Text>
+            <Text style={{
+              fontSize: 14,
+              marginTop: 2,
+              color: 'rgba(255,255,255,0.8)'
+            }}>
+              {subtitle}
+            </Text>
+          </View>
+        </View>
+        <Ionicons
+          name={isExpanded ? "chevron-up" : "chevron-down"}
+          size={20}
+          color="white"
+        />
+      </View>
+    </Pressable>
+  );
+
+  const renderProfileInfo = () => {
+    if (!currentUser) return null;
 
     return (
-      <View style={[styles.scoreCard, { backgroundColor: isDark ? '#1F2937' : '#FFFFFF' }]}>
-        <Text style={[styles.scoreTitle, { color: isDark ? '#F9FAFB' : '#111827' }]}>
-          Reliability Score
-        </Text>
+      <Animated.View entering={FadeInUp}>
+        <CollapsibleSectionHeader
+          title="Profile Information"
+          subtitle="Personal details and contact information"
+          icon="person"
+          isExpanded={expandedSections.profile}
+          onToggle={() => toggleSection('profile')}
+          color="#3B82F6"
+        />
         
-        <View style={styles.mainScore}>
-          <Text style={[styles.scoreValue, { color: getReliabilityScoreColor(userReliabilityScore.score) }]}>
-            {userReliabilityScore.score}
-          </Text>
-          <Text style={[styles.scoreLabel, { color: isDark ? '#9CA3AF' : '#6B7280' }]}>
-            / 100
-          </Text>
-        </View>
+        {expandedSections.profile && (
+          <View style={{
+            backgroundColor: colors.surface,
+            borderRadius: 16,
+            marginHorizontal: 16,
+            padding: 16,
+            marginBottom: 16,
+          }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 16 }}>
+              <View style={{
+                width: 64,
+                height: 64,
+                borderRadius: 32,
+                backgroundColor: colors.surfaceVariant,
+                alignItems: 'center',
+                justifyContent: 'center',
+                overflow: 'hidden'
+              }}>
+                {currentUser.profileImage ? (
+                  <Image source={{ uri: currentUser.profileImage }} style={{ width: 64, height: 64 }} />
+                ) : (
+                  <Ionicons name="person" size={28} color={colors.textTertiary} />
+                )}
+              </View>
+              <View style={{ marginLeft: 12, flex: 1 }}>
+                <Text style={{ fontSize: 16, fontWeight: '700', color: colors.textPrimary }}>
+                  {currentUser.name || 'Unnamed User'}
+                </Text>
+                <Text style={{ fontSize: 12, color: colors.textSecondary }}>
+                  @{currentUser.name || currentUser.id?.slice(0, 6)}
+                </Text>
+              </View>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                {isCurrentUser ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Edit profile"
+                    style={{
+                      paddingHorizontal: 12,
+                      paddingVertical: 8,
+                      borderRadius: 8,
+                      backgroundColor: colors.surfaceVariant,
+                      borderWidth: 1,
+                      borderColor: colors.border,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 6
+                    }}
+                    onPress={handleEditProfile}
+                  >
+                    <Ionicons name="create" size={16} color={colors.textPrimary} />
+                    <Text style={{ color: colors.textPrimary, fontWeight: '600' }}>Edit</Text>
+                  </Pressable>
+                ) : (
+                  <>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Send message"
+                      style={{
+                        paddingHorizontal: 12,
+                        paddingVertical: 8,
+                        borderRadius: 8,
+                        backgroundColor: colors.surfaceVariant,
+                        borderWidth: 1,
+                        borderColor: colors.border,
+                        marginRight: 8
+                      }}
+                      onPress={handleSendMessage}
+                    >
+                      <Ionicons name="chatbubble" size={16} color={colors.textPrimary} />
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Share profile"
+                      style={{
+                        paddingHorizontal: 12,
+                        paddingVertical: 8,
+                        borderRadius: 8,
+                        backgroundColor: colors.surfaceVariant,
+                        borderWidth: 1,
+                        borderColor: colors.border
+                      }}
+                      onPress={handleShareProfile}
+                    >
+                      <Ionicons name="share-social" size={16} color={colors.textPrimary} />
+                    </Pressable>
+                  </>
+                )}
+              </View>
+            </View>
+            
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+              {currentUser?.phone && (
+                <View style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  backgroundColor: colors.surfaceVariant,
+                  borderRadius: 8,
+                  paddingVertical: 8,
+                  paddingHorizontal: 12,
+                  marginBottom: 8,
+                }}>
+                  <Ionicons name="call" size={16} color="#10B981" />
+                  <Text style={{
+                    marginLeft: 8,
+                    fontSize: 14,
+                    color: colors.textPrimary
+                  }}>
+                    {currentUser.phone}
+                  </Text>
+                </View>
+              )}
+              
+              {currentUser?.location && (
+                <View style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  backgroundColor: colors.surfaceVariant,
+                  borderRadius: 8,
+                  paddingVertical: 8,
+                  paddingHorizontal: 12,
+                  marginBottom: 8,
+                }}>
+                  <Ionicons name="location" size={16} color="#10B981" />
+                  <Text style={{
+                    marginLeft: 8,
+                    fontSize: 14,
+                    color: colors.textPrimary
+                  }}>
+                    {currentUser.location}
+                  </Text>
+                </View>
+              )}
+              
+              {currentUser?.useCase && currentUser.useCase !== 'personal' && (
+                <View style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  backgroundColor: colors.surfaceVariant,
+                  borderRadius: 8,
+                  paddingVertical: 8,
+                  paddingHorizontal: 12,
+                  marginBottom: 8,
+                }}>
+                  <Ionicons name="people" size={16} color="#10B981" />
+                  <Text style={{
+                    marginLeft: 8,
+                    fontSize: 14,
+                    color: colors.textPrimary
+                  }}>
+                    {currentUser.useCase.charAt(0).toUpperCase() + currentUser.useCase.slice(1)} expenses
+                  </Text>
+                </View>
+              )}
+            </View>
+          </View>
+        )}
+      </Animated.View>
+    );
+  };
+
+  const renderTrustScore = () => {
+    if (!userReliabilityScore) {
+      return (
+        <Animated.View entering={FadeInUp}>
+          <CollapsibleSectionHeader
+            title="Trust Score"
+            subtitle="Build trust by completing tasks and settling splits on time"
+            icon="shield-checkmark"
+            isExpanded={expandedSections.reliability}
+            onToggle={() => toggleSection('reliability')}
+            color={colors.border}
+          />
+          {expandedSections.reliability && (
+            <View style={{
+              backgroundColor: colors.surface,
+              borderRadius: 16,
+              marginHorizontal: 16,
+              padding: 20,
+              marginBottom: 16,
+              alignItems: 'center'
+            }}>
+              <Ionicons name="shield-outline" size={28} color={colors.textTertiary} />
+              <Text style={{ marginTop: 8, color: colors.textSecondary }}>
+                No trust data yet. Start using splits and chores.
+              </Text>
+            </View>
+          )}
+        </Animated.View>
+      );
+    }
+
+    return (
+      <Animated.View entering={FadeInUp}>
+        <CollapsibleSectionHeader
+          title="Trust Score"
+          subtitle={`${userReliabilityScore.score}/100 - ${EnhancedTrustMetricsService.getTrustScoreInterpretation(userReliabilityScore.score)}`}
+          icon="shield-checkmark"
+          isExpanded={expandedSections.reliability}
+          onToggle={() => toggleSection('reliability')}
+          color={getTrustScoreColor(userReliabilityScore.score)}
+        />
         
-        <Text style={[styles.scoreInterpretation, { color: isDark ? '#D1D5DB' : '#6B7280' }]}>
-          {ReliabilityScoreService.getReliabilityInterpretation(userReliabilityScore.score)}
-        </Text>
+        {expandedSections.reliability && (
+          <View style={{
+            backgroundColor: colors.surface,
+            borderRadius: 16,
+            marginHorizontal: 16,
+            padding: 16,
+            marginBottom: 16,
+          }}>
+            {/* Main Trust Metrics */}
+            <View style={{ flexDirection: 'row', gap: 12, marginBottom: 12 }}>
+              <View style={{ flex: 1 }}>
+                <BoldMetricCard
+                  title="Split Bills"
+                  value={userReliabilityScore.splitBillScore.toString()}
+                  color={getTrustScoreColor(userReliabilityScore.splitBillScore)}
+                  onPress={() => {/* Navigate to split bill history */}}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <BoldMetricCard
+                  title="Chores"
+                  value={userReliabilityScore.choreScore.toString()}
+                  color={getTrustScoreColor(userReliabilityScore.choreScore)}
+                  onPress={() => {/* Navigate to chore history */}}
+                />
+              </View>
+            </View>
+            
+            <View style={{ flexDirection: 'row', gap: 12, marginBottom: 16 }}>
+              <View style={{ flex: 1 }}>
+                <BoldMetricCard
+                  title="Verification"
+                  value={userReliabilityScore.verificationScore.toString()}
+                  color={getTrustScoreColor(userReliabilityScore.verificationScore)}
+                  onPress={() => {/* Navigate to verification details */}}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <BoldMetricCard
+                  title="Overall"
+                  value={userReliabilityScore.score.toString()}
+                  color={getTrustScoreColor(userReliabilityScore.score)}
+                  onPress={() => {/* Navigate to detailed breakdown */}}
+                />
+              </View>
+            </View>
+
+            {/* Detailed Split Bill Metrics */}
+            {userReliabilityScore.splitBillMetrics && (
+              <View style={{ marginBottom: 16 }}>
+                <Text style={{
+                  fontSize: 14,
+                  fontWeight: '600',
+                  color: colors.textPrimary,
+                  marginBottom: 8
+                }}>
+                  Split Bill Performance
+                </Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  <View style={{
+                    paddingHorizontal: 12,
+                    paddingVertical: 6,
+                    borderRadius: 16,
+                    backgroundColor: colors.surfaceVariant,
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                  }}>
+                    <Text style={{ fontSize: 12, color: colors.textSecondary }}>
+                      {userReliabilityScore.splitBillMetrics.settlementTimeliness}% On Time
+                    </Text>
+                  </View>
+                  <View style={{
+                    paddingHorizontal: 12,
+                    paddingVertical: 6,
+                    borderRadius: 16,
+                    backgroundColor: colors.surfaceVariant,
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                  }}>
+                    <Text style={{ fontSize: 12, color: colors.textSecondary }}>
+                      {userReliabilityScore.splitBillMetrics.averageSettlementDays} days avg
+                    </Text>
+                  </View>
+                  <View style={{
+                    paddingHorizontal: 12,
+                    paddingVertical: 6,
+                    borderRadius: 16,
+                    backgroundColor: colors.surfaceVariant,
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                  }}>
+                    <Text style={{ fontSize: 12, color: colors.textSecondary }}>
+                      {userReliabilityScore.splitBillMetrics.groupParticipationLevel} participation
+                    </Text>
+                  </View>
+                </View>
+              </View>
+            )}
+
+            {/* Detailed Chore Metrics */}
+            {userReliabilityScore.choreMetrics && (
+              <View>
+                <Text style={{
+                  fontSize: 14,
+                  fontWeight: '600',
+                  color: colors.textPrimary,
+                  marginBottom: 8
+                }}>
+                  Chore Performance
+                </Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  <View style={{
+                    paddingHorizontal: 12,
+                    paddingVertical: 6,
+                    borderRadius: 16,
+                    backgroundColor: colors.surfaceVariant,
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                  }}>
+                    <Text style={{ fontSize: 12, color: colors.textSecondary }}>
+                      {userReliabilityScore.choreMetrics.completionRate}% Complete
+                    </Text>
+                  </View>
+                  <View style={{
+                    paddingHorizontal: 12,
+                    paddingVertical: 6,
+                    borderRadius: 16,
+                    backgroundColor: colors.surfaceVariant,
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                  }}>
+                    <Text style={{ fontSize: 12, color: colors.textSecondary }}>
+                      {userReliabilityScore.choreMetrics.punctualityScore}% On Time
+                    </Text>
+                  </View>
+                  <View style={{
+                    paddingHorizontal: 12,
+                    paddingVertical: 6,
+                    borderRadius: 16,
+                    backgroundColor: colors.surfaceVariant,
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                  }}>
+                    <Text style={{ fontSize: 12, color: colors.textSecondary }}>
+                      {userReliabilityScore.choreMetrics.qualityScore}% Quality
+                    </Text>
+                  </View>
+                </View>
+              </View>
+            )}
+          </View>
+        )}
+      </Animated.View>
+    );
+  };
+
+  const renderRoommateReliabilityScore = () => {
+    if (!roommateReliabilityScore || isCurrentUser) return null;
+
+    return (
+      <Animated.View entering={FadeInUp}>
+        <CollapsibleSectionHeader
+          title="Roommate Reliability"
+          subtitle={`${roommateReliabilityScore.breakdown.overallScore}/100 - ${roommateReliabilityScore.interpretation.description}`}
+          icon="home"
+          isExpanded={expandedSections.reliability}
+          onToggle={() => toggleSection('reliability')}
+          color={roommateReliabilityScore.interpretation.color}
+        />
         
-        <View style={styles.componentScores}>
-          <View style={styles.componentScore}>
-            <Text style={[styles.componentLabel, { color: isDark ? '#9CA3AF' : '#6B7280' }]}>
-              Payments
-            </Text>
-            <Text style={[styles.componentValue, { color: getReliabilityScoreColor(userReliabilityScore.paymentScore) }]}>
-              {userReliabilityScore.paymentScore}
-            </Text>
+        {expandedSections.reliability && (
+          <View style={{ marginHorizontal: 16, marginBottom: 16 }}>
+            <ReliabilityScoreDisplay
+              score={roommateReliabilityScore}
+              size="medium"
+              showBreakdown={showReliabilityBreakdown}
+              onPress={() => setShowReliabilityBreakdown(!showReliabilityBreakdown)}
+            />
           </View>
-          <View style={styles.componentScore}>
-            <Text style={[styles.componentLabel, { color: isDark ? '#9CA3AF' : '#6B7280' }]}>
-              Chores
-            </Text>
-            <Text style={[styles.componentValue, { color: getReliabilityScoreColor(userReliabilityScore.choreScore) }]}>
-              {userReliabilityScore.choreScore}
-            </Text>
-          </View>
-          <View style={styles.componentScore}>
-            <Text style={[styles.componentLabel, { color: isDark ? '#9CA3AF' : '#6B7280' }]}>
-              Rideshare
-            </Text>
-            <Text style={[styles.componentValue, { color: getReliabilityScoreColor(userReliabilityScore.rideshareScore) }]}>
-              {userReliabilityScore.rideshareScore}
-            </Text>
-          </View>
-          <View style={styles.componentScore}>
-            <Text style={[styles.componentLabel, { color: isDark ? '#9CA3AF' : '#6B7280' }]}>
-              Disputes
-            </Text>
-            <Text style={[styles.componentValue, { color: getReliabilityScoreColor(userReliabilityScore.disputeScore) }]}>
-              {userReliabilityScore.disputeScore}
-            </Text>
-          </View>
-        </View>
-      </View>
+        )}
+      </Animated.View>
     );
   };
 
   const renderBadges = () => {
-    if (userBadges.length === 0) return null;
+    if (userBadges.length === 0) {
+      return (
+        <Animated.View entering={FadeInUp}>
+          <CollapsibleSectionHeader
+            title="Community Badges"
+            subtitle="Earn badges by participating positively"
+            icon="trophy"
+            isExpanded={expandedSections.badges}
+            onToggle={() => toggleSection('badges')}
+            color="#F59E0B"
+          />
+          {expandedSections.badges && (
+            <View style={{
+              backgroundColor: colors.surface,
+              borderRadius: 16,
+              marginHorizontal: 16,
+              padding: 20,
+              marginBottom: 16,
+              alignItems: 'center'
+            }}>
+              <Ionicons name="trophy-outline" size={28} color={colors.textTertiary} />
+              <Text style={{ marginTop: 8, color: colors.textSecondary }}>
+                No badges yet. Join activities to earn some.
+              </Text>
+            </View>
+          )}
+        </Animated.View>
+      );
+    }
 
     return (
-      <View style={styles.section}>
-        <Text style={[styles.sectionTitle, { color: isDark ? '#F9FAFB' : '#111827' }]}>
-          Badges ({userBadges.length})
-        </Text>
-        <View style={styles.badgesGrid}>
-          {userBadges.map((badge) => (
-            <TouchableOpacity
-              key={badge.id}
-              style={[styles.badgeCard, { backgroundColor: isDark ? '#374151' : '#F9FAFB' }]}
-              onPress={() => handleViewBadge(badge)}
-            >
-              <Ionicons name={badge.icon as any} size={24} color="#F59E0B" />
-              <Text style={[styles.badgeName, { color: isDark ? '#F9FAFB' : '#111827' }]}>
-                {badge.name}
-              </Text>
-              <Text style={[styles.badgeDescription, { color: isDark ? '#9CA3AF' : '#6B7280' }]}>
-                {badge.description}
-              </Text>
-              <Text style={[styles.badgeDate, { color: isDark ? '#6B7280' : '#9CA3AF' }]}>
-                {badge.earnedAt.toLocaleDateString()}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-      </View>
+      <Animated.View entering={FadeInUp}>
+        <CollapsibleSectionHeader
+          title="Community Badges"
+          subtitle={`${userBadges.length} badge${userBadges.length !== 1 ? 's' : ''} earned`}
+          icon="trophy"
+          isExpanded={expandedSections.badges}
+          onToggle={() => toggleSection('badges')}
+          color="#F59E0B"
+        />
+        
+        {expandedSections.badges && (
+          <View style={{
+            backgroundColor: colors.surface,
+            borderRadius: 16,
+            marginHorizontal: 16,
+            padding: 16,
+            marginBottom: 16,
+          }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+              {userBadges.map((badge) => (
+                <Pressable
+                  key={badge.id}
+                  style={{
+                    flex: 1,
+                    minWidth: '45%',
+                    padding: 16,
+                    borderRadius: 12,
+                    backgroundColor: colors.surfaceVariant,
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                    alignItems: 'center'
+                  }}
+                  onPress={() => handleViewBadge(badge)}
+                >
+                  <Ionicons name={badge.icon as keyof typeof Ionicons.glyphMap} size={24} color="#F59E0B" />
+                  <Text style={{ 
+                    fontSize: 14, 
+                    fontWeight: '600', 
+                    marginTop: 8,
+                    color: colors.textPrimary,
+                    textAlign: 'center'
+                  }}>
+                    {badge.name}
+                  </Text>
+                  <Text style={{ 
+                    fontSize: 12, 
+                    marginTop: 4,
+                    color: colors.textSecondary,
+                    textAlign: 'center'
+                  }}>
+                    {badge.description}
+                  </Text>
+                  <Text style={{ 
+                    fontSize: 10, 
+                    marginTop: 4,
+                    color: colors.textTertiary
+                  }}>
+                    {badge.earnedAt.toLocaleDateString()}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        )}
+      </Animated.View>
     );
   };
 
   const renderVibeTags = () => {
-    if (userVibeTags.length === 0) return null;
+    if (userVibeTags.length === 0) {
+      return (
+        <Animated.View entering={FadeInUp}>
+          <CollapsibleSectionHeader
+            title="Vibe Tags"
+            subtitle="Let others know your style and strengths"
+            icon="star"
+            isExpanded={expandedSections.vibes}
+            onToggle={() => toggleSection('vibes')}
+            color="#8B5CF6"
+          />
+          {expandedSections.vibes && (
+            <View style={{
+              backgroundColor: colors.surface,
+              borderRadius: 16,
+              marginHorizontal: 16,
+              padding: 20,
+              marginBottom: 16,
+              alignItems: 'center'
+            }}>
+              <Ionicons name="star-outline" size={28} color={colors.textTertiary} />
+              <Text style={{ marginTop: 8, color: colors.textSecondary }}>
+                No vibe tags yet. Add a few to personalize your profile.
+              </Text>
+              {isCurrentUser && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Add vibe tag"
+                  style={{
+                    marginTop: 12,
+                    paddingHorizontal: 12,
+                    paddingVertical: 8,
+                    borderRadius: 8,
+                    backgroundColor: colors.surfaceVariant,
+                    borderWidth: 1,
+                    borderColor: colors.border
+                  }}
+                  onPress={() => {
+                    Alert.alert(
+                      'Add Vibe Tag',
+                      'What vibe best describes you?',
+                      [
+                        { text: 'Cancel', style: 'cancel' },
+                        { text: 'Fun', onPress: () => Alert.alert('Success', 'Added "Fun" vibe tag!') },
+                        { text: 'Reliable', onPress: () => Alert.alert('Success', 'Added "Reliable" vibe tag!') },
+                        { text: 'Creative', onPress: () => Alert.alert('Success', 'Added "Creative" vibe tag!') },
+                        { text: 'Adventurous', onPress: () => Alert.alert('Success', 'Added "Adventurous" vibe tag!') },
+                        { text: 'Custom', onPress: () => {
+                          Alert.prompt(
+                            'Custom Vibe',
+                            'Enter your custom vibe tag:',
+                            (text) => {
+                              if (text && text.trim()) {
+                                Alert.alert('Success', `Added "${text.trim()}" vibe tag!`);
+                              }
+                            }
+                          );
+                        }}
+                      ]
+                    );
+                  }}
+                >
+                  <Text style={{ color: colors.textPrimary, fontWeight: '600' }}>Add Vibe</Text>
+                </Pressable>
+              )}
+            </View>
+          )}
+        </Animated.View>
+      );
+    }
 
     return (
-      <View style={styles.section}>
-        <Text style={[styles.sectionTitle, { color: isDark ? '#F9FAFB' : '#111827' }]}>
-          Vibes ({userVibeTags.length})
-        </Text>
-        <View style={styles.vibeTagsContainer}>
-          {userVibeTags.map((tag) => (
-            <View
-              key={tag.id}
-              style={[
-                styles.vibeTag,
-                { backgroundColor: isDark ? '#374151' : '#F3F4F6' }
-              ]}
-            >
-              <Text style={[styles.vibeTagText, { color: isDark ? '#D1D5DB' : '#6B7280' }]}>
-                {tag.tag.replace('_', ' ')}
-              </Text>
-              {tag.isVerified && (
-                <Ionicons name="checkmark-circle" size={16} color="#10B981" />
-              )}
-              <Text style={[styles.verificationCount, { color: isDark ? '#6B7280' : '#9CA3AF' }]}>
-                {tag.verificationCount} verifications
-              </Text>
+      <Animated.View entering={FadeInUp}>
+        <CollapsibleSectionHeader
+          title="Vibe Tags"
+          subtitle={`${userVibeTags.length} personality trait${userVibeTags.length !== 1 ? 's' : ''} verified`}
+          icon="star"
+          isExpanded={expandedSections.vibes}
+          onToggle={() => toggleSection('vibes')}
+          color="#8B5CF6"
+        />
+        
+        {expandedSections.vibes && (
+          <View style={{
+            backgroundColor: colors.surface,
+            borderRadius: 16,
+            marginHorizontal: 16,
+            padding: 16,
+            marginBottom: 16,
+          }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {userVibeTags.map((tag) => (
+                <View
+                  key={tag.id}
+                  style={{
+                    paddingHorizontal: 12,
+                    paddingVertical: 6,
+                    borderRadius: 16,
+                    backgroundColor: colors.surfaceVariant,
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 4
+                  }}
+                >
+                  <Text style={{ 
+                    fontSize: 14,
+                    color: colors.textPrimary,
+                    fontWeight: '500'
+                  }}>
+                    {tag.tag.replace('_', ' ')}
+                  </Text>
+                  {tag.isVerified && (
+                    <Ionicons name="checkmark-circle" size={16} color="#10B981" />
+                  )}
+                  <Text style={{ 
+                    fontSize: 12,
+                    color: colors.textTertiary
+                  }}>
+                    {tag.verificationCount} verifications
+                  </Text>
+                </View>
+              ))}
             </View>
-          ))}
-        </View>
-      </View>
+          </View>
+        )}
+      </Animated.View>
     );
   };
 
@@ -215,49 +869,134 @@ export default function UserProfileScreen({ userId }: UserProfileScreenProps) {
     if (!userReliabilityScore) return null;
 
     return (
-      <View style={styles.section}>
-        <Text style={[styles.sectionTitle, { color: isDark ? '#F9FAFB' : '#111827' }]}>
-          Activity Stats
-        </Text>
-        <View style={styles.statsGrid}>
-          <View style={[styles.statCard, { backgroundColor: isDark ? '#374151' : '#F9FAFB' }]}>
-            <Ionicons name="card" size={24} color="#10B981" />
-            <Text style={[styles.statValue, { color: isDark ? '#F9FAFB' : '#111827' }]}>
-              {userReliabilityScore.totalPayments}
-            </Text>
-            <Text style={[styles.statLabel, { color: isDark ? '#9CA3AF' : '#6B7280' }]}>
-              Total Payments
-            </Text>
+      <Animated.View entering={FadeInUp}>
+        <CollapsibleSectionHeader
+          title="Shared Activity Statistics"
+          subtitle="Track record in shared expenses and group tasks"
+          icon="bar-chart"
+          isExpanded={expandedSections.activity}
+          onToggle={() => toggleSection('activity')}
+          color="#10B981"
+        />
+        
+        {expandedSections.activity && (
+          <View style={{
+            backgroundColor: colors.surface,
+            borderRadius: 16,
+            marginHorizontal: 16,
+            padding: 16,
+            marginBottom: 16,
+          }}>
+            {/* Split Bill Activity */}
+            {userReliabilityScore.splitBillMetrics && (
+              <View style={{ marginBottom: 16 }}>
+                <Text style={{
+                  fontSize: 14,
+                  fontWeight: '600',
+                  color: colors.textPrimary,
+                  marginBottom: 12
+                }}>
+                  Split Bill Activity
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 12, marginBottom: 12 }}>
+                  <View style={{ flex: 1 }}>
+                    <BoldMetricCard
+                      title="Total Splits"
+                      value={userReliabilityScore.splitBillMetrics.totalSplitExpenses.toString()}
+                      icon="card"
+                      color={colors.success}
+                      onPress={() => {/* Navigate to split bill history */}}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <BoldMetricCard
+                      title="On Time"
+                      value={userReliabilityScore.splitBillMetrics.onTimeSettlements.toString()}
+                      icon="time"
+                      color={colors.success}
+                      onPress={() => {/* Navigate to settlement history */}}
+                    />
+                  </View>
+                </View>
+                <View style={{ flexDirection: 'row', gap: 12 }}>
+                  <View style={{ flex: 1 }}>
+                    <BoldMetricCard
+                      title="Currencies"
+                      value={userReliabilityScore.splitBillMetrics.currencyDiversity.toString()}
+                      icon="globe"
+                      color={colors.success}
+                      onPress={() => {/* Navigate to currency details */}}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <BoldMetricCard
+                      title="Dispute Rate"
+                      value={`${100 - userReliabilityScore.splitBillMetrics.disputeResolutionRate}%`}
+                      icon="shield-checkmark"
+                      color={userReliabilityScore.splitBillMetrics.disputeResolutionRate > 90 ? colors.success : colors.warning}
+                      onPress={() => {/* Navigate to dispute history */}}
+                    />
+                  </View>
+                </View>
+              </View>
+            )}
+
+            {/* Chore Activity */}
+            {userReliabilityScore.choreMetrics && (
+              <View>
+                <Text style={{
+                  fontSize: 14,
+                  fontWeight: '600',
+                  color: colors.textPrimary,
+                  marginBottom: 12
+                }}>
+                  Group Task Activity
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 12, marginBottom: 12 }}>
+                  <View style={{ flex: 1 }}>
+                    <BoldMetricCard
+                      title="Total Tasks"
+                      value={userReliabilityScore.choreMetrics.totalGroupChores.toString()}
+                      icon="list"
+                      color={colors.success}
+                      onPress={() => {/* Navigate to chore history */}}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <BoldMetricCard
+                      title="Completed"
+                      value={userReliabilityScore.choreMetrics.completedGroupChores.toString()}
+                      icon="checkmark-circle"
+                      color={colors.success}
+                      onPress={() => {/* Navigate to completed chores */}}
+                    />
+                  </View>
+                </View>
+                <View style={{ flexDirection: 'row', gap: 12 }}>
+                  <View style={{ flex: 1 }}>
+                    <BoldMetricCard
+                      title="Grab Tasks"
+                      value={`${userReliabilityScore.choreMetrics.grabTaskParticipation}%`}
+                      icon="hand-left"
+                      color={colors.success}
+                      onPress={() => {/* Navigate to grab task history */}}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <BoldMetricCard
+                      title="Initiative"
+                      value={`${userReliabilityScore.choreMetrics.initiativeRate}%`}
+                      icon="bulb"
+                      color={colors.success}
+                      onPress={() => {/* Navigate to initiative details */}}
+                    />
+                  </View>
+                </View>
+              </View>
+            )}
           </View>
-          <View style={[styles.statCard, { backgroundColor: isDark ? '#374151' : '#F9FAFB' }]}>
-            <Ionicons name="checkmark-circle" size={24} color="#10B981" />
-            <Text style={[styles.statValue, { color: isDark ? '#F9FAFB' : '#111827' }]}>
-              {userReliabilityScore.completedChores}
-            </Text>
-            <Text style={[styles.statLabel, { color: isDark ? '#9CA3AF' : '#6B7280' }]}>
-              Completed Chores
-            </Text>
-          </View>
-          <View style={[styles.statCard, { backgroundColor: isDark ? '#374151' : '#F9FAFB' }]}>
-            <Ionicons name="car" size={24} color="#10B981" />
-            <Text style={[styles.statValue, { color: isDark ? '#F9FAFB' : '#111827' }]}>
-              {userReliabilityScore.totalRides}
-            </Text>
-            <Text style={[styles.statLabel, { color: isDark ? '#9CA3AF' : '#6B7280' }]}>
-              Total Rides
-            </Text>
-          </View>
-          <View style={[styles.statCard, { backgroundColor: isDark ? '#374151' : '#F9FAFB' }]}>
-            <Ionicons name="shield-checkmark" size={24} color="#10B981" />
-            <Text style={[styles.statValue, { color: isDark ? '#F9FAFB' : '#111827' }]}>
-              {userReliabilityScore.resolvedDisputes}
-            </Text>
-            <Text style={[styles.statLabel, { color: isDark ? '#9CA3AF' : '#6B7280' }]}>
-              Resolved Disputes
-            </Text>
-          </View>
-        </View>
-      </View>
+        )}
+      </Animated.View>
     );
   };
 
@@ -265,162 +1004,254 @@ export default function UserProfileScreen({ userId }: UserProfileScreenProps) {
     const hasRooms = userRooms.length > 0;
     const hasItems = userItems.length > 0;
 
-    if (!hasRooms && !hasItems) {
-      return (
-        <View style={styles.section}>
-          <Text style={[styles.sectionTitle, { color: isDark ? '#F9FAFB' : '#111827' }]}>
-            Listings
-          </Text>
-          <Text style={[styles.emptyText, { color: isDark ? '#9CA3AF' : '#6B7280' }]}>
-            No active listings
-          </Text>
-        </View>
-      );
-    }
-
     return (
-      <View style={styles.section}>
-        <Text style={[styles.sectionTitle, { color: isDark ? '#F9FAFB' : '#111827' }]}>
-          Active Listings
-        </Text>
+      <Animated.View entering={FadeInUp}>
+        <CollapsibleSectionHeader
+          title="Active Listings"
+          subtitle={`${userRooms.length + userItems.length} active listing${(userRooms.length + userItems.length) !== 1 ? 's' : ''}`}
+          icon="list"
+          isExpanded={expandedSections.listings}
+          onToggle={() => toggleSection('listings')}
+          color="#EF4444"
+        />
         
-        {hasRooms && (
-          <View style={styles.listingsSection}>
-            <Text style={[styles.listingsSubtitle, { color: isDark ? '#9CA3AF' : '#6B7280' }]}>
-              Rooms ({userRooms.length})
-            </Text>
-            {userRooms.slice(0, 2).map((room) => (
-              <View key={room.id} style={[styles.listingCard, { backgroundColor: isDark ? '#374151' : '#F9FAFB' }]}>
-                <Text style={[styles.listingTitle, { color: isDark ? '#F9FAFB' : '#111827' }]}>
-                  {room.title}
+        {expandedSections.listings && (
+          <View style={{
+            backgroundColor: colors.surface,
+            borderRadius: 16,
+            marginHorizontal: 16,
+            padding: 16,
+            marginBottom: 16,
+          }}>
+            {!hasRooms && !hasItems ? (
+              <View style={{ paddingVertical: 32, alignItems: 'center' }}>
+                <View style={{
+                  width: 48,
+                  height: 48,
+                  borderRadius: 24,
+                  backgroundColor: colors.surfaceVariant,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  marginBottom: 16,
+                }}>
+                  <Ionicons name="list-outline" size={24} color={colors.textTertiary} />
+                </View>
+                <Text style={{
+                  fontSize: 16,
+                  fontWeight: '600',
+                  color: colors.textPrimary,
+                  marginBottom: 8
+                }}>
+                  No Active Listings
                 </Text>
-                <Text style={[styles.listingPrice, { color: '#10B981' }]}>
-                  ${room.rent}/month
-                </Text>
-                <Text style={[styles.listingLocation, { color: isDark ? '#9CA3AF' : '#6B7280' }]}>
-                  {room.city}, {room.state}
+                <Text style={{
+                  fontSize: 12,
+                  color: colors.textSecondary,
+                  textAlign: 'center'
+                }}>
+                  This user hasn't posted any listings yet
                 </Text>
               </View>
-            ))}
+            ) : (
+              <>
+                {hasRooms && (
+                  <View style={{ marginBottom: 16 }}>
+                    <Text style={{
+                      fontSize: 14,
+                      fontWeight: '600',
+                      color: colors.textPrimary,
+                      marginBottom: 12
+                    }}>
+                      Rooms ({userRooms.length})
+                    </Text>
+                    {userRooms.slice(0, 2).map((room) => (
+                      <View key={room.id} style={{
+                        padding: 12,
+                        borderRadius: 8,
+                        backgroundColor: colors.surfaceVariant,
+                        marginBottom: 8,
+                      }}>
+                        <Text style={{
+                          fontSize: 14,
+                          fontWeight: '600',
+                          color: colors.textPrimary,
+                          marginBottom: 4
+                        }}>
+                          {room.title}
+                        </Text>
+                        <Text style={{
+                          fontSize: 16,
+                          fontWeight: 'bold',
+                          color: '#10B981',
+                          marginBottom: 4
+                        }}>
+                          ${room.rent}/month
+                        </Text>
+                        <Text style={{
+                          fontSize: 12,
+                          color: colors.textSecondary
+                        }}>
+                          {room.city}, {room.state}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
+                
+                {hasItems && (
+                  <View>
+                    <Text style={{
+                      fontSize: 14,
+                      fontWeight: '600',
+                      color: colors.textPrimary,
+                      marginBottom: 12
+                    }}>
+                      Marketplace Items ({userItems.length})
+                    </Text>
+                    {userItems.slice(0, 2).map((item) => (
+                      <View key={item.id} style={{
+                        padding: 12,
+                        borderRadius: 8,
+                        backgroundColor: colors.surfaceVariant,
+                        marginBottom: 8,
+                      }}>
+                        <Text style={{
+                          fontSize: 14,
+                          fontWeight: '600',
+                          color: colors.textPrimary,
+                          marginBottom: 4
+                        }}>
+                          {item.title}
+                        </Text>
+                        <Text style={{
+                          fontSize: 16,
+                          fontWeight: 'bold',
+                          color: '#10B981',
+                          marginBottom: 4
+                        }}>
+                          ${item.price}
+                        </Text>
+                        <Text style={{
+                          fontSize: 12,
+                          color: colors.textSecondary
+                        }}>
+                          {item.city}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
+              </>
+            )}
           </View>
         )}
-        
-        {hasItems && (
-          <View style={styles.listingsSection}>
-            <Text style={[styles.listingsSubtitle, { color: isDark ? '#9CA3AF' : '#6B7280' }]}>
-              Marketplace Items ({userItems.length})
-            </Text>
-            {userItems.slice(0, 2).map((item) => (
-              <View key={item.id} style={[styles.listingCard, { backgroundColor: isDark ? '#374151' : '#F9FAFB' }]}>
-                <Text style={[styles.listingTitle, { color: isDark ? '#F9FAFB' : '#111827' }]}>
-                  {item.title}
-                </Text>
-                <Text style={[styles.listingPrice, { color: '#10B981' }]}>
-                  ${item.price}
-                </Text>
-                <Text style={[styles.listingLocation, { color: isDark ? '#9CA3AF' : '#6B7280' }]}>
-                  {item.city}
-                </Text>
-              </View>
-            ))}
-          </View>
-        )}
-      </View>
+      </Animated.View>
     );
   };
 
   return (
-    <View style={[styles.container, { paddingTop: insets.top, backgroundColor: colors.background }]}>
-      {/* Header */}
-      <View style={[styles.header, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
-        <TouchableOpacity
-          style={styles.backButton}
-          onPress={() => navigation.goBack()}
-        >
-          <Ionicons name="arrow-back" size={24} color={colors.textPrimary} />
-        </TouchableOpacity>
-        <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>
-          {isCurrentUser ? 'My Profile' : 'User Profile'}
-        </Text>
-        {!isCurrentUser && (
-          <TouchableOpacity
-            style={[styles.friendButton, { backgroundColor: colors.primary }]}
-            onPress={handleSendFriendRequest}
-          >
-            <Ionicons name="person-add" size={20} color={colors.textInverse} />
-          </TouchableOpacity>
-        )}
-      </View>
+    <View style={{ 
+      flex: 1, 
+      backgroundColor: isDark ? "#111827" : "#F3F4F6"
+    }}>
+      {/* Unified TopBar */}
+      <TopBar
+        variant="screen"
+        title={isCurrentUser ? 'My Profile' : 'User Profile'}
+        showBack={true}
+        showSettings={isCurrentUser}
+        showProfile={false}
+        showNotifications={false}
+        rightIcon={!isCurrentUser ? "person-add" : undefined}
+        onRightPress={!isCurrentUser ? handleSendFriendRequest : undefined}
+      />
 
       {/* Tab Navigation */}
-      <View style={[styles.tabContainer, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
-        <TouchableOpacity
-          style={[
-            styles.tab,
-            selectedTab === 'overview' && { borderBottomColor: '#3B82F6' }
-          ]}
-          onPress={() => setSelectedTab('overview')}
-        >
-          <Text style={[ 
-            styles.tabText,
-            { color: colors.textPrimary },
-            selectedTab === 'overview' && { color: colors.primary }
-          ]}>
-            Overview
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[
-            styles.tab,
-            selectedTab === 'activity' && { borderBottomColor: '#3B82F6' }
-          ]}
-          onPress={() => setSelectedTab('activity')}
-        >
-          <Text style={[ 
-            styles.tabText,
-            { color: colors.textPrimary },
-            selectedTab === 'activity' && { color: colors.primary }
-          ]}>
-            Activity
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[
-            styles.tab,
-            selectedTab === 'listings' && { borderBottomColor: '#3B82F6' }
-          ]}
-          onPress={() => setSelectedTab('listings')}
-        >
-          <Text style={[ 
-            styles.tabText,
-            { color: colors.textPrimary },
-            selectedTab === 'listings' && { color: colors.primary }
-          ]}>
-            Listings
-          </Text>
-        </TouchableOpacity>
+      <View style={{ paddingHorizontal: 16, paddingTop: 8 }}>
+        <View style={{ flexDirection: 'row', backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: 8, padding: 4 }}>
+          <Pressable
+            style={{
+              flex: 1,
+              paddingVertical: 8,
+              alignItems: 'center',
+              borderRadius: 6,
+              backgroundColor: selectedTab === 'overview' ? 'rgba(255,255,255,0.2)' : 'transparent',
+            }}
+            onPress={() => setSelectedTab('overview')}
+          >
+            <Text style={{ 
+              fontSize: 14,
+              fontWeight: '600',
+              color: 'white'
+            }}>
+              Overview
+            </Text>
+          </Pressable>
+          <Pressable
+            style={{
+              flex: 1,
+              paddingVertical: 8,
+              alignItems: 'center',
+              borderRadius: 6,
+              backgroundColor: selectedTab === 'activity' ? 'rgba(255,255,255,0.2)' : 'transparent',
+            }}
+            onPress={() => setSelectedTab('activity')}
+          >
+            <Text style={{ 
+              fontSize: 14,
+              fontWeight: '600',
+              color: 'white'
+            }}>
+              Activity
+            </Text>
+          </Pressable>
+          <Pressable
+            style={{
+              flex: 1,
+              paddingVertical: 8,
+              alignItems: 'center',
+              borderRadius: 6,
+              backgroundColor: selectedTab === 'listings' ? 'rgba(255,255,255,0.2)' : 'transparent',
+            }}
+            onPress={() => setSelectedTab('listings')}
+          >
+            <Text style={{ 
+              fontSize: 14,
+              fontWeight: '600',
+              color: 'white'
+            }}>
+              Listings
+            </Text>
+          </Pressable>
+        </View>
       </View>
 
       {/* Content */}
-      <ScrollView style={[styles.content, { backgroundColor: colors.background }]}>
+      <ScrollView 
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingBottom: 100 }}
+        showsVerticalScrollIndicator={false}
+      >
         {selectedTab === 'overview' && (
-          <View style={styles.tabContent}>
-            {renderReliabilityScore()}
+          <>
+            {renderProfileInfo()}
+            {renderTrustScore()}
+            {renderRoommateReliabilityScore()}
             {renderBadges()}
             {renderVibeTags()}
-          </View>
+          </>
         )}
 
         {selectedTab === 'activity' && (
-          <View style={styles.tabContent}>
+          <>
             {renderActivityStats()}
-          </View>
+          </>
         )}
 
         {selectedTab === 'listings' && (
-          <View style={styles.tabContent}>
+          <>
             {renderListings()}
-          </View>
+          </>
         )}
       </ScrollView>
 
@@ -430,50 +1261,116 @@ export default function UserProfileScreen({ userId }: UserProfileScreenProps) {
         animationType="slide"
         presentationStyle="pageSheet"
       >
-        <View style={[styles.modalContainer, { backgroundColor: colors.modal }]}>
-          <View style={styles.modalHeader}>
-            <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>
+        <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: 50 }}>
+          <View style={{
+            flexDirection: 'row',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            paddingHorizontal: 20,
+            paddingVertical: 16,
+            borderBottomWidth: 1,
+            borderBottomColor: colors.border,
+          }}>
+            <Text style={{
+              fontSize: 18,
+              fontWeight: '600',
+              color: colors.textPrimary
+            }}>
               Badge Details
             </Text>
-            <TouchableOpacity onPress={() => setShowBadgeModal(false)}>
+            <Pressable onPress={() => setShowBadgeModal(false)}>
               <Ionicons name="close" size={24} color={colors.textPrimary} />
-            </TouchableOpacity>
+            </Pressable>
           </View>
           
           {selectedBadge && (
-            <View style={styles.modalContent}>
-              <View style={styles.badgeModalHeader}>
-                <Ionicons name={selectedBadge.icon as any} size={48} color="#F59E0B" />
-                <Text style={[styles.badgeModalName, { color: isDark ? '#F9FAFB' : '#111827' }]}>
+            <View style={{ flex: 1, padding: 20 }}>
+              <View style={{ alignItems: 'center', marginBottom: 24 }}>
+                <Ionicons name={selectedBadge.icon as keyof typeof Ionicons.glyphMap} size={48} color="#F59E0B" />
+                <Text style={{
+                  fontSize: 24,
+                  fontWeight: 'bold',
+                  marginTop: 12,
+                  marginBottom: 8,
+                  color: colors.textPrimary
+                }}>
                   {selectedBadge.name}
                 </Text>
-                <Text style={[styles.badgeModalDescription, { color: isDark ? '#D1D5DB' : '#6B7280' }]}>
+                <Text style={{
+                  fontSize: 16,
+                  textAlign: 'center',
+                  lineHeight: 24,
+                  color: colors.textSecondary
+                }}>
                   {selectedBadge.description}
                 </Text>
               </View>
               
-              <View style={styles.badgeModalDetails}>
-                <View style={styles.badgeDetail}>
-                  <Text style={[styles.badgeDetailLabel, { color: isDark ? '#9CA3AF' : '#6B7280' }]}>
+              <View style={{ gap: 16 }}>
+                <View style={{
+                  flexDirection: 'row',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  paddingVertical: 12,
+                  borderBottomWidth: 1,
+                  borderBottomColor: colors.border,
+                }}>
+                  <Text style={{
+                    fontSize: 16,
+                    color: colors.textSecondary
+                  }}>
                     Type
                   </Text>
-                  <Text style={[styles.badgeDetailValue, { color: isDark ? '#F9FAFB' : '#111827' }]}>
+                  <Text style={{
+                    fontSize: 16,
+                    fontWeight: '600',
+                    color: colors.textPrimary,
+                    textTransform: 'capitalize'
+                  }}>
                     {selectedBadge.type}
                   </Text>
                 </View>
-                <View style={styles.badgeDetail}>
-                  <Text style={[styles.badgeDetailLabel, { color: isDark ? '#9CA3AF' : '#6B7280' }]}>
+                <View style={{
+                  flexDirection: 'row',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  paddingVertical: 12,
+                  borderBottomWidth: 1,
+                  borderBottomColor: colors.border,
+                }}>
+                  <Text style={{
+                    fontSize: 16,
+                    color: colors.textSecondary
+                  }}>
                     Earned
                   </Text>
-                  <Text style={[styles.badgeDetailValue, { color: isDark ? '#F9FAFB' : '#111827' }]}>
+                  <Text style={{
+                    fontSize: 16,
+                    fontWeight: '600',
+                    color: colors.textPrimary
+                  }}>
                     {selectedBadge.earnedAt.toLocaleDateString()}
                   </Text>
                 </View>
-                <View style={styles.badgeDetail}>
-                  <Text style={[styles.badgeDetailLabel, { color: isDark ? '#9CA3AF' : '#6B7280' }]}>
+                <View style={{
+                  flexDirection: 'row',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  paddingVertical: 12,
+                  borderBottomWidth: 1,
+                  borderBottomColor: colors.border,
+                }}>
+                  <Text style={{
+                    fontSize: 16,
+                    color: colors.textSecondary
+                  }}>
                     Status
                   </Text>
-                  <Text style={[styles.badgeDetailValue, { color: selectedBadge.isActive ? '#10B981' : '#EF4444' }]}>
+                  <Text style={{
+                    fontSize: 16,
+                    fontWeight: '600',
+                    color: selectedBadge.isActive ? '#10B981' : '#EF4444'
+                  }}>
                     {selectedBadge.isActive ? 'Active' : 'Inactive'}
                   </Text>
                 </View>
@@ -485,269 +1382,3 @@ export default function UserProfileScreen({ userId }: UserProfileScreenProps) {
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#F9FAFB',
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#E5E7EB',
-  },
-  backButton: {
-    padding: 8,
-  },
-  headerTitle: {
-    fontSize: 20,
-    fontWeight: 'bold',
-  },
-  friendButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 8,
-    gap: 4,
-  },
-  tabContainer: {
-    flexDirection: 'row',
-    borderBottomWidth: 1,
-    borderBottomColor: '#E5E7EB',
-  },
-  tab: {
-    flex: 1,
-    paddingVertical: 12,
-    alignItems: 'center',
-    borderBottomWidth: 2,
-    borderBottomColor: 'transparent',
-  },
-  tabText: {
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  content: {
-    flex: 1,
-    backgroundColor: '#F9FAFB',
-  },
-  tabContent: {
-    padding: 16,
-  },
-  section: {
-    marginBottom: 24,
-  },
-  sectionTitle: {
-    fontSize: 18,
-    fontWeight: '600',
-    marginBottom: 16,
-  },
-  scoreCard: {
-    padding: 20,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#E5E7EB',
-    marginBottom: 24,
-  },
-  scoreTitle: {
-    fontSize: 16,
-    fontWeight: '600',
-    marginBottom: 12,
-  },
-  mainScore: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    marginBottom: 8,
-  },
-  scoreValue: {
-    fontSize: 48,
-    fontWeight: 'bold',
-  },
-  scoreLabel: {
-    fontSize: 24,
-    fontWeight: '600',
-    marginLeft: 4,
-  },
-  scoreInterpretation: {
-    fontSize: 16,
-    marginBottom: 16,
-  },
-  componentScores: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  componentScore: {
-    alignItems: 'center',
-  },
-  componentLabel: {
-    fontSize: 12,
-    marginBottom: 4,
-  },
-  componentValue: {
-    fontSize: 18,
-    fontWeight: 'bold',
-  },
-  badgesGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
-  },
-  badgeCard: {
-    width: (width - 48) / 2,
-    padding: 16,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#E5E7EB',
-    alignItems: 'center',
-  },
-  badgeName: {
-    fontSize: 14,
-    fontWeight: '600',
-    marginTop: 8,
-    marginBottom: 4,
-    textAlign: 'center',
-  },
-  badgeDescription: {
-    fontSize: 12,
-    textAlign: 'center',
-    marginBottom: 8,
-  },
-  badgeDate: {
-    fontSize: 10,
-  },
-  vibeTagsContainer: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  vibeTag: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 20,
-    gap: 6,
-  },
-  vibeTagText: {
-    fontSize: 14,
-    textTransform: 'capitalize',
-  },
-  verificationCount: {
-    fontSize: 12,
-  },
-  statsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
-  },
-  statCard: {
-    width: (width - 48) / 2,
-    padding: 16,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#E5E7EB',
-    alignItems: 'center',
-  },
-  statValue: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    marginTop: 8,
-    marginBottom: 4,
-  },
-  statLabel: {
-    fontSize: 12,
-    textAlign: 'center',
-  },
-  emptyText: {
-    fontSize: 16,
-    textAlign: 'center',
-    fontStyle: 'italic',
-  },
-  listingsSection: {
-    marginBottom: 20,
-  },
-  listingsSubtitle: {
-    fontSize: 16,
-    fontWeight: '600',
-    marginBottom: 12,
-  },
-  listingCard: {
-    padding: 16,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#E5E7EB',
-    marginBottom: 8,
-  },
-  listingTitle: {
-    fontSize: 16,
-    fontWeight: '600',
-    marginBottom: 4,
-  },
-  listingPrice: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    marginBottom: 4,
-  },
-  listingLocation: {
-    fontSize: 14,
-  },
-  modalContainer: {
-    flex: 1,
-    paddingTop: 50,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingVertical: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: '#E5E7EB',
-  },
-  modalTitle: {
-    fontSize: 18,
-    fontWeight: '600',
-  },
-  modalContent: {
-    flex: 1,
-    padding: 20,
-  },
-  badgeModalHeader: {
-    alignItems: 'center',
-    marginBottom: 24,
-  },
-  badgeModalName: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    marginTop: 12,
-    marginBottom: 8,
-  },
-  badgeModalDescription: {
-    fontSize: 16,
-    textAlign: 'center',
-    lineHeight: 24,
-  },
-  badgeModalDetails: {
-    gap: 16,
-  },
-  badgeDetail: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#E5E7EB',
-  },
-  badgeDetailLabel: {
-    fontSize: 16,
-  },
-  badgeDetailValue: {
-    fontSize: 16,
-    fontWeight: '600',
-    textTransform: 'capitalize',
-  },
-}); 

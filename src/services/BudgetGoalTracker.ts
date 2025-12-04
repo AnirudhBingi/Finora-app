@@ -52,7 +52,21 @@ export class BudgetGoalTracker {
     if (!from || !to || from === to) return amount;
     const fromRate = this.FALLBACK_RATES[from] || 1;
     const toRate = this.FALLBACK_RATES[to] || 1;
-    return amount * (toRate / fromRate);
+    return Math.round((amount * (toRate / fromRate)) * 100) / 100; // Round to 2 decimal places
+  }
+
+  // Enhanced currency conversion with validation
+  private safeConvert(amount: number, from: string, to: string): number {
+    try {
+      if (typeof amount !== 'number' || isNaN(amount) || amount < 0) {
+        console.warn('Invalid amount for conversion:', amount);
+        return 0;
+      }
+      return this.convertSync(amount, from, to);
+    } catch (error) {
+      console.error('Currency conversion error:', error);
+      return amount; // Return original amount as fallback
+    }
   }
   
   // Track budget usage across all expense sources
@@ -77,7 +91,7 @@ export class BudgetGoalTracker {
       new Date(expense.date) <= budgetEndDate
     );
     
-    const personalSpent = relevantPersonalExpenses.reduce((sum, exp) => sum + this.convertSync(exp.amount, exp.currency, budget.currency), 0);
+    const personalSpent = relevantPersonalExpenses.reduce((sum, exp) => sum + this.safeConvert(exp.amount, exp.currency, budget.currency), 0);
     
     // Calculate split expenses where user participated (their share only)
     const relevantSplitExpenses = splitExpenses.filter(expense =>
@@ -91,7 +105,7 @@ export class BudgetGoalTracker {
     const splitExpenseSpent = relevantSplitExpenses.reduce((sum, expense) => {
       // Calculate user's share of the split expense
       const userShare = this.calculateUserShareOfExpense(expense, currentUserId);
-      return sum + this.convertSync(userShare, expense.currency, budget.currency);
+      return sum + this.safeConvert(userShare, expense.currency, budget.currency);
     }, 0);
     
     // Calculate settlements related to this category (money paid out)

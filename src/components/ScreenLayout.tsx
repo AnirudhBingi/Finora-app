@@ -3,7 +3,7 @@ import { View, ScrollView } from 'react-native';
 import { useUserStore } from '../state/useUserStore';
 import { useUIStore } from '../state/useUIStore';
 import { cn } from '../utils/cn';
-import TopBar, { HomeTopBar, ScreenTopBar, ModalTopBar } from './TopBar';
+import TopBar from './TopBar';
 import InlineBanner from './InlineBanner';
 import ConfirmModal from './ConfirmModal';
 
@@ -40,16 +40,7 @@ export default function ScreenLayout({
   const renderTopBar = () => {
     if (!showTopBar) return null;
 
-    switch (variant) {
-      case 'home':
-        return <HomeTopBar subtitle={subtitle} {...topBarProps} />;
-      case 'screen':
-        return <ScreenTopBar title={title} subtitle={subtitle} {...topBarProps} />;
-      case 'modal':
-        return <ModalTopBar title={title} {...topBarProps} />;
-      default:
-        return <TopBar {...topBarProps} />;
-    }
+    return <TopBar variant={variant} title={title} subtitle={subtitle} {...topBarProps} />;
   };
 
   const contentStyle = cn(

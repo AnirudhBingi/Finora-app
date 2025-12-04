@@ -1,8 +1,9 @@
 import { 
-  firestoreService, 
-  storageService, 
-  functionsService 
-} from './firebase';
+  firestore as firestoreService, 
+  storage as storageService, 
+  functions as functionsService
+} from '../lib/firebase';
+import { safeUploadImage, validateImageUri } from '../utils/imageUtils';
 import { 
   RoomListing, 
   RoommateSearch, 
@@ -220,8 +221,13 @@ export class MarketplaceService {
       if (itemData.photos && itemData.photos.length > 0) {
         photoUrls = await Promise.all(
           itemData.photos.map(async (photo, index) => {
+            // Validate image URI before processing
+            if (!validateImageUri(photo)) {
+              throw new Error(`Invalid image file at index ${index}. Please select a valid image file.`);
+            }
+            
             const fileName = `marketplace-items/${itemData.userId}/${Date.now()}_${index}.jpg`;
-            return await storageService.uploadFile(fileName, photo);
+            return await safeUploadImage(fileName, photo);
           })
         );
       }

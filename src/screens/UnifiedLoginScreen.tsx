@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -8,55 +8,162 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
-  ActivityIndicator,
   StatusBar,
-  StyleSheet
+  StyleSheet,
+  Animated,
+  Image
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useAuthStore } from '../state/useAuthStore';
+import * as ImagePicker from 'expo-image-picker';
+import { 
+  safePickImageFromLibrary, 
+  requestMediaLibraryPermissions,
+  validateImageUri 
+} from "../utils/imageUtils";
+import { useTheme, getSafeColor, getSafeColorWithAlpha } from '../context/ThemeContext';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { 
+  BoldCard,
+  BoldActionButton,
+  SectionHeader
+} from '../components/UIComponents';
+import FinoraLoadingCharacter from '../components/FinoraLoadingCharacter';
+import FinoraLoginCharacter from '../components/FinoraLoginCharacter';
+import PostSignupWelcomeModal from '../components/PostSignupWelcomeModal';
+import ProfileCompletionWizard from '../components/ProfileCompletionWizard';
+import { useNavigation } from '@react-navigation/native';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { RootStackParamList } from '../types';
+
+// Removed unused dimensions
 
 interface LoginScreenProps {
-  onAuthSuccess: (user: any) => void;
+  onAuthSuccess?: (user: any) => void;
 }
 
-type AuthMode = 'signin' | 'signup' | 'forgot';
+type AuthMode = 'signin' | 'signup' | 'forgot' | 'phone' | 'social';
 
 export default function UnifiedLoginScreen({ onAuthSuccess }: LoginScreenProps) {
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const [authMode, setAuthMode] = useState<AuthMode>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  // Minimal extra signup fields (kept lightweight)
+  const [residenceCountry, setResidenceCountry] = useState('');
+  const [hasHomeCountry, setHasHomeCountry] = useState(false);
+  const [homeCountry, setHomeCountry] = useState('');
+  const [verificationCode, setVerificationCode] = useState('');
+  const [profileImage, setProfileImage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [errors, setErrors] = useState<{[key: string]: string}>({});
+  const [showPhoneVerification, setShowPhoneVerification] = useState(false);
+  const [focusedField, setFocusedField] = useState<string | null>(null);
+  const [characterState, setCharacterState] = useState<'idle' | 'focus' | 'success' | 'error' | 'loading'>('idle');
+  const [rememberEmailOnly, setRememberEmailOnly] = useState(true);
+  const [showWelcomeWizard, setShowWelcomeWizard] = useState(false);
+  const [showProfileWizard, setShowProfileWizard] = useState(false);
+  const [newUserName, setNewUserName] = useState('');
+  const [newUserId, setNewUserId] = useState('');
+  
+  // Animation values
+  const fadeAnim = useState(new Animated.Value(0))[0];
+  const slideAnim = useState(new Animated.Value(50))[0];
+  const scaleAnim = useState(new Animated.Value(0.9))[0];
 
-  const { signIn, signUp, signInAsGuest, resetPassword } = useAuthStore();
+  const { signIn, signUp, resetPassword, setAutoLogin, saveCredentials, currentUser } = useAuthStore();
+  const { colors, isDark } = useTheme();
+  const [staySignedIn, setStaySignedIn] = useState(true);
 
-  console.log('🎯 UnifiedLoginScreen rendering in mode:', authMode);
+  // Refs for return-key navigation
+  const emailRef = useRef<TextInput>(null);
+  const passwordRef = useRef<TextInput>(null);
+  const nameRef = useRef<TextInput>(null);
+  const confirmPasswordRef = useRef<TextInput>(null);
 
-  // Form validation
+  // Load remembered email on mount
+  useEffect(() => {
+    (async () => {
+      try {
+        const saved = await AsyncStorage.getItem('LOGIN_SAVED_EMAIL');
+        if (saved) {
+          setEmail(saved);
+          setRememberEmailOnly(true);
+        }
+      } catch {}
+    })();
+  }, []);
+
+  // UnifiedLoginScreen rendering
+
+  useEffect(() => {
+    // Animate in when component mounts
+    Animated.parallel([
+      Animated.timing(fadeAnim, {
+        toValue: 1,
+        duration: 800,
+        useNativeDriver: true,
+      }),
+      Animated.timing(slideAnim, {
+        toValue: 0,
+        duration: 800,
+        useNativeDriver: true,
+      }),
+      Animated.timing(scaleAnim, {
+        toValue: 1,
+        duration: 600,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, []);
+
+  // Update character state based on focus and loading
+  useEffect(() => {
+    if (focusedField) {
+      setCharacterState('focus');
+    } else if (loading) {
+      setCharacterState('loading');
+    } else if (Object.keys(errors).length > 0) {
+      setCharacterState('error');
+    } else {
+      setCharacterState('idle');
+    }
+  }, [focusedField, loading, errors]);
+
+  // Enhanced form validation
   const validateForm = (): boolean => {
     const newErrors: {[key: string]: string} = {};
 
-    if (!email.trim()) {
-      newErrors.email = 'Email is required';
-    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      newErrors.email = 'Invalid email format';
-    }
+    if (authMode === 'signup' || authMode === 'signin') {
+      if (!email.trim()) {
+        newErrors.email = 'Email is required';
+      } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        newErrors.email = 'Invalid email format';
+      }
 
-    if (authMode !== 'forgot') {
       if (!password.trim()) {
         newErrors.password = 'Password is required';
       } else if (password.length < 6) {
         newErrors.password = 'Password must be at least 6 characters';
+      } else if (authMode === 'signup') {
+        // Enhanced password validation for signup
+        const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/;
+        if (!passwordRegex.test(password)) {
+          newErrors.password = 'Password must contain at least one uppercase letter, one lowercase letter, and one number';
+        }
       }
 
       if (authMode === 'signup') {
         if (!name.trim()) {
           newErrors.name = 'Name is required';
+        } else if (name.trim().length < 2) {
+          newErrors.name = 'Name must be at least 2 characters';
         }
         if (password !== confirmPassword) {
           newErrors.confirmPassword = 'Passwords do not match';
@@ -64,276 +171,613 @@ export default function UnifiedLoginScreen({ onAuthSuccess }: LoginScreenProps) 
       }
     }
 
+    if (authMode === 'phone') {
+      if (!phone.trim()) {
+        newErrors.phone = 'Phone number is required';
+      } else if (!/^\+?[\d\s\-\(\)]+$/.test(phone)) {
+        newErrors.phone = 'Invalid phone number format';
+      }
+      if (!verificationCode.trim() && showPhoneVerification) {
+        newErrors.verificationCode = 'Verification code is required';
+      }
+    }
+
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
 
-  const handleAuth = async () => {
+  // Enhanced authentication methods
+  const handleEmailAuth = async () => {
     if (!validateForm()) return;
+    
+    // Only show loading after validation passes and we're about to make API calls
     setLoading(true);
+    
     try {
-      let result;
-      
+      let result: any;
       if (authMode === 'signin') {
         result = await signIn(email, password);
-      } else if (authMode === 'signup') {
-        result = await signUp(email, password, name);
-      } else if (authMode === 'forgot') {
-        result = await resetPassword(email);
-        if (result.success) {
-          Alert.alert('Success', 'Password reset email sent. Please check your inbox.');
-          setAuthMode('signin');
-        }
-        setLoading(false);
-        return;
-      }
-
-      if (result?.success && result.user) {
-        onAuthSuccess(result.user);
       } else {
-        setErrors({ general: result?.error || 'Authentication failed' });
+        result = await signUp(email, password, name, {
+          profileImage
+        });
+      }
+      
+      if (result.success && result.user) {
+        // Persist session preference
+        try {
+          await setAutoLogin(staySignedIn);
+          if (staySignedIn) {
+            await saveCredentials(email, password, true);
+          } else if (rememberEmailOnly) {
+            await AsyncStorage.setItem('LOGIN_SAVED_EMAIL', email);
+          } else {
+            await AsyncStorage.removeItem('LOGIN_SAVED_EMAIL');
+          }
+        } catch {}
+        setCharacterState('success');
+        
+        // For new signups, show welcome wizard
+        if (authMode === 'signup') {
+          setNewUserName(result.user.name || name);
+          setNewUserId(result.user.id);
+          setShowWelcomeWizard(true);
+        } else {
+          // For existing users signing in, proceed directly
+          setTimeout(() => {
+            if (onAuthSuccess) {
+              onAuthSuccess(result.user);
+            }
+          }, 1000);
+        }
+      } else {
+        setCharacterState('error');
+        Alert.alert('Authentication Error', result.error || 'Authentication failed');
       }
     } catch (error) {
-      setErrors({ general: 'An unexpected error occurred' });
+      Alert.alert('Error', 'An unexpected error occurred');
     } finally {
       setLoading(false);
     }
   };
 
-  const handleQuickDemo = async () => {
+  // Phone and Social auth methods removed - will be implemented in future releases
+
+  const handleForgotPassword = async () => {
+    if (!email.trim()) {
+      setErrors({ email: 'Email is required for password reset' });
+      return;
+    }
+    
     setLoading(true);
     try {
-      const result = await signInAsGuest();
-      if (result.success && result.user) {
-        onAuthSuccess(result.user);
+      const result = await resetPassword(email);
+      if (result.success) {
+        Alert.alert('Success', 'Password reset email sent!');
+        setAuthMode('signin');
       } else {
-        setErrors({ general: result?.error || 'Demo sign in failed' });
+        Alert.alert('Error', result.error || 'Failed to send reset email');
       }
     } catch (error) {
-      setErrors({ general: 'Demo sign in failed' });
+      Alert.alert('Error', 'Failed to send password reset email');
     } finally {
       setLoading(false);
     }
   };
 
-  const clearErrors = () => setErrors({});
+  const pickImage = async () => {
+    const hasPermission = await requestMediaLibraryPermissions();
+    
+    if (!hasPermission) {
+      Alert.alert('Permission Required', 'Please allow access to your photo library.');
+      return;
+    }
 
-  const renderForm = () => {
+    const imageUri = await safePickImageFromLibrary({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.8,
+    });
+
+    if (imageUri && validateImageUri(imageUri)) {
+      setProfileImage(imageUri);
+    } else {
+      Alert.alert('Error', 'Failed to select image. Please try again.');
+    }
+  };
+
+  const renderAuthForm = () => {
     switch (authMode) {
       case 'signin':
         return (
-          <>
-            <TextInput
-              style={styles.input}
-              placeholder="Email"
-              value={email}
-              onChangeText={(text) => { setEmail(text); clearErrors(); }}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              autoCorrect={false}
+          <View style={styles.formContainer}>
+            <SectionHeader
+              title="Welcome Back"
+              subtitle="Sign in to your account"
+              icon="person-circle"
+              style={{ marginBottom: 24 }}
             />
-            {errors.email && <Text style={styles.errorText}>{errors.email}</Text>}
             
-            <View style={styles.passwordContainer}>
-              <TextInput
-                style={[styles.input, styles.passwordInput]}
-                placeholder="Password"
-                value={password}
-                onChangeText={(text) => { setPassword(text); clearErrors(); }}
-                secureTextEntry={!showPassword}
-                autoCapitalize="none"
-              />
-              <TouchableOpacity
-                style={styles.eyeButton}
-                onPress={() => setShowPassword(!showPassword)}
-              >
-                <Ionicons 
-                  name={showPassword ? 'eye-off' : 'eye'} 
-                  size={20} 
-                  color="#6B7280" 
+            {/* Email Input */}
+            <View style={styles.inputGroup}>
+              <View style={[
+                styles.inputWrapper,
+                { backgroundColor: colors.surface, borderColor: colors.border }
+              ]}>
+                <Ionicons name="mail" size={20} color={colors.textSecondary} style={styles.inputIcon} />
+                <TextInput
+                  style={[styles.input, { color: colors.textPrimary }]}
+                  placeholder="Email address"
+                  placeholderTextColor={colors.textTertiary}
+                  value={email}
+                  onChangeText={setEmail}
+                  onFocus={() => setFocusedField('email')}
+                  onBlur={() => setFocusedField(null)}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  ref={emailRef}
+                  returnKeyType="next"
+                  onSubmitEditing={() => passwordRef.current?.focus()}
                 />
+              </View>
+              {errors.email && <Text style={[styles.errorText, { color: colors.error }]}>{errors.email}</Text>}
+            </View>
+
+            {/* Password Input */}
+            <View style={styles.inputGroup}>
+              <View style={[
+                styles.inputWrapper,
+                { backgroundColor: colors.surface, borderColor: colors.border }
+              ]}>
+                <Ionicons name="lock-closed" size={20} color={colors.textSecondary} style={styles.inputIcon} />
+                <TextInput
+                  style={[styles.input, { color: colors.textPrimary }]}
+                  placeholder="Password"
+                  placeholderTextColor={colors.textTertiary}
+                  value={password}
+                  onChangeText={setPassword}
+                  onFocus={() => setFocusedField('password')}
+                  onBlur={() => setFocusedField(null)}
+                  secureTextEntry={!showPassword}
+                  autoCapitalize="none"
+                  ref={passwordRef}
+                  returnKeyType="go"
+                  onSubmitEditing={handleEmailAuth}
+                />
+                <TouchableOpacity onPress={() => setShowPassword(!showPassword)}>
+                  <Ionicons 
+                    name={showPassword ? "eye-off" : "eye"} 
+                    size={20} 
+                    color={colors.textSecondary} 
+                  />
+                </TouchableOpacity>
+              </View>
+              {errors.password && <Text style={[styles.errorText, { color: colors.error }]}>{errors.password}</Text>}
+            </View>
+
+            {/* Stay signed in */}
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }}>
+              <TouchableOpacity onPress={() => setStaySignedIn(!staySignedIn)} style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <Ionicons name={staySignedIn ? 'checkbox' : 'square-outline'} size={18} color={getSafeColor(colors.primary)} />
+                <Text style={{ marginLeft: 8, color: colors.textSecondary, fontSize: 13 }}>Stay signed in</Text>
+              </TouchableOpacity>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+              <TouchableOpacity onPress={() => setRememberEmailOnly(!rememberEmailOnly)} style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <Ionicons name={rememberEmailOnly ? 'checkbox' : 'square-outline'} size={18} color={getSafeColor(colors.primary)} />
+                <Text style={{ marginLeft: 6, color: colors.textSecondary, fontSize: 13 }}>Remember email</Text>
               </TouchableOpacity>
             </View>
-            {errors.password && <Text style={styles.errorText}>{errors.password}</Text>}
-          </>
+            </View>
+
+            {/* Action Buttons - Compact & Aligned */}
+            <View style={styles.actionButtonsContainer}>
+              <BoldActionButton
+                title="Sign In"
+                icon="log-in"
+                variant="primary"
+                size="small"
+                onPress={handleEmailAuth}
+                style={styles.primaryActionButton}
+              />
+              
+              <TouchableOpacity 
+                onPress={handleForgotPassword}
+                style={styles.forgotPasswordButton}
+              >
+                <Text style={[styles.forgotPasswordText, { color: getSafeColor(colors.primary) }]}>
+                  Forgot Password?
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
         );
 
       case 'signup':
         return (
-          <>
-            <TextInput
-              style={styles.input}
-              placeholder="Full Name"
-              value={name}
-              onChangeText={(text) => { setName(text); clearErrors(); }}
-              autoCapitalize="words"
+          <View style={styles.formContainer}>
+            <SectionHeader
+              title="Create Account"
+              subtitle="Finances, Split expenses, build communities"
+              icon="person-add"
+              style={{ marginBottom: 24 }}
             />
-            {errors.name && <Text style={styles.errorText}>{errors.name}</Text>}
             
-            <TextInput
-              style={styles.input}
-              placeholder="Email"
-              value={email}
-              onChangeText={(text) => { setEmail(text); clearErrors(); }}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-            {errors.email && <Text style={styles.errorText}>{errors.email}</Text>}
-            
-            <View style={styles.passwordContainer}>
-              <TextInput
-                style={[styles.input, styles.passwordInput]}
-                placeholder="Password"
-                value={password}
-                onChangeText={(text) => { setPassword(text); clearErrors(); }}
-                secureTextEntry={!showPassword}
-                autoCapitalize="none"
-              />
-              <TouchableOpacity
-                style={styles.eyeButton}
-                onPress={() => setShowPassword(!showPassword)}
-              >
-                <Ionicons 
-                  name={showPassword ? 'eye-off' : 'eye'} 
-                  size={20} 
-                  color="#6B7280" 
-                />
+            {/* Profile Image */}
+            <View style={styles.profileImageContainer}>
+              <TouchableOpacity onPress={pickImage} style={[
+                styles.profileImageButton,
+                { borderColor: getSafeColorWithAlpha(colors.primary, '30') }
+              ]}>
+                {profileImage ? (
+                  <Image source={{ uri: profileImage }} style={styles.profileImage} />
+                ) : (
+                  <View style={[styles.profileImagePlaceholder, { backgroundColor: getSafeColorWithAlpha(colors.primary, '20') }]}>
+                    <Ionicons name="camera" size={32} color={getSafeColor(colors.primary)} />
+                  </View>
+                )}
+                {/* Camera overlay only shows when no profile image */}
+                {!profileImage && (
+                  <View style={[styles.cameraOverlay, { backgroundColor: getSafeColor(colors.primary) }]}>
+                    <Ionicons name="camera" size={16} color="white" />
+                  </View>
+                )}
               </TouchableOpacity>
             </View>
-            {errors.password && <Text style={styles.errorText}>{errors.password}</Text>}
-            
-            <TextInput
-              style={styles.input}
-              placeholder="Confirm Password"
-              value={confirmPassword}
-              onChangeText={(text) => { setConfirmPassword(text); clearErrors(); }}
-              secureTextEntry={!showPassword}
-              autoCapitalize="none"
+
+            {/* Name Input */}
+            <BoldCard
+              color={colors.surface}
+              style={styles.inputContainer}
+            >
+              <View style={[
+                styles.inputWrapper,
+                { 
+                  backgroundColor: colors.surfaceVariant,
+                  borderColor: colors.border 
+                }
+              ]}>
+                <Ionicons name="person" size={20} color={colors.textSecondary} style={styles.inputIcon} />
+                <TextInput
+                  style={[styles.input, { color: colors.textPrimary }]}
+                  placeholder="Full name"
+                  placeholderTextColor={colors.textTertiary}
+                  value={name}
+                  onChangeText={setName}
+                  onFocus={() => setFocusedField('name')}
+                  onBlur={() => setFocusedField(null)}
+                  autoCapitalize="words"
+                  ref={nameRef}
+                  returnKeyType="next"
+                  onSubmitEditing={() => emailRef.current?.focus()}
+                />
+              </View>
+              {errors.name && <Text style={[styles.errorText, { color: colors.error }]}>{errors.name}</Text>}
+            </BoldCard>
+
+            {/* Email Input */}
+            <BoldCard
+              color={colors.surface}
+              style={styles.inputContainer}
+            >
+              <View style={[
+                styles.inputWrapper,
+                { 
+                  backgroundColor: colors.surfaceVariant,
+                  borderColor: colors.border 
+                }
+              ]}>
+                <Ionicons name="mail" size={20} color={colors.textSecondary} style={styles.inputIcon} />
+                <TextInput
+                  style={[styles.input, { color: colors.textPrimary }]}
+                  placeholder="Email address"
+                  placeholderTextColor={colors.textTertiary}
+                  value={email}
+                  onChangeText={setEmail}
+                  onFocus={() => setFocusedField('email')}
+                  onBlur={() => setFocusedField(null)}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                />
+              </View>
+              {errors.email && <Text style={[styles.errorText, { color: colors.error }]}>{errors.email}</Text>}
+            </BoldCard>
+
+            {/* Password Inputs */}
+            <BoldCard
+              color={colors.surface}
+              style={styles.inputContainer}
+            >
+              <View style={[
+                styles.inputWrapper,
+                { 
+                  backgroundColor: colors.surfaceVariant,
+                  borderColor: colors.border 
+                }
+              ]}>
+                <Ionicons name="lock-closed" size={20} color={colors.textSecondary} style={styles.inputIcon} />
+                <TextInput
+                  style={[styles.input, { color: colors.textPrimary }]}
+                  placeholder="Password"
+                  placeholderTextColor={colors.textTertiary}
+                  value={password}
+                  onChangeText={setPassword}
+                  onFocus={() => setFocusedField('password')}
+                  onBlur={() => setFocusedField(null)}
+                  secureTextEntry={!showPassword}
+                  autoCapitalize="none"
+                  ref={passwordRef}
+                  returnKeyType="next"
+                  onSubmitEditing={() => confirmPasswordRef.current?.focus()}
+                />
+                <TouchableOpacity onPress={() => setShowPassword(!showPassword)}>
+                  <Ionicons 
+                    name={showPassword ? "eye-off" : "eye"} 
+                    size={20} 
+                    color={colors.textSecondary} 
+                  />
+                </TouchableOpacity>
+              </View>
+              {errors.password && <Text style={[styles.errorText, { color: colors.error }]}>{errors.password}</Text>}
+            </BoldCard>
+
+            <BoldCard
+              color={colors.surface}
+              style={styles.inputContainer}
+            >
+              <View style={[
+                styles.inputWrapper,
+                { 
+                  backgroundColor: colors.surfaceVariant,
+                  borderColor: colors.border 
+                }
+              ]}>
+                <Ionicons name="lock-closed" size={20} color={colors.textSecondary} style={styles.inputIcon} />
+                <TextInput
+                  style={[styles.input, { color: colors.textPrimary }]}
+                  placeholder="Confirm password"
+                  placeholderTextColor={colors.textTertiary}
+                  value={confirmPassword}
+                  onChangeText={setConfirmPassword}
+                  onFocus={() => setFocusedField('confirmPassword')}
+                  onBlur={() => setFocusedField(null)}
+                  secureTextEntry={!showConfirmPassword}
+                  autoCapitalize="none"
+                  ref={confirmPasswordRef}
+                  returnKeyType="go"
+                  onSubmitEditing={handleEmailAuth}
+                />
+                <TouchableOpacity onPress={() => setShowConfirmPassword(!showConfirmPassword)}>
+                  <Ionicons 
+                    name={showConfirmPassword ? "eye-off" : "eye"} 
+                    size={20} 
+                    color={colors.textSecondary} 
+                  />
+                </TouchableOpacity>
+              </View>
+              {errors.confirmPassword && <Text style={[styles.errorText, { color: colors.error }]}>{errors.confirmPassword}</Text>}
+            </BoldCard>
+
+            {/* Money Basics (kept minimal) */}
+            <SectionHeader
+              title="Money Basics"
+              subtitle="Set your local context"
+              icon="cash"
+              variant="minimal"
+              style={{ marginBottom: 8, marginTop: 8 }}
             />
-            {errors.confirmPassword && <Text style={styles.errorText}>{errors.confirmPassword}</Text>}
-          </>
+
+            {/* Residence Country */}
+            <View style={styles.inputGroup}>
+              <View style={[
+                styles.inputWrapper,
+                { backgroundColor: colors.surface, borderColor: colors.border }
+              ]}>
+                <Ionicons name="flag" size={20} color={colors.textSecondary} style={styles.inputIcon} />
+                <TextInput
+                  style={[styles.input, { color: colors.textPrimary }]}
+                  placeholder="Country of residence"
+                  placeholderTextColor={colors.textTertiary}
+                  value={residenceCountry}
+                  onChangeText={setResidenceCountry}
+                  onFocus={() => setFocusedField('residenceCountry')}
+                  onBlur={() => setFocusedField(null)}
+                  autoCapitalize="words"
+                  returnKeyType="next"
+                  onSubmitEditing={() => setHasHomeCountry(true)}
+                />
+              </View>
+            </View>
+
+            {/* Home Country Toggle + Optional Field */}
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+              <TouchableOpacity onPress={() => setHasHomeCountry(!hasHomeCountry)} style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <Ionicons name={hasHomeCountry ? 'checkbox' : 'square-outline'} size={18} color={getSafeColor(colors.primary)} />
+                <Text style={{ marginLeft: 8, color: colors.textSecondary, fontSize: 13 }}>I also have a different Home country</Text>
+              </TouchableOpacity>
+            </View>
+
+            {hasHomeCountry && (
+              <View style={styles.inputGroup}>
+                <View style={[
+                  styles.inputWrapper,
+                  { backgroundColor: colors.surface, borderColor: colors.border }
+                ]}>
+                  <Ionicons name="earth" size={20} color={colors.textSecondary} style={styles.inputIcon} />
+                  <TextInput
+                    style={[styles.input, { color: colors.textPrimary }]}
+                    placeholder="Home country (optional)"
+                    placeholderTextColor={colors.textTertiary}
+                    value={homeCountry}
+                    onChangeText={setHomeCountry}
+                    onFocus={() => setFocusedField('homeCountry')}
+                    onBlur={() => setFocusedField(null)}
+                    autoCapitalize="words"
+                    returnKeyType="go"
+                    onSubmitEditing={handleEmailAuth}
+                  />
+                </View>
+              </View>
+            )}
+
+            {/* Action Button */}
+            <View style={styles.createAccountContainer}>
+              <BoldActionButton
+                title="Create Account"
+                icon="rocket"
+                variant="success"
+                size="small"
+                onPress={handleEmailAuth}
+                style={styles.createAccountButton}
+              />
+            </View>
+          </View>
         );
 
-      case 'forgot':
-        return (
-          <>
-            <TextInput
-              style={styles.input}
-              placeholder="Email"
-              value={email}
-              onChangeText={(text) => { setEmail(text); clearErrors(); }}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-            {errors.email && <Text style={styles.errorText}>{errors.email}</Text>}
-          </>
-        );
+      default:
+        return null;
     }
   };
 
+  // Social auth UI removed - will be implemented in future releases
+
   return (
-    <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="light-content" />
+    <SafeAreaView style={[styles.container, { backgroundColor: colors.background, paddingTop: 0 }]}>
+      <StatusBar barStyle={isDark ? "light-content" : "dark-content"} />
       
-      <LinearGradient
-        colors={['#667eea', '#764ba2']}
-        style={styles.gradient}
+      <KeyboardAvoidingView 
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={styles.keyboardView}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={styles.keyboardView}
+        <ScrollView 
+          contentContainerStyle={styles.scrollContainer}
+          showsVerticalScrollIndicator={false}
         >
-          <ScrollView 
-            contentContainerStyle={styles.scrollContent}
-            showsVerticalScrollIndicator={false}
-          >
-            {/* Header */}
-            <View style={styles.header}>
-              <Text style={styles.title}>BillChop</Text>
-              <Text style={styles.subtitle}>
-                {authMode === 'signin' && 'Welcome back!'}
-                {authMode === 'signup' && 'Create your account'}
-                {authMode === 'forgot' && 'Reset your password'}
-              </Text>
-            </View>
+          {/* Header with Animated Finora Character */}
+          <View style={styles.header}>
+            <FinoraLoginCharacter
+              state={characterState}
+              size="medium"
+              showText={true}
+            />
+          </View>
 
-            {/* Form */}
-            <View style={styles.form}>
-              {renderForm()}
-              
-              {errors.general && (
-                <Text style={styles.errorText}>{errors.general}</Text>
-              )}
-
-              {/* Action Button */}
+          {/* Auth Mode Tabs - Clean & Professional */}
+          <View style={styles.tabSection}>
+            <View style={[
+              styles.tabContainer,
+              { 
+                backgroundColor: colors.surfaceVariant,
+                borderColor: colors.border 
+              }
+            ]}>
               <TouchableOpacity
-                style={[styles.actionButton, loading && styles.actionButtonDisabled]}
-                onPress={handleAuth}
-                disabled={loading}
+                style={[
+                  styles.tab,
+                  authMode === 'signin' && [
+                    styles.activeTab,
+                    { backgroundColor: getSafeColor(colors.primary) }
+                  ]
+                ]}
+                onPress={() => setAuthMode('signin')}
               >
-                {loading ? (
-                  <ActivityIndicator color="#FFFFFF" />
-                ) : (
-                  <Text style={styles.actionButtonText}>
-                    {authMode === 'signin' && 'Sign In'}
-                    {authMode === 'signup' && 'Create Account'}
-                    {authMode === 'forgot' && 'Send Reset Email'}
-                  </Text>
-                )}
+                <Text style={[
+                  styles.tabText,
+                  { color: authMode === 'signin' ? 'white' : colors.textSecondary }
+                ]}>
+                  Sign In
+                </Text>
               </TouchableOpacity>
-
-              {/* Demo Button */}
-              {authMode === 'signin' && (
-                <TouchableOpacity
-                  style={styles.demoButton}
-                  onPress={handleQuickDemo}
-                  disabled={loading}
-                >
-                  <Text style={styles.demoButtonText}>Try Demo</Text>
-                </TouchableOpacity>
-              )}
-
-              {/* Mode Switcher */}
-              <View style={styles.modeSwitcher}>
-                {authMode === 'signin' ? (
-                  <>
-                    <Text style={styles.modeText}>Don't have an account? </Text>
-                    <TouchableOpacity onPress={() => setAuthMode('signup')}>
-                      <Text style={styles.modeLink}>Sign Up</Text>
-                    </TouchableOpacity>
-                  </>
-                ) : authMode === 'signup' ? (
-                  <>
-                    <Text style={styles.modeText}>Already have an account? </Text>
-                    <TouchableOpacity onPress={() => setAuthMode('signin')}>
-                      <Text style={styles.modeLink}>Sign In</Text>
-                    </TouchableOpacity>
-                  </>
-                ) : (
-                  <>
-                    <Text style={styles.modeText}>Remember your password? </Text>
-                    <TouchableOpacity onPress={() => setAuthMode('signin')}>
-                      <Text style={styles.modeLink}>Sign In</Text>
-                    </TouchableOpacity>
-                  </>
-                )}
-              </View>
-
-              {/* Forgot Password */}
-              {authMode === 'signin' && (
-                <TouchableOpacity
-                  style={styles.forgotButton}
-                  onPress={() => setAuthMode('forgot')}
-                >
-                  <Text style={styles.forgotButtonText}>Forgot Password?</Text>
-                </TouchableOpacity>
-              )}
+              
+              <TouchableOpacity
+                style={[
+                  styles.tab,
+                  authMode === 'signup' && [
+                    styles.activeTab,
+                    { backgroundColor: getSafeColor(colors.primary) }
+                  ]
+                ]}
+                onPress={() => setAuthMode('signup')}
+              >
+                <Text style={[
+                  styles.tabText,
+                  { color: authMode === 'signup' ? 'white' : colors.textSecondary }
+                ]}>
+                  Sign Up
+                </Text>
+              </TouchableOpacity>
             </View>
-          </ScrollView>
-        </KeyboardAvoidingView>
-      </LinearGradient>
+            
+            {/* Alternative Auth Methods - Removed unimplemented options */}
+            {/* Phone and Social auth will be added in future releases */}
+          </View>
+
+          {/* Auth Forms */}
+          {renderAuthForm()}
+
+          {/* Loading Overlay */}
+          {loading && (
+            <View style={styles.loadingOverlay}>
+              <FinoraLoadingCharacter 
+                size="medium" 
+                showText={false}
+              />
+            </View>
+          )}
+        </ScrollView>
+      </KeyboardAvoidingView>
+
+      {/* Post-Signup Welcome Modal */}
+      <PostSignupWelcomeModal
+        visible={showWelcomeWizard}
+        userName={newUserName}
+        onComplete={() => {
+          setShowWelcomeWizard(false);
+          // Show profile completion wizard after welcome wizard
+          setShowProfileWizard(true);
+        }}
+        onSkip={() => {
+          setShowWelcomeWizard(false);
+          // Still show profile wizard - currency selection is critical
+          setShowProfileWizard(true);
+        }}
+        onNavigateToUserGuide={() => {
+          setShowWelcomeWizard(false);
+          navigation.navigate('UserGuide');
+        }}
+        onNavigateToChecklist={() => {
+          setShowWelcomeWizard(false);
+          navigation.navigate('OnboardingChecklist');
+        }}
+        onAddFirstFriend={() => {
+          setShowWelcomeWizard(false);
+          setShowProfileWizard(true); // Show profile wizard first
+        }}
+        onCreateFirstExpense={() => {
+          setShowWelcomeWizard(false);
+          setShowProfileWizard(true); // Show profile wizard first
+        }}
+      />
+
+      {/* Profile Completion Wizard */}
+      <ProfileCompletionWizard
+        visible={showProfileWizard}
+        userId={newUserId}
+        userName={newUserName}
+        onComplete={() => {
+          setShowProfileWizard(false);
+          // Navigate to main app
+          if (onAuthSuccess && currentUser) {
+            onAuthSuccess(currentUser);
+          }
+        }}
+        onSkip={() => {
+          setShowProfileWizard(false);
+          if (onAuthSuccess && currentUser) {
+            onAuthSuccess(currentUser);
+          }
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -342,124 +786,202 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  gradient: {
-    flex: 1,
-  },
   keyboardView: {
     flex: 1,
   },
-  scrollContent: {
+  scrollContainer: {
     flexGrow: 1,
     justifyContent: 'center',
-    paddingHorizontal: 24,
-    paddingVertical: 40,
+    paddingHorizontal: 20,
+    paddingVertical: 10,
   },
   header: {
     alignItems: 'center',
-    marginBottom: 40,
+    marginBottom: 24,
+    paddingVertical: 10,
+    paddingTop: 10,
   },
-  title: {
-    fontSize: 32,
-    fontWeight: 'bold',
-    color: '#FFFFFF',
-    marginBottom: 8,
+  logoContainer: {
+    marginBottom: 10,
   },
-  subtitle: {
-    fontSize: 16,
-    color: '#E5E7EB',
-    textAlign: 'center',
-  },
-  form: {
-    backgroundColor: 'rgba(255, 255, 255, 0.95)',
-    borderRadius: 16,
-    padding: 24,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 12,
-    elevation: 8,
-  },
-  input: {
-    backgroundColor: '#F9FAFB',
-    borderWidth: 1,
-    borderColor: '#E5E7EB',
-    borderRadius: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    fontSize: 16,
-    marginBottom: 16,
-    color: '#111827',
-  },
-  passwordContainer: {
-    position: 'relative',
-    marginBottom: 16,
-  },
-  passwordInput: {
-    marginBottom: 0,
-    paddingRight: 50,
-  },
-  eyeButton: {
-    position: 'absolute',
-    right: 16,
-    top: 12,
-    padding: 4,
-  },
-  actionButton: {
-    backgroundColor: '#3B82F6',
-    borderRadius: 8,
-    paddingVertical: 16,
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  actionButtonDisabled: {
-    backgroundColor: '#9CA3AF',
-  },
-  actionButtonText: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  demoButton: {
-    backgroundColor: 'transparent',
-    borderWidth: 1,
-    borderColor: '#3B82F6',
-    borderRadius: 8,
-    paddingVertical: 16,
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  demoButtonText: {
-    color: '#3B82F6',
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  modeSwitcher: {
-    flexDirection: 'row',
+  logoGradient: {
+    width: 100,
+    height: 100,
+    borderRadius: 50,
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  appName: {
+    fontSize: 32,
+    fontWeight: 'bold',
+    textAlign: 'center',
+    marginBottom: 5,
+  },
+  appTagline: {
+    fontSize: 18,
+    textAlign: 'center',
+  },
+  tabSection: {
+    marginBottom: 32,
+  },
+  tabContainer: {
+    flexDirection: 'row',
+    borderRadius: 16,
     marginBottom: 16,
+    overflow: 'hidden',
+    borderWidth: 1,
   },
-  modeText: {
-    color: '#6B7280',
-    fontSize: 14,
+  tab: {
+    flex: 1,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 12,
   },
-  modeLink: {
-    color: '#3B82F6',
+  activeTab: {
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.15,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  tabText: {
     fontSize: 14,
     fontWeight: '600',
+    letterSpacing: 0.2,
   },
-  forgotButton: {
+  alternativeAuthRow: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  alternativeAuthButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    borderWidth: 1,
+    gap: 8,
+    minHeight: 44,
+  },
+  alternativeAuthText: {
+    fontSize: 15,
+    fontWeight: '500',
+    letterSpacing: 0.2,
+  },
+  formContainer: {
+    backgroundColor: 'transparent',
+    paddingHorizontal: 0,
+    paddingVertical: 0,
+    marginBottom: 20,
+  },
+  actionButtonsContainer: {
+    marginTop: 20,
+    gap: 12,
+  },
+  primaryActionButton: {
+    marginBottom: 8,
+  },
+  createAccountContainer: {
+    marginTop: 20,
     alignItems: 'center',
   },
-  forgotButtonText: {
-    color: '#6B7280',
+  createAccountButton: {
+    maxWidth: 280,
+    alignSelf: 'center',
+  },
+  inputContainer: {
+    marginBottom: 20, // Increased spacing
+  },
+  inputGroup: {
+    marginBottom: 16,
+  },
+  inputWrapper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderWidth: 1,
+  },
+  input: {
+    flex: 1,
     fontSize: 14,
-    textDecorationLine: 'underline',
+    paddingVertical: 0,
+  },
+  inputIcon: {
+    marginRight: 12, // Increased spacing
   },
   errorText: {
-    color: '#EF4444',
-    fontSize: 14,
-    marginBottom: 16,
-    textAlign: 'center',
+    fontSize: 12,
+    marginTop: 6, // Increased spacing
+    marginLeft: 4, // Add left margin for alignment
+  },
+  buttonContainer: {
+    marginTop: 32,
+    marginBottom: 24,
+    marginHorizontal: 16, // Reduced margins to fit buttons properly
+  },
+  buttonRow: {
+    flexDirection: 'row',
+    gap: 12, // Reduced gap to fit buttons better
+  },
+  buttonWrapper: {
+    flex: 1, // Each button takes equal space
+  },
+  profileImageContainer: {
+    alignItems: 'center',
+    marginBottom: 20,
+  },
+  profileImageButton: {
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    overflow: 'hidden',
+    borderWidth: 3,
+  },
+  profileImage: {
+    width: '100%',
+    height: '100%',
+  },
+  profileImagePlaceholder: {
+    width: '100%',
+    height: '100%',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  cameraOverlay: {
+    position: 'absolute',
+    bottom: 0,
+    right: 0,
+    borderRadius: 15,
+    width: 30,
+    height: 30,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  socialContainer: {
+    marginTop: 20,
+  },
+  socialButtons: {
+    // Add any specific styles for social buttons if needed
+  },
+  loadingOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0, 0, 0, 0.7)', // Dark overlay for dark mode
+    zIndex: 1,
+  },
+  loadingText: {
+    marginTop: 10,
+    fontSize: 18,
   },
 });

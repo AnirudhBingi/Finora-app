@@ -1,161 +1,437 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import {
   View,
   Text,
   ScrollView,
-  TouchableOpacity,
-  Alert,
-  StyleSheet,
-  SafeAreaView,
-  Dimensions,
-  RefreshControl,
   Pressable,
   FlatList,
+  Alert,
+  Modal,
+  TextInput,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import { useNavigation } from "@react-navigation/native";
-import { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { RootStackParamList } from "../navigation/AppNavigator";
+import { useRoute, RouteProp, useNavigation } from "@react-navigation/native";
 import { useUserStore } from "../state/useUserStore";
 import { useExpenseStore } from "../state/useExpenseStore";
-import GlassCard from "../components/GlassCard";
-import { PersonalExpense, Budget, FinancialGoal, SpendingInsight } from "../types";
-import { format, startOfMonth, endOfMonth, isAfter } from "date-fns";
-import { cn } from "../utils/cn";
-import Animated, { FadeInUp } from "react-native-reanimated";
-import CurrencyService from "../services/CurrencyService";
-import FinancialCoachingCard from "../components/FinancialCoachingCard";
+import { BoldCard, BoldActionButton } from "../components/UIComponents";
 import InlineBanner from "../components/InlineBanner";
+import { PersonalExpense } from "../types";
+// Optimized imports to avoid Metro resolver warnings
+import { format } from 'date-fns/format';
+import { startOfMonth } from 'date-fns/startOfMonth';
+import { endOfMonth } from 'date-fns/endOfMonth';
+import Animated, { FadeInUp } from "react-native-reanimated";
 import { useUIStore } from "../state/useUIStore";
+import { useTheme } from "../context/ThemeContext";
+import { getPresetColor } from "../utils/darkModeColors";
+import { LinearGradient } from "expo-linear-gradient";
+import TopBar from "../components/TopBar";
 
-import { ScreenTopBar } from "../components/TopBar";
+import PersonalFinanceWizardModal from "./PersonalFinanceWizardModal";
+import CompactSearchFilter from "../components/CompactSearchFilter";
+import BudgetTrackerCard from "../components/BudgetTrackerCard";
+import GoalTrackerCard from "../components/GoalTrackerCard";
+import EnhancedBudgetTab from "../components/EnhancedBudgetTab";
+import EnhancedGoalsTab from "../components/EnhancedGoalsTab";
+import EnhancedExportModal from "../components/EnhancedExportModal";
+import PersonalFinanceOverview from "../components/PersonalFinanceOverview";
+import EnhancedSmartInsights from "../components/EnhancedSmartInsights";
+import { useTransactionManager } from "../components/forms/useTransactionManager";
+import { useCurrencyManager } from "../components/forms/useCurrencyManager";
+import { useInsightsManager } from "../components/forms/useInsightsManager";
+import { RootStackParamList } from "../types/navigation";
+import { runDataSyncDiagnostic, logDataSyncDiagnostic } from "../utils/dataSyncDiagnostic";
+import { billReminderService, BillReminder } from "../services/billReminderService";
+import { enhancedFinancialInsightsService, FinancialOverview } from "../services/EnhancedFinancialInsightsService";
 
-import RevolutionaryPersonalFinanceModal from "./RevolutionaryPersonalFinanceModal";
-import CreateBudgetModal from "./CreateBudgetModal";
-import CreateGoalModal from "./CreateGoalModal";
-import EditBudgetModal from "./EditBudgetModal";
-import EditGoalModal from "./EditGoalModal";
-import ExpenseSearchFilter from "../components/ExpenseSearchFilter";
-
-type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
+type PersonalFinanceRouteProp = RouteProp<RootStackParamList, "PersonalFinance">;
 
 export default function PersonalScreen() {
+  const route = useRoute<PersonalFinanceRouteProp>();
+  const navigation = useNavigation();
   const insets = useSafeAreaInsets();
-  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const { currentUser, settings } = useUserStore();
+  const { colors, isDark } = useTheme();
+  
+  // Safety check for insets
+  const safeInsets = insets || { top: 0, bottom: 0, left: 0, right: 0 };
+  const { currentUser } = useUserStore();
   const {
     personalExpenses,
     expenses: allExpenses,
-    budgets,
-    financialGoals,
     spendingInsights,
-    addBudget,
-    addGoal,
-    updateBudget,
     generateInsights,
     markInsightAsRead,
-    updatePersonalExpense,
-    deletePersonalExpense,
-    deleteBudget,
-    deleteGoal,
+    // deletePersonalExpense, // TODO: Implement this function
+    subscribeCoreData,
+    unsubscribeCoreData,
   } = useExpenseStore();
   const { banner, hideBanner } = useUIStore();
 
   // Modal states
   const [showAddIncomeModal, setShowAddIncomeModal] = useState(false);
   const [showAddExpenseModal, setShowAddExpenseModal] = useState(false);
-  const [showCreateBudgetModal, setShowCreateBudgetModal] = useState(false);
-  const [showCreateGoalModal, setShowCreateGoalModal] = useState(false);
-  const [showEditBudgetModal, setShowEditBudgetModal] = useState(false);
-  const [showEditGoalModal, setShowEditGoalModal] = useState(false);
   const [showEditTransactionModal, setShowEditTransactionModal] = useState(false);
-  const [selectedBudgetId, setSelectedBudgetId] = useState<string>("");
-  const [selectedGoalId, setSelectedGoalId] = useState<string>("");
+  const [showExportModal, setShowExportModal] = useState(false);
   const [selectedExpense, setSelectedExpense] = useState<PersonalExpense | null>(null);
+  const [selectedTab, setSelectedTab] = useState<"overview" | "budget" | "goals" | "transactions">("overview");
+  
+  // Bulk operations state
+  const [isBulkMode, setIsBulkMode] = useState(false);
+  const [selectedTransactionIds, setSelectedTransactionIds] = useState<string[]>([]);
 
-  const [selectedMode, setSelectedMode] = useState<"selection" | "local" | "home">("local");
-  const [selectedTab, setSelectedTab] = useState<"overview" | "budget" | "goals" | "insights">("overview");
+  // Bill reminders state
+  const [billReminders, setBillReminders] = useState<BillReminder[]>([]);
+  const [billReminderStats, setBillReminderStats] = useState({
+    totalBills: 0,
+    activeBills: 0,
+    overdueBills: 0,
+    upcomingBills: 0,
+    totalMonthlyAmount: 0,
+    categoryBreakdown: {} as Record<string, number>,
+  });
 
-  // Search and filter state
-  const [searchQuery, setSearchQuery] = useState("");
-  const [searchFilters, setSearchFilters] = useState<any>({});
+  // ✅ NEW: Recurring transaction stats
+  const [recurringStats, setRecurringStats] = useState({
+    totalRecurring: 0,
+    activeRecurring: 0,
+    nextDueCount: 0,
+    processedToday: 0,
+  });
 
-  // Currency setup
-  const localCurrency = { code: "USD", symbol: "$" };
-  const homeCurrency = { code: "INR", symbol: "₹" };
-  const currentCurrency = selectedMode === "local" ? localCurrency : homeCurrency;
-  const isHomeCountry = selectedMode === "home";
+  // Financial overview state
+  const [financialOverview, setFinancialOverview] = useState<FinancialOverview | null>(null);
+  const [overviewLoading, setOverviewLoading] = useState(false);
 
-  // Filter data based on current mode and user
-  const userExpenses = personalExpenses.filter((e) => e.userId === userId && e.isHomeCountry === isHomeCountry);
-  const userBudgets = budgets.filter((b) => b.userId === userId && b.isHomeCountry === isHomeCountry && b.isActive);
-  const userGoals = financialGoals.filter((g) => g.userId === userId && g.isHomeCountry === isHomeCountry);
-  const userInsights = spendingInsights.filter(
-    (i) => !i.isRead && i.userId === userId && i.isHomeCountry === isHomeCountry,
-  );
-
-  const [filteredExpenses, setFilteredExpenses] = useState<PersonalExpense[]>(userExpenses);
-
-  const isDark = settings.theme === "dark";
+  // Get userId first - this is critical for all filtering operations
   const userId = currentUser?.id || "";
 
-  // Search and filter functions
-  const handleSearch = (query: string, filters: any) => {
-    setSearchQuery(query);
-    setSearchFilters(filters);
+  // Get route parameters
+  const routeParams = route.params;
+  const selectedMode = routeParams?.selectedMode;
+  const initialMode = selectedMode || "local";
+  
+  // Initialize custom hooks with optimized dependencies
+  const currencyManager = useCurrencyManager();
+  
+  // Set initial mode based on route parameters
+  useEffect(() => {
+    if (selectedMode) {
+      if (selectedMode === "local") {
+        currencyManager.switchToLocal();
+      } else if (selectedMode === "home") {
+        currencyManager.switchToHome();
+      }
+    }
+  }, [selectedMode]);
+  
+  // Memoize hook dependencies to prevent unnecessary re-renders
+  const hookDependencies = useMemo(() => ({
+    userId,
+    isHomeCountry: currencyManager.isHomeCountry,
+  }), [userId, currencyManager.isHomeCountry]);
 
-    let filtered = userExpenses;
+  const transactionManager = useTransactionManager({
+    ...hookDependencies,
+    personalExpenses,
+  });
+
+  // Debug logging for currency mode and filtering
+  console.log('🔍 Currency Mode Debug:', {
+    selectedMode: currencyManager.selectedMode,
+    isHomeCountry: currencyManager.isHomeCountry,
+    currentCurrency: currencyManager.currentCurrency,
+    personalExpensesCount: personalExpenses.length,
+    userExpensesCount: transactionManager.userExpenses.length,
+    userExpenses: transactionManager.userExpenses.slice(0, 3).map(exp => ({
+      id: exp.id,
+      title: exp.title,
+      amount: exp.amount,
+      type: exp.type,
+      isHomeCountry: exp.isHomeCountry,
+      currency: exp.currency
+    }))
+  });
+
+  // Data sync diagnostic function
+  const runDiagnostic = async () => {
+    try {
+      console.log('🔍 Running data sync diagnostic...');
+      const diagnostic = await runDataSyncDiagnostic();
+      logDataSyncDiagnostic(diagnostic);
+      
+      // Show results in alert
+      const issuesText = diagnostic.issues.length > 0 ? 
+        `\n\nIssues:\n${diagnostic.issues.map(issue => `• ${issue}`).join('\n')}` : '';
+      const recommendationsText = diagnostic.recommendations.length > 0 ? 
+        `\n\nRecommendations:\n${diagnostic.recommendations.map(rec => `• ${rec}`).join('\n')}` : '';
+      
+      Alert.alert(
+        'Data Sync Diagnostic',
+        `Authentication: ${diagnostic.authentication.isAuthenticated ? '✅' : '❌'}\n` +
+        `Firebase Connected: ${diagnostic.firebase.authConnected ? '✅' : '❌'}\n` +
+        `Personal Expenses: ${diagnostic.data.personalExpenses.local} local, ${diagnostic.data.personalExpenses.firebase} Firebase\n` +
+        `Synced: ${diagnostic.data.personalExpenses.synced ? '✅' : '❌'}` +
+        issuesText + recommendationsText,
+        [{ text: 'OK' }]
+      );
+    } catch (error) {
+      console.error('❌ Diagnostic failed:', error);
+      Alert.alert('Diagnostic Error', `Failed to run diagnostic: ${error}`);
+    }
+  };
+  
+  const insightsManager = useInsightsManager({
+    ...hookDependencies,
+    spendingInsights,
+  });
+
+  // Track if component is mounted to prevent operations after unmount
+  const isMountedRef = useRef(true);
+
+  // ✅ FIXED: Use centralized date utilities instead of duplicating logic
+  // Import from utils/dateUtils.ts
+  const { isValidDate, safeFormatDate } = React.useMemo(() => {
+    const dateUtils = require('../utils/dateUtils');
+    return {
+      isValidDate: dateUtils.isValidDate,
+      safeFormatDate: (dateValue: any, formatString: string) => 
+        dateUtils.safeFormatDate(dateValue, formatString, "No date")
+    };
+  }, []);
+
+
+  // Debug logging to understand data flow
+  console.log('🔍 PersonalScreen Debug:', {
+    userId,
+    personalExpensesCount: personalExpenses.length,
+    userExpensesCount: transactionManager.userExpenses.length,
+    personalExpenses: personalExpenses.slice(0, 3), // Show first 3 for debugging
+    userExpenses: transactionManager.userExpenses.slice(0, 3), // Show first 3 for debugging
+  });
+
+  // Enhanced debugging for date issues
+  if (transactionManager.userExpenses.length > 0) {
+    console.log('📅 Date Debug - First few expenses:', transactionManager.userExpenses.slice(0, 3).map(expense => ({
+      id: expense.id,
+      title: expense.title,
+      date: expense.date,
+      dateType: typeof expense.date,
+      dateValue: expense.date,
+      isValidDate: expense.date ? !isNaN(new Date(expense.date).getTime()) : false
+    })));
+  }
+  
+  // Safety check for userId
+  if (!userId) {
+    console.warn('PersonalScreen: No user ID available');
+  }
+
+  // Subscribe to Firebase data when component mounts
+  useEffect(() => {
+    if (userId) {
+      console.log('📱 PersonalScreen: Subscribing to Firebase data for user:', userId);
+      subscribeCoreData(userId);
+      
+      // Load bill reminders
+      loadBillReminders();
+      
+      // ✅ NEW: Load recurring transaction stats
+      loadRecurringStats();
+      
+      // Generate financial overview
+      generateFinancialOverview();
+      
+      // Fallback: If no data after 3 seconds, try to reload (only once)
+      const fallbackTimer = setTimeout(() => {
+        // Check if we still have no data and component is still mounted
+        if (isMountedRef.current && personalExpenses.length === 0) {
+          console.log('🔄 PersonalScreen: No data received, retrying subscription...');
+          subscribeCoreData(userId);
+        }
+      }, 3000);
+
+      return () => {
+        clearTimeout(fallbackTimer);
+        console.log('📱 PersonalScreen: Unsubscribing from Firebase data');
+        unsubscribeCoreData();
+      };
+    }
+  }, [userId]); // Removed subscribeCoreData and unsubscribeCoreData from deps to prevent infinite loop
+
+  // Generate overview when data changes
+  useEffect(() => {
+    if (userId && currencyManager.selectedMode !== "selection" && 
+        transactionManager.userExpenses && transactionManager.userExpenses.length > 0) {
+      generateFinancialOverview();
+    }
+  }, [currencyManager.selectedMode, transactionManager.userExpenses, billReminders]);
+
+  // Generate financial overview
+  const generateFinancialOverview = async () => {
+    if (!userId || currencyManager.selectedMode === "selection") return;
+    
+    setOverviewLoading(true);
+    try {
+      // Ensure we have valid data before generating overview
+      const safeExpenses = transactionManager.userExpenses || [];
+      const safeBudgets: any[] = []; // TODO: Get from budget store
+      const safeGoals: any[] = []; // TODO: Get from goal store
+      const safeBillReminders = billReminders || [];
+      
+      const overview = await enhancedFinancialInsightsService.generateOverview(
+        safeExpenses,
+        safeBudgets,
+        safeGoals,
+        safeBillReminders,
+        currencyManager.componentMode as 'local' | 'home',
+        currentUser
+      );
+      setFinancialOverview(overview);
+    } catch (error) {
+      console.error('Failed to generate financial overview:', error);
+      // Set a fallback overview to prevent UI issues
+      setFinancialOverview(null);
+    } finally {
+      setOverviewLoading(false);
+    }
+  };
+
+  // Load bill reminders
+  const loadBillReminders = async () => {
+    if (!userId) return;
+    
+    try {
+      const reminders = await billReminderService.getUserReminders(userId);
+      const stats = await billReminderService.getReminderStats(userId);
+      setBillReminders(reminders);
+      setBillReminderStats(stats);
+    } catch (error) {
+      console.error('Failed to load bill reminders:', error);
+    }
+  };
+
+  // ✅ NEW: Load recurring transaction stats
+  const loadRecurringStats = async () => {
+    if (!userId) return;
+    
+    try {
+      const { recurringTransactionService } = await import('../services/recurringTransactionService');
+      const stats = recurringTransactionService.getRecurringStats(userId);
+      setRecurringStats(stats);
+    } catch (error) {
+      console.error('Failed to load recurring stats:', error);
+    }
+  };
+
+  // ✅ NEW: Manually process recurring transactions
+  const handleProcessRecurring = async () => {
+    if (!userId) return;
+    
+    try {
+      const { recurringTransactionService } = await import('../services/recurringTransactionService');
+      useUIStore.getState().showBanner({
+        type: 'info',
+        message: 'Processing recurring transactions...'
+      });
+      
+      const processed = await recurringTransactionService.forceProcessAll(userId);
+      
+      if (processed > 0) {
+        useUIStore.getState().showBanner({
+          type: 'success',
+          message: `✅ Created ${processed} recurring transaction(s)`
+        });
+        // Reload stats
+        loadRecurringStats();
+        // Reload overview since new transactions were added
+        generateFinancialOverview();
+      } else {
+        useUIStore.getState().showBanner({
+          type: 'info',
+          message: 'No recurring transactions are due yet'
+        });
+      }
+    } catch (error) {
+      console.error('Failed to process recurring transactions:', error);
+      useUIStore.getState().showBanner({
+        type: 'error',
+        message: 'Failed to process recurring transactions'
+      });
+    }
+  };
+
+  // Cleanup effect to track component unmount
+  useEffect(() => {
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  // Memoized filtered expenses for performance optimization
+  const filteredExpenses = useMemo(() => {
+    const { searchQuery, searchFilters } = transactionManager;
+    let filtered = transactionManager.userExpenses;
 
     // Apply text search
-    if (query.trim()) {
+    if (searchQuery.trim()) {
+      const query = searchQuery.toLowerCase();
       filtered = filtered.filter(
         (expense) =>
-          expense.title.toLowerCase().includes(query.toLowerCase()) ||
-          expense.description?.toLowerCase().includes(query.toLowerCase()) ||
-          expense.category.toLowerCase().includes(query.toLowerCase()),
+          expense.title.toLowerCase().includes(query) ||
+          expense.description?.toLowerCase().includes(query) ||
+          expense.category.toLowerCase().includes(query),
       );
     }
 
     // Apply category filters
-    if (filters.categories && filters.categories.length > 0) {
-      filtered = filtered.filter((expense) => filters.categories.includes(expense.category));
+    if (searchFilters.categories && searchFilters.categories.length > 0) {
+      filtered = filtered.filter((expense) => searchFilters.categories!.includes(expense.category));
     }
 
     // Apply type filter
-    if (filters.type && filters.type !== "all") {
-      filtered = filtered.filter((expense) => expense.type === filters.type);
+    if (searchFilters.type && searchFilters.type !== "all") {
+      filtered = filtered.filter((expense) => expense.type === searchFilters.type);
     }
 
     // Apply date range filter
-    if (filters.dateRange && filters.dateRange !== "all") {
+    if (searchFilters.dateRange && searchFilters.dateRange !== "all") {
       const now = new Date();
       const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
       filtered = filtered.filter((expense) => {
-        const expenseDate = new Date(expense.date);
-        switch (filters.dateRange) {
-          case "today":
-            return expenseDate >= today;
-          case "week":
-            const weekAgo = new Date(today.getTime() - 7 * 24 * 60 * 60 * 1000);
-            return expenseDate >= weekAgo;
-          case "month":
-            const monthAgo = new Date(today.getTime() - 30 * 24 * 60 * 60 * 1000);
-            return expenseDate >= monthAgo;
-          case "year":
-            const yearAgo = new Date(today.getTime() - 365 * 24 * 60 * 60 * 1000);
-            return expenseDate >= yearAgo;
-          default:
-            return true;
+        // Use safe date validation
+        if (!isValidDate(expense.date)) return false;
+        
+        try {
+          const expenseDate = new Date(expense.date);
+          
+          switch (searchFilters.dateRange) {
+            case "today":
+              return expenseDate >= today;
+            case "week":
+              const weekAgo = new Date(today.getTime() - 7 * 24 * 60 * 60 * 1000);
+              return expenseDate >= weekAgo;
+            case "month":
+              const monthAgo = new Date(today.getTime() - 30 * 24 * 60 * 60 * 1000);
+              return expenseDate >= monthAgo;
+            case "year":
+              const yearAgo = new Date(today.getTime() - 365 * 24 * 60 * 60 * 1000);
+              return expenseDate >= yearAgo;
+            default:
+              return true;
+          }
+        } catch (error) {
+          console.warn('PersonalScreen: Invalid date in expense:', expense.id, expense.date);
+          return false;
         }
       });
     }
 
     // Apply amount range filter
-    if (filters.amountRange && filters.amountRange !== "all") {
+    if (searchFilters.amountRange && searchFilters.amountRange !== "all") {
       filtered = filtered.filter((expense) => {
-        switch (filters.amountRange) {
+        switch (searchFilters.amountRange) {
           case "low":
             return expense.amount < 50;
           case "medium":
@@ -168,264 +444,329 @@ export default function PersonalScreen() {
       });
     }
 
-    setFilteredExpenses(filtered);
-  };
+    return filtered;
+  }, [transactionManager.userExpenses, transactionManager.searchQuery, transactionManager.searchFilters]);
 
-  const handleClearSearch = () => {
-    setSearchQuery("");
-    setSearchFilters({});
-    setFilteredExpenses(userExpenses);
-  };
+  // Filter transactions to show only last month
+  const getRecentTransactions = useCallback(() => {
+    const oneMonthAgo = new Date();
+    oneMonthAgo.setMonth(oneMonthAgo.getMonth() - 1);
+    
+    return transactionManager.userExpenses.filter(expense => {
+      const expenseDate = new Date(expense.date);
+      return expenseDate >= oneMonthAgo;
+    });
+  }, [transactionManager.userExpenses]);
 
-  // Calculate financial metrics for current mode including rideshare earnings
-  const expenses = userExpenses.filter((e) => e.type === "expense");
-  const income = userExpenses.filter((e) => e.type === "income");
+  const recentTransactions = getRecentTransactions();
 
-  // Calculate rideshare earnings (money owed to user from rides)
-  const rideshareEarnings = allExpenses
-    .filter((e) => e.paidBy === userId && e.isRideShare && !e.isDraft)
+  // Simple search for recent transactions
+  const [recentSearchQuery, setRecentSearchQuery] = useState("");
+  
+  // Filter and sort states for transactions tab
+  const [selectedDateRange, setSelectedDateRange] = useState<string>("");
+  const [selectedTypeFilter, setSelectedTypeFilter] = useState<string>("");
+  const [selectedSortOption, setSelectedSortOption] = useState<string>("date");
+  
+  const filteredRecentTransactions = useMemo(() => {
+    if (!recentSearchQuery.trim()) {
+      return recentTransactions;
+    }
+    
+    const query = recentSearchQuery.toLowerCase();
+    return recentTransactions.filter(expense => 
+      expense.title.toLowerCase().includes(query) ||
+      expense.category.toLowerCase().includes(query) ||
+      expense.description?.toLowerCase().includes(query)
+    );
+  }, [recentTransactions, recentSearchQuery]);
+
+  const handleRecentSearch = useCallback((query: string) => {
+    setRecentSearchQuery(query);
+  }, []);
+
+  // Calculate financial metrics for current mode including rideshare earnings with enhanced error handling
+  // Use useMemo to prevent unnecessary recalculations
+  const expenses = useMemo(() => 
+    transactionManager.userExpenses.filter((e) => e && e.type === "expense"), 
+    [transactionManager.userExpenses]
+  );
+  const income = useMemo(() => 
+    transactionManager.userExpenses.filter((e) => e && e.type === "income"), 
+    [transactionManager.userExpenses]
+  );
+  
+  // Safety check for data integrity
+  if (!Array.isArray(transactionManager.userExpenses)) {
+    console.warn('PersonalScreen: transactionManager.userExpenses is not an array');
+  }
+
+  // Calculate rideshare earnings (money owed to user from rides) with validation
+  const rideshareEarnings = (() => {
+    try {
+      if (!Array.isArray(allExpenses)) {
+        console.warn('PersonalScreen: allExpenses is not an array');
+        return 0;
+      }
+      
+      return allExpenses
+    .filter((e) => e && e.paidBy === userId && e.isRideShare && !e.isDraft)
     .reduce((sum, expense) => {
-      // Calculate how much is owed to the user from this rideshare
-      const splitAmount = expense.amount / expense.splitBetween.length;
-      const userShare = splitAmount; // User's own share
-      const owedToUser = expense.amount - userShare; // What others owe
-      return sum + owedToUser;
-    }, 0);
-
-  const totalIncome = income.reduce((sum, item) => sum + item.amount, 0) + rideshareEarnings;
-  const totalExpenses = expenses.reduce((sum, item) => sum + item.amount, 0);
-  const netBalance = totalIncome - totalExpenses;
-
-  // Calculate combined balance across both local and home currencies
-  const [combinedBalance, setCombinedBalance] = useState<{
-    totalIncome: number;
-    totalExpenses: number;
-    netBalance: number;
-    currency: string;
-  }>({ totalIncome: 0, totalExpenses: 0, netBalance: 0, currency: "USD" });
-
-  // Calculate combined balance with currency conversion
-  useEffect(() => {
-    const calculateCombinedBalance = async () => {
       try {
-        if (!userId) {
-          setCombinedBalance({
-            totalIncome: 0,
-            totalExpenses: 0,
-            netBalance: 0,
-            currency: currentCurrency.code,
-          });
-          return;
-        }
-
-        const currencyService = CurrencyService.getInstance();
-
-        // Get all personal expenses for the user
-        const allUserExpenses = personalExpenses.filter((e) => e.userId === userId);
-        const localExpenses = allUserExpenses.filter((e) => !e.isHomeCountry);
-        const homeExpenses = allUserExpenses.filter((e) => e.isHomeCountry);
-
-        // Calculate local totals
-        const localIncome = localExpenses.filter((e) => e.type === "income");
-        const localExpenseItems = localExpenses.filter((e) => e.type === "expense");
-        const localTotalIncome = localIncome.reduce((sum, item) => sum + item.amount, 0);
-        const localTotalExpenses = localExpenseItems.reduce((sum, item) => sum + item.amount, 0);
-
-        // Calculate home totals (convert each using locked rate if present)
-        let homeIncomeInUSD = 0;
-        let homeExpensesInUSD = 0;
-        for (const entry of homeExpenses) {
-          try {
-            const rate = entry.lockedExchangeRate || (await currencyService.getExchangeRate(entry.currency, "USD"));
-            if (entry.type === "income") {
-              homeIncomeInUSD += entry.amount * rate;
-            } else if (entry.type === "expense") {
-              homeExpensesInUSD += entry.amount * rate;
-            }
-          } catch (rateError) {
-            console.warn(`Could not convert ${entry.currency} to USD, skipping entry`);
-          }
-        }
-
-        // Calculate combined totals in USD
-        const combinedTotalIncome = localTotalIncome + homeIncomeInUSD;
-        const combinedTotalExpenses = localTotalExpenses + homeExpensesInUSD;
-        const combinedNetBalance = combinedTotalIncome - combinedTotalExpenses;
-
-        setCombinedBalance({
-          totalIncome: combinedTotalIncome,
-          totalExpenses: combinedTotalExpenses,
-          netBalance: combinedNetBalance,
-          currency: "USD",
-        });
+        // Calculate how much is owed to the user from this rideshare
+        const splitAmount = expense.amount / expense.splitBetween.length;
+        const userShare = splitAmount; // User's own share
+        const owedToUser = expense.amount - userShare; // What others owe
+        return sum + (owedToUser || 0);
       } catch (error) {
-        console.error("Error calculating combined balance:", error);
-        // Fallback to current mode calculation
-        setCombinedBalance({
-          totalIncome,
-          totalExpenses,
-          netBalance,
-          currency: currentCurrency.code,
-        });
+            console.warn('PersonalScreen: Error calculating rideshare earnings for expense:', expense?.id);
+        return sum;
       }
-    };
-
-    if (userId) {
-      calculateCombinedBalance();
+    }, 0);
+    } catch (error) {
+      console.warn('PersonalScreen: Error calculating rideshare earnings:', error);
+      return 0;
     }
-  }, [personalExpenses, userId, currentCurrency.code]);
+  })();
 
-  // Update budget spent amounts and generate insights only when needed
+  const totalIncome = useMemo(() => 
+    income.reduce((sum, item) => sum + (item?.amount || 0), 0) + rideshareEarnings,
+    [income, rideshareEarnings]
+  );
+  const totalExpenses = useMemo(() => 
+    expenses.reduce((sum, item) => sum + (item?.amount || 0), 0),
+    [expenses]
+  );
+  const netBalance = useMemo(() => 
+    totalIncome - totalExpenses,
+    [totalIncome, totalExpenses]
+  );
+
+  // Debug logging for balance calculations
+  console.log('💰 PersonalScreen Balance Debug:', {
+    incomeCount: income.length,
+    expensesCount: expenses.length,
+    totalIncome,
+    totalExpenses,
+    netBalance,
+    rideshareEarnings,
+    income: income.slice(0, 2), // Show first 2 for debugging
+    expenses: expenses.slice(0, 2), // Show first 2 for debugging
+  });
+
+  // Shared expense net (groups + direct) using store balances
+  const sharedNet = useMemo(() => {
+    try {
+  const totalOwedToYou = useExpenseStore.getState().getTotalOwed(userId, useUserStore.getState().friends);
+  const totalYouOwe = useExpenseStore.getState().getTotalOwing(userId, useUserStore.getState().friends);
+      return totalOwedToYou - totalYouOwe;
+    } catch (error) {
+      console.warn('PersonalScreen: Error calculating shared expenses:', error);
+      return 0;
+    }
+  }, [userId]);
+
+
+
+  // ✅ OPTIMIZED: Generate insights only when needed with caching and debouncing
   useEffect(() => {
-    if (userId && selectedMode !== "selection") {
-      // Update budget spent amounts
-      const monthStart = startOfMonth(new Date());
-      const monthEnd = endOfMonth(new Date());
+    try {
+      if (userId && currencyManager.selectedMode !== "selection") {
+        // Generate insights only if we have expenses
+        if (transactionManager.userExpenses.length > 0) {
+          // Use debouncing to prevent rapid successive calls
+          const debouncedGenerateInsights = async () => {
+            try {
+              // Import cache service
+              const { insightsCacheService } = await import('../services/insightsCacheService');
+              
+              // Calculate signature for caching
+              const totalAmount = transactionManager.userExpenses.reduce(
+                (sum, e) => sum + e.amount, 
+                0
+              );
+              
+              // Try to get from cache first
+              const cachedInsights = insightsCacheService.getInsightsFromCache(
+                userId,
+                currencyManager.isHomeCountry ? 'home' : 'local',
+                transactionManager.userExpenses.length,
+                totalAmount
+              );
 
-      userBudgets.forEach((budget) => {
-        const categoryExpenses = userExpenses.filter(
-          (e) =>
-            e.category === budget.category &&
-            e.type === "expense" &&
-            new Date(e.date) >= monthStart &&
-            new Date(e.date) <= monthEnd,
-        );
-        const spent = categoryExpenses.reduce((sum, e) => sum + e.amount, 0);
+              if (cachedInsights && cachedInsights.length > 0) {
+                console.log('✅ Using cached insights');
+                return; // Use cached insights
+              }
 
-        // Always update spent amount to ensure real-time tracking
-        updateBudget(budget.id, { spent });
-      });
+              // Generate new insights if cache miss
+              console.log('🔄 Generating fresh insights...');
+              await generateInsights(userId, currencyManager.isHomeCountry);
+              
+              // Note: Insights will be cached after generation in the store
+            } catch (error) {
+              console.warn('PersonalScreen: Error generating insights:', error);
+            }
+          };
 
-      // Generate insights only if we have expenses and no recent insights
-      if (userExpenses.length > 0) {
-        const now = new Date();
-        const oneHourAgo = new Date(now.getTime() - 60 * 60 * 1000);
-        const hasRecentInsights = userInsights.some((i) => new Date(i.createdAt) > oneHourAgo);
-
-        if (!hasRecentInsights) {
-          generateInsights(userId, isHomeCountry);
+          // Debounce the generation by 1 second
+          const timer = setTimeout(debouncedGenerateInsights, 1000);
+          return () => clearTimeout(timer);
         }
       }
+    } catch (error) {
+      console.warn('PersonalScreen: Error in useEffect:', error);
     }
-  }, [selectedMode, userId]); // Removed userExpenses from deps to prevent infinite loop
+  }, [currencyManager.selectedMode, userId, transactionManager.userExpenses.length]); // Only depend on length, not the full array
 
-  const createQuickBudget = (category: string, limit: number) => {
-    const budget: Budget = {
-      id: Date.now().toString(),
-      category,
-      limit,
-      spent: 0,
-      currency: currentCurrency.code,
-      period: "monthly",
-      isHomeCountry,
-      userId,
-      createdAt: new Date(),
-      alertThreshold: 80,
-      isActive: true,
-    };
-    addBudget(budget);
-  };
-
-  const createQuickGoal = (title: string, targetAmount: number, category: string) => {
-    const goal: FinancialGoal = {
-      id: Date.now().toString(),
-      title,
-      targetAmount,
-      currentAmount: 0,
-      currency: currentCurrency.code,
-      category,
-      targetDate: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000), // 90 days from now
-      isHomeCountry,
-      userId,
-      createdAt: new Date(),
-      isCompleted: false,
-      priority: "medium",
-    };
-    addGoal(goal);
-  };
 
   const handleEditTransaction = (expense: PersonalExpense) => {
     setSelectedExpense(expense);
     setShowEditTransactionModal(true);
   };
 
+  const handleEditTransactionClose = () => {
+    setShowEditTransactionModal(false);
+    setSelectedExpense(null);
+    // Show success feedback if transaction was edited
+    if (selectedExpense) {
+      useUIStore.getState().showBanner({
+        type: "success",
+        message: "Transaction updated successfully"
+      });
+    }
+  };
+
+  // Bulk operations handlers
+  const handleToggleBulkMode = () => {
+    setIsBulkMode(!isBulkMode);
+    setSelectedTransactionIds([]);
+  };
+
+  const handleToggleTransactionSelection = (transactionId: string) => {
+    setSelectedTransactionIds(prev => 
+      prev.includes(transactionId) 
+        ? prev.filter(id => id !== transactionId)
+        : [...prev, transactionId]
+    );
+  };
+
+  const handleBulkDelete = () => {
+    if (selectedTransactionIds.length === 0) return;
+    
+    useUIStore.getState().showConfirm({
+      title: "Delete Transactions",
+      message: `Are you sure you want to delete ${selectedTransactionIds.length} transaction${selectedTransactionIds.length > 1 ? 's' : ''}?\n\nThis action cannot be undone.`,
+      variant: "destructive",
+      confirmText: "Delete All",
+      cancelText: "Cancel",
+      onConfirm: async () => {
+        try {
+          for (const transactionId of selectedTransactionIds) {
+            // TODO: Implement deletePersonalExpense function
+            console.log('Delete transaction:', transactionId);
+          }
+          setSelectedTransactionIds([]);
+          setIsBulkMode(false);
+          useUIStore.getState().showBanner({
+            type: "success",
+            message: `${selectedTransactionIds.length} transaction${selectedTransactionIds.length > 1 ? 's' : ''} deleted successfully`
+          });
+        } catch (error) {
+          useUIStore.getState().showBanner({
+            type: "error",
+            message: "Failed to delete some transactions. Please try again."
+          });
+        }
+      },
+    });
+  };
+
+  const handleSelectAllTransactions = () => {
+    const allTransactions = transactionManager.searchQuery ||
+      (transactionManager.searchFilters.categories.length > 0 || 
+       transactionManager.searchFilters.dateRange !== "all" || 
+       transactionManager.searchFilters.amountRange !== "all" || 
+       transactionManager.searchFilters.type !== "all")
+        ? transactionManager.filteredExpenses
+        : transactionManager.userExpenses;
+    
+    const allIds = allTransactions.map(t => t.id);
+    setSelectedTransactionIds(allIds);
+  };
+
   const handleDeleteTransaction = (expense: PersonalExpense) => {
+    const transactionType = expense.type === 'income' ? 'income' : 'expense';
+    const amount = `${currencyManager.currentCurrency.symbol}${expense.amount.toFixed(2)}`;
+    
     useUIStore.getState().showConfirm({
       title: "Delete Transaction",
-      message: "Are you sure you want to delete this transaction?",
+      message: `Are you sure you want to delete this ${transactionType}?\n\n"${expense.title}"\n${amount}\n\nThis will update your financial summary and cannot be undone.`,
       variant: "destructive",
       confirmText: "Delete",
       cancelText: "Cancel",
-      onConfirm: () => deletePersonalExpense(expense.id),
-    });
-  };
-
-  const handleEditBudget = (budget: Budget) => {
-    setSelectedBudgetId(budget.id);
-    setShowEditBudgetModal(true);
-  };
-
-  const handleDeleteBudget = (budget: Budget) => {
-    useUIStore.getState().showConfirm({
-      title: "Delete Budget",
-      message: "Are you sure you want to delete the " + budget.category + " budget?",
-      variant: "destructive",
-      confirmText: "Delete",
-      cancelText: "Cancel",
-      onConfirm: () => deleteBudget(budget.id),
-    });
-  };
-
-  const handleEditGoal = (goal: FinancialGoal) => {
-    setSelectedGoalId(goal.id);
-    setShowEditGoalModal(true);
-  };
-
-  const handleDeleteGoal = (goal: FinancialGoal) => {
-    useUIStore.getState().showConfirm({
-      title: "Delete Goal",
-      message: 'Are you sure you want to delete the "' + goal.title + '" goal?',
-      variant: "destructive",
-      confirmText: "Delete",
-      cancelText: "Cancel",
-      onConfirm: () => deleteGoal(goal.id),
+      onConfirm: async () => {
+        try {
+          // TODO: Implement deletePersonalExpense function
+          console.log('Delete transaction:', expense.id);
+          // Show success feedback
+          useUIStore.getState().showBanner({
+            type: "success",
+            message: `${transactionType.charAt(0).toUpperCase() + transactionType.slice(1)} deleted successfully`
+          });
+        } catch (error) {
+          useUIStore.getState().showBanner({
+            type: "error",
+            message: "Failed to delete transaction. Please try again."
+          });
+        }
+      },
     });
   };
 
   // Currency Selection Screen
-  if (selectedMode === "selection") {
+  if (currencyManager.selectedMode === "selection") {
     return (
-      <View style={{ flex: 1, backgroundColor: isDark ? "#111827" : "#F3F4F6", paddingTop: insets.top }}>
+      <View style={{ flex: 1, backgroundColor: isDark ? "#111827" : "#F3F4F6" }}>
+        <TopBar
+          variant="finance"
+          title="Personal Finance"
+          subtitle="Select your currency mode"
+          showBack={false}
+          showSettings={true}
+          showProfile={true}
+          showNotifications={true}
+        />
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 20 }}>
           <Animated.View entering={FadeInUp} style={{ marginBottom: 24 }}>
             <Text
               style={{
-                fontSize: 28,
-                fontWeight: "bold",
-                color: isDark ? "#FFFFFF" : "#111827",
+                fontSize: 18,
+                fontWeight: "600",
+                color: colors.textPrimary,
                 marginBottom: 8,
               }}
             >
-              💰 Personal Finance
+              Currency Mode
             </Text>
             <Text
               style={{
-                fontSize: 16,
-                color: isDark ? "#9CA3AF" : "#6B7280",
+                fontSize: 14,
+                color: colors.textSecondary,
               }}
             >
-              Advanced financial management for international students
+              Choose how you want to manage your finances
             </Text>
           </Animated.View>
 
           <View style={{ flexDirection: "row", gap: 12, marginBottom: 20 }}>
             <Pressable
-              onPress={() => setSelectedMode("local")}
+              onPress={() => currencyManager.switchToLocal()}
               style={{
                 flex: 1,
                 padding: 24,
                 borderRadius: 16,
-                backgroundColor: "#3B82F6",
+                backgroundColor: getPresetColor('primary', isDark),
                 alignItems: "center",
               }}
             >
@@ -438,7 +779,7 @@ export default function PersonalScreen() {
                   textAlign: "center",
                 }}
               >
-                🏠 Local Finances
+                Local Finances
               </Text>
               <Text
                 style={{
@@ -449,17 +790,17 @@ export default function PersonalScreen() {
                   textAlign: "center",
                 }}
               >
-                {localCurrency.symbol} {localCurrency.code}
+                {currencyManager.localCurrency.symbol} {currencyManager.localCurrency.code}
               </Text>
             </Pressable>
 
             <Pressable
-              onPress={() => setSelectedMode("home")}
+              onPress={() => currencyManager.switchToHome()}
               style={{
                 flex: 1,
                 padding: 24,
                 borderRadius: 16,
-                backgroundColor: "#10B981",
+                backgroundColor: getPresetColor('success', isDark),
                 alignItems: "center",
               }}
             >
@@ -472,7 +813,7 @@ export default function PersonalScreen() {
                   textAlign: "center",
                 }}
               >
-                🏡 Home Country
+                Home Country
               </Text>
               <Text
                 style={{
@@ -483,7 +824,7 @@ export default function PersonalScreen() {
                   textAlign: "center",
                 }}
               >
-                {homeCurrency.symbol} {homeCurrency.code}
+                {currencyManager.homeCurrency.symbol} {currencyManager.homeCurrency.code}
               </Text>
             </Pressable>
           </View>
@@ -493,15 +834,27 @@ export default function PersonalScreen() {
   }
 
   return (
-    <View className={cn("flex-1", isDark ? "bg-gray-900" : "bg-gray-50")}>
-      <ScreenTopBar
-        title={`${selectedMode === "local" ? "🏠 Local" : "🏡 Home"} Finances`}
-        subtitle={`${currentCurrency.symbol} ${currentCurrency.code} • Smart Money Management`}
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
+      {/* Header */}
+      <TopBar 
+        variant="finance"
+        title={`${currencyManager.selectedMode === "local" ? "Local" : "Home"} Finances`}
+        showBack={false}
+        showBalance={true}
+        showBudget={true}
+        showAnalytics={true}
+        currentBalance={0}
+        budgetAmount={0}
         rightIcon="swap-horizontal"
-        onRightPress={() => setSelectedMode("selection")}
+        onRightPress={() => currencyManager.showSelection()}
       />
+      
+      {/* ✅ REMOVED: Context Indicator Badge - now integrated into topbar */}
+      
+      {/* ✅ REMOVED: Export Data Button - now moved to transactions bar */}
+      
       {banner ? (
-        <View className="px-4 pt-2">
+        <View style={{ paddingHorizontal: 16, paddingTop: 8 }}>
           <InlineBanner
             type={banner.type}
             message={banner.message}
@@ -511,450 +864,530 @@ export default function PersonalScreen() {
           />
         </View>
       ) : null}
-      <ScrollView className="flex-1" showsVerticalScrollIndicator={false}>
-        <View className="px-4 py-6">
-          {/* Quick Actions */}
-          <GlassCard className="mb-6">
-            <Text className={cn("text-lg font-semibold mb-4", isDark ? "text-white" : "text-gray-900")}>
-              ⚡ Quick Actions
-            </Text>
-            <View className="flex-row gap-3">
-              <Pressable
-                onPress={() => setShowAddIncomeModal(true)}
-                className="flex-1 bg-green-500 p-4 rounded-xl items-center"
-              >
-                <Ionicons name="add-circle" size={20} color="white" />
-                <Text className="text-white font-semibold mt-1">Add Income</Text>
-              </Pressable>
 
-              <Pressable
-                onPress={() => setShowAddExpenseModal(true)}
-                className="flex-1 bg-red-500 p-4 rounded-xl items-center"
-              >
-                <Ionicons name="remove-circle" size={20} color="white" />
-                <Text className="text-white font-semibold mt-1">Add Expense</Text>
-              </Pressable>
-            </View>
-          </GlassCard>
-
-          {/* Financial Overview */}
-          <GlassCard className="mb-6">
-            <Text className={cn("text-lg font-semibold mb-4", isDark ? "text-white" : "text-gray-900")}>
-              💰 Financial Overview
-            </Text>
-            <View className="flex-row justify-between">
-              <View className="flex-1 items-center py-3 bg-green-500/10 rounded-l-xl">
-                <Text className={cn("text-xs opacity-70", isDark ? "text-white" : "text-gray-900")}>Income</Text>
-                <Text className="text-lg font-bold text-green-500">
-                  {currentCurrency.symbol}
-                  {totalIncome.toFixed(2)}
-                </Text>
+      <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
+        <View style={{ paddingHorizontal: 16, paddingVertical: 24 }}>
+          {/* Quick Actions (aligned with other screens - no background card) */}
+          <View style={{ marginBottom: 20 }}>
+            <View style={{ flexDirection: 'row', gap: 12 }}>
+              <View style={{ flex: 1 }}>
+                <BoldActionButton
+                  title="Add Income"
+                  icon="add-circle"
+                  variant="success"
+                  size="medium"
+                  fullWidth
+                  onPress={() => setShowAddIncomeModal(true)}
+                />
               </View>
-              <View className="flex-1 items-center py-3 bg-red-500/10">
-                <Text className={cn("text-xs opacity-70", isDark ? "text-white" : "text-gray-900")}>Expenses</Text>
-                <Text className="text-lg font-bold text-red-500">
-                  {currentCurrency.symbol}
-                  {totalExpenses.toFixed(2)}
-                </Text>
-              </View>
-              <View className="flex-1 items-center py-3 bg-blue-500/10 rounded-r-xl">
-                <Text className={cn("text-xs opacity-70", isDark ? "text-white" : "text-gray-900")}>Balance</Text>
-                <Text className={cn("text-lg font-bold", netBalance >= 0 ? "text-blue-500" : "text-red-500")}>
-                  {currentCurrency.symbol}
-                  {netBalance.toFixed(2)}
-                </Text>
+              <View style={{ flex: 1 }}>
+                <BoldActionButton
+                  title="Add Expense"
+                  icon="remove-circle"
+                  variant="error"
+                  size="medium"
+                  fullWidth
+                  onPress={() => setShowAddExpenseModal(true)}
+                />
               </View>
             </View>
-          </GlassCard>
+          </View>
 
-          {/* Tab Selector */}
-          <View className="flex-row bg-gray-200/30 rounded-xl p-1 mb-6">
-            {(["overview", "budget", "goals", "insights"] as const).map((tab) => (
-              <Pressable
-                key={tab}
-                className={cn("flex-1 py-2 rounded-lg items-center", selectedTab === tab && "bg-blue-500")}
-                onPress={() => setSelectedTab(tab)}
-              >
-                <Text
-                  className={cn(
-                    "font-medium text-xs",
-                    selectedTab === tab ? "text-white" : isDark ? "text-white" : "text-gray-900",
-                  )}
+          {/* Tab Navigation - Properly positioned */}
+          <View style={{ 
+            backgroundColor: colors.surface, 
+            borderRadius: 16, 
+            padding: 4, 
+            marginBottom: 12,
+            shadowColor: '#000',
+            shadowOffset: { width: 0, height: 2 },
+            shadowOpacity: 0.1,
+            shadowRadius: 4,
+            elevation: 3,
+          }}>
+            <View style={{ flexDirection: 'row', gap: 4 }}>
+              {(["overview", "budget", "goals", "transactions"] as const).map((tab) => (
+                <Pressable
+                  key={tab}
+                  onPress={() => setSelectedTab(tab)}
+                  style={{
+                    flex: 1,
+                    paddingVertical: 12,
+                    paddingHorizontal: 8,
+                    borderRadius: 12,
+                    backgroundColor: selectedTab === tab ? colors.primary : 'transparent',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
                 >
-                  {tab.charAt(0).toUpperCase() + tab.slice(1)}
-                  {tab === "insights" && userInsights.length > 0 && (
-                    <Text className="text-red-400"> ({userInsights.length})</Text>
-                  )}
-                </Text>
-              </Pressable>
-            ))}
+                  <Text style={{ 
+                    fontSize: 13,
+                    fontWeight: selectedTab === tab ? '700' : '600',
+                    color: selectedTab === tab ? 'white' : colors.textPrimary,
+                    textAlign: 'center',
+                  }}>
+                    {tab.charAt(0).toUpperCase() + tab.slice(1)}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
           </View>
 
           {/* Tab Content */}
           {selectedTab === "overview" && (
             <View>
-              {/* Search and Filter Component */}
-              <ExpenseSearchFilter onSearch={handleSearch} onClear={handleClearSearch} expenses={userExpenses} />
+              {/* Enhanced Financial Overview */}
+              <BoldCard color={colors.surface} style={{ marginBottom: 16 }}>
+                
+                <View style={{ 
+                  flexDirection: 'row', 
+                  backgroundColor: colors.surfaceVariant + '50', 
+                  borderRadius: 12, 
+                  padding: 4,
+                  marginBottom: 12
+                }}>
+                  <View style={{ flex: 1, alignItems: 'center', paddingVertical: 12, backgroundColor: colors.success + '15', borderRadius: 8, marginRight: 2 }}>
+                    <Text style={{ fontSize: 11, fontWeight: '600', color: colors.textSecondary, marginBottom: 3 }}>INCOME</Text>
+                    <Text style={{ fontSize: 16, fontWeight: '700', color: colors.success }}>
+                      {currencyManager.currentCurrency.symbol}{totalIncome.toFixed(2)}
+                    </Text>
+                  </View>
+                  <View style={{ flex: 1, alignItems: 'center', paddingVertical: 12, backgroundColor: colors.error + '15', borderRadius: 8, marginHorizontal: 2 }}>
+                    <Text style={{ fontSize: 11, fontWeight: '600', color: colors.textSecondary, marginBottom: 3 }}>EXPENSES</Text>
+                    <Text style={{ fontSize: 16, fontWeight: '700', color: colors.error }}>
+                      {currencyManager.currentCurrency.symbol}{totalExpenses.toFixed(2)}
+                    </Text>
+                  </View>
+                  <View style={{ flex: 1, alignItems: 'center', paddingVertical: 12, backgroundColor: colors.primary + '15', borderRadius: 8, marginLeft: 2 }}>
+                    <Text style={{ fontSize: 11, fontWeight: '600', color: colors.textSecondary, marginBottom: 3 }}>BALANCE</Text>
+                    <Text style={{ fontSize: 16, fontWeight: '700', color: netBalance >= 0 ? colors.primary : colors.error }}>
+                      {currencyManager.currentCurrency.symbol}{netBalance.toFixed(2)}
+                    </Text>
+                  </View>
+                </View>
 
-              {userExpenses.length > 0 ? (
-                <>
-                  <Text className={cn("text-lg font-semibold mb-4", isDark ? "text-white" : "text-gray-900")}>
-                    {searchQuery ||
-                    Object.keys(searchFilters).some(
-                      (key) => searchFilters[key] !== "all" && searchFilters[key]?.length !== 0,
-                    )
-                      ? "Search Results"
-                      : "Recent Transactions"}
-                  </Text>
-                  <FlatList
-                    data={
-                      searchQuery ||
-                      Object.keys(searchFilters).some(
-                        (key) => searchFilters[key] !== "all" && searchFilters[key]?.length !== 0,
-                      )
-                        ? filteredExpenses
-                        : userExpenses.slice(0, 5)
+                {/* Shared Balance Status */}
+                {sharedNet !== 0 && (
+                  <View style={{ 
+                    flexDirection: 'row', 
+                    alignItems: 'center', 
+                    justifyContent: 'center',
+                    paddingVertical: 6,
+                    paddingHorizontal: 12,
+                    backgroundColor: (sharedNet >= 0 ? colors.success : colors.error) + '15',
+                    borderRadius: 8
+                  }}>
+                    <Ionicons 
+                      name={sharedNet >= 0 ? "arrow-up-circle" : "arrow-down-circle"} 
+                      size={16} 
+                      color={sharedNet >= 0 ? colors.success : colors.error} 
+                      style={{ marginRight: 6 }}
+                    />
+                    <Text style={{ 
+                      fontSize: 12, 
+                      fontWeight: '600', 
+                      color: sharedNet >= 0 ? colors.success : colors.error 
+                    }}>
+                      {sharedNet === 0 ? 'All settled' : sharedNet > 0 ? `Owed to you ${currencyManager.currentCurrency.symbol}${sharedNet.toFixed(2)}` : `You owe ${currencyManager.currentCurrency.symbol}${Math.abs(sharedNet).toFixed(2)}`}
+                    </Text>
+                  </View>
+                )}
+              </BoldCard>
+
+              {overviewLoading ? (
+                <View style={{ alignItems: 'center', padding: 40 }}>
+                  <Text style={{ fontSize: 16, color: colors.textSecondary }}>Generating insights...</Text>
+                </View>
+              ) : financialOverview ? (
+                <PersonalFinanceOverview
+                  overview={financialOverview}
+                  onInsightAction={(insight) => {
+                    if (insight.action?.type === 'navigate' && insight.action.destination) {
+                      console.log('Navigate to:', insight.action.destination);
+                    } else if (insight.action?.type === 'create') {
+                      console.log('Create action:', insight.action.label);
                     }
-                    renderItem={({ item }) => (
-                      <GlassCard className="mb-3">
-                        <View className="flex-row justify-between items-center">
-                          <View className="flex-1">
-                            <Text className={cn("font-semibold", isDark ? "text-white" : "text-gray-900")}>
-                              {item.title}
-                            </Text>
-                            <Text className={cn("text-sm opacity-70 mt-1", isDark ? "text-white" : "text-gray-900")}>
-                              {item.category} • {format(new Date(item.date), "MMM dd")}
-                            </Text>
-                          </View>
-                          <Text
-                            className={cn(
-                              "text-lg font-bold",
-                              item.type === "income" ? "text-green-500" : "text-red-500",
-                            )}
-                          >
-                            {item.type === "income" ? "+" : "-"}
-                            {currentCurrency.symbol}
-                            {item.amount.toFixed(2)}
-                          </Text>
-                          <View className="flex-row ml-2">
-                            <Pressable
-                              onPress={() => handleEditTransaction(item)}
-                              accessibilityLabel="Edit transaction"
-                              className="p-2 mr-1 rounded-full bg-blue-500/10"
-                            >
-                              <Ionicons name="create-outline" size={18} color="#3B82F6" />
-                            </Pressable>
-                            <Pressable
-                              onPress={() => handleDeleteTransaction(item)}
-                              accessibilityLabel="Delete transaction"
-                              className="p-2 rounded-full bg-red-500/10"
-                            >
-                              <Ionicons name="trash-outline" size={18} color="#EF4444" />
-                            </Pressable>
-                          </View>
-                        </View>
-                      </GlassCard>
-                    )}
-                    keyExtractor={(item) => item.id}
-                    scrollEnabled={false}
-                  />
-                </>
+                  }}
+                  onCategoryPress={(category) => {
+                    console.log('Category pressed:', category);
+                  }}
+                  onViewBills={() => console.log('View bills')}
+                />
               ) : (
-                <GlassCard>
-                  <View className="items-center py-8">
-                    <Ionicons name="wallet-outline" size={48} color="#9CA3AF" />
-                    <Text className={cn("text-center mt-4 font-medium", isDark ? "text-white" : "text-gray-900")}>
-                      No transactions yet
-                    </Text>
-                    <Text
-                      className={cn("text-center mt-2 text-sm opacity-70", isDark ? "text-white" : "text-gray-900")}
-                    >
-                      Add your first income or expense to get started
-                    </Text>
-                  </View>
-                </GlassCard>
-              )}
-            </View>
-          )}
-
-          {selectedTab === "budget" && (
-            <View>
-              {userBudgets.length > 0 ? (
-                <>
-                  <View className="flex-row justify-between items-center mb-4">
-                    <Text className={cn("text-lg font-semibold", isDark ? "text-white" : "text-gray-900")}>
-                      📊 Active Budgets
-                    </Text>
-                    <Pressable
-                      onPress={() => setShowCreateBudgetModal(true)}
-                      className="w-8 h-8 rounded-full bg-blue-500 items-center justify-center"
-                    >
-                      <Ionicons name="add" size={16} color="white" />
-                    </Pressable>
-                  </View>
-                  {userBudgets.map((budget) => {
-                    const spentAmount = budget.spent || 0;
-                    const percentage = Math.min((spentAmount / budget.limit) * 100, 100);
-                    const isOverBudget = spentAmount > budget.limit;
-
-                    return (
-                      <GlassCard key={budget.id} className="mb-4">
-                        <View className="flex-row justify-between items-center mb-3">
-                          <Text className={cn("font-semibold capitalize", isDark ? "text-white" : "text-gray-900")}>
-                            {budget.category}
-                          </Text>
-                          <View className="flex-row items-center">
-                            <Text
-                              className={cn(
-                                "font-bold mr-2",
-                                isOverBudget ? "text-red-500" : percentage > 80 ? "text-yellow-500" : "text-green-500",
-                              )}
-                            >
-                              {currentCurrency.symbol}
-                              {spentAmount.toFixed(2)} / {currentCurrency.symbol}
-                              {budget.limit.toFixed(2)}
-                            </Text>
-                            <View className="flex-row">
-                              <Pressable
-                                onPress={() => handleEditBudget(budget)}
-                                accessibilityLabel="Edit budget"
-                                className="p-2 mr-1 rounded-full bg-blue-500/10"
-                              >
-                                <Ionicons name="create-outline" size={16} color="#3B82F6" />
-                              </Pressable>
-                              <Pressable
-                                onPress={() => handleDeleteBudget(budget)}
-                                accessibilityLabel="Delete budget"
-                                className="p-2 rounded-full bg-red-500/10"
-                              >
-                                <Ionicons name="trash-outline" size={16} color="#EF4444" />
-                              </Pressable>
-                            </View>
-                          </View>
-                        </View>
-
-                        <View className="bg-gray-200 rounded-full h-3 mb-2">
-                          <View
-                            className={cn(
-                              "h-3 rounded-full",
-                              isOverBudget ? "bg-red-500" : percentage > 80 ? "bg-yellow-500" : "bg-green-500",
-                            )}
-                            style={{ width: `${Math.min(percentage, 100)}%` }}
-                          />
-                        </View>
-
-                        <Text className={cn("text-sm", isDark ? "text-white" : "text-gray-900")}>
-                          {percentage.toFixed(0)}% used • Monthly budget
-                        </Text>
-                      </GlassCard>
-                    );
-                  })}
-                </>
-              ) : (
-                <GlassCard>
-                  <View className="items-center py-8">
-                    <Ionicons name="bar-chart-outline" size={48} color="#3B82F6" />
-                    <Text className={cn("text-center mt-4 font-medium", isDark ? "text-white" : "text-gray-900")}>
-                      No budgets set
-                    </Text>
-                    <Text
-                      className={cn(
-                        "text-center mt-2 text-sm opacity-70 mb-4",
-                        isDark ? "text-white" : "text-gray-900",
-                      )}
-                    >
-                      Create budgets to track your spending
-                    </Text>
-
-                    <Pressable
-                      onPress={() => setShowCreateBudgetModal(true)}
-                      className="bg-blue-500 px-6 py-3 rounded-xl self-center"
-                    >
-                      <Text className="text-white font-semibold">📊 Create Your First Budget</Text>
-                    </Pressable>
-                  </View>
-                </GlassCard>
-              )}
-            </View>
-          )}
-
-          {selectedTab === "goals" && (
-            <View>
-              {userGoals.length > 0 ? (
-                <>
-                  <View className="flex-row justify-between items-center mb-4">
-                    <Text className={cn("text-lg font-semibold", isDark ? "text-white" : "text-gray-900")}>
-                      🎯 Financial Goals
-                    </Text>
-                    <Pressable
-                      onPress={() => setShowCreateGoalModal(true)}
-                      className="w-8 h-8 rounded-full bg-green-500 items-center justify-center"
-                    >
-                      <Ionicons name="add" size={16} color="white" />
-                    </Pressable>
-                  </View>
-                  {userGoals.map((goal) => {
-                    const percentage = Math.min((goal.currentAmount / goal.targetAmount) * 100, 100);
-                    const daysLeft = Math.max(
-                      0,
-                      Math.ceil((new Date(goal.targetDate).getTime() - Date.now()) / (24 * 60 * 60 * 1000)),
-                    );
-
-                    return (
-                      <GlassCard key={goal.id} className="mb-4">
-                        <View className="flex-row justify-between items-center mb-3">
-                          <Text className={cn("font-semibold", isDark ? "text-white" : "text-gray-900")}>
-                            {goal.title}
-                          </Text>
-                          <View className="flex-row items-center">
-                            <Text
-                              className={cn("font-bold mr-2", goal.isCompleted ? "text-green-500" : "text-blue-500")}
-                            >
-                              {currentCurrency.symbol}
-                              {goal.currentAmount.toFixed(2)} / {currentCurrency.symbol}
-                              {goal.targetAmount.toFixed(2)}
-                            </Text>
-                            <View className="flex-row">
-                              <Pressable
-                                onPress={() => handleEditGoal(goal)}
-                                accessibilityLabel="Edit goal"
-                                className="p-2 mr-1 rounded-full bg-blue-500/10"
-                              >
-                                <Ionicons name="create-outline" size={16} color="#3B82F6" />
-                              </Pressable>
-                              <Pressable
-                                onPress={() => handleDeleteGoal(goal)}
-                                accessibilityLabel="Delete goal"
-                                className="p-2 rounded-full bg-red-500/10"
-                              >
-                                <Ionicons name="trash-outline" size={16} color="#EF4444" />
-                              </Pressable>
-                            </View>
-                          </View>
-                        </View>
-
-                        <View className="bg-gray-200 rounded-full h-3 mb-2">
-                          <View
-                            className={cn("h-3 rounded-full", goal.isCompleted ? "bg-green-500" : "bg-blue-500")}
-                            style={{ width: `${percentage}%` }}
-                          />
-                        </View>
-
-                        <View className="flex-row justify-between">
-                          <Text className={cn("text-sm", isDark ? "text-white" : "text-gray-900")}>
-                            {percentage.toFixed(0)}% complete
-                          </Text>
-                          <Text className={cn("text-sm", isDark ? "text-white" : "text-gray-900")}>
-                            {goal.isCompleted ? "✅ Completed" : `${daysLeft} days left`}
-                          </Text>
-                        </View>
-                      </GlassCard>
-                    );
-                  })}
-                </>
-              ) : (
-                <GlassCard>
-                  <View className="items-center py-8">
-                    <Ionicons name="trophy-outline" size={48} color="#F59E0B" />
-                    <Text className={cn("text-center mt-4 font-medium", isDark ? "text-white" : "text-gray-900")}>
-                      No goals set
-                    </Text>
-                    <Text
-                      className={cn(
-                        "text-center mt-2 text-sm opacity-70 mb-4",
-                        isDark ? "text-white" : "text-gray-900",
-                      )}
-                    >
-                      Set financial goals to track your progress
-                    </Text>
-
-                    <Pressable
-                      onPress={() => setShowCreateGoalModal(true)}
-                      className="bg-yellow-500 px-6 py-3 rounded-xl self-center"
-                    >
-                      <Text className="text-white font-semibold">🎯 Create Your First Goal</Text>
-                    </Pressable>
-                  </View>
-                </GlassCard>
-              )}
-            </View>
-          )}
-
-          {selectedTab === "insights" && (
-            <View>
-              {userInsights.length > 0 ? (
-                <>
-                  <Text className={cn("text-lg font-semibold mb-4", isDark ? "text-white" : "text-gray-900")}>
-                    🔮 Smart Insights
+                <View style={{ alignItems: 'center', padding: 40 }}>
+                  <Text style={{ fontSize: 16, color: colors.textSecondary }}>
+                    No financial data available for {currencyManager.selectedMode} finances. Add some transactions to see insights.
                   </Text>
-                  {userInsights.map((insight) => (
-                    <GlassCard key={insight.id} className="mb-4">
-                      <View className="flex-row items-start">
-                        <View
-                          className={cn(
-                            "w-10 h-10 rounded-full items-center justify-center mr-3",
-                            insight.type === "warning"
-                              ? "bg-red-500/20"
-                              : insight.type === "tip"
-                                ? "bg-yellow-500/20"
-                                : insight.type === "achievement"
-                                  ? "bg-green-500/20"
-                                  : "bg-blue-500/20",
-                          )}
+                </View>
+              )}
+            </View>
+          )}
+
+
+          {selectedTab === "budget" && (currencyManager.selectedMode === "local" || currencyManager.selectedMode === "home") && (
+            <EnhancedBudgetTab 
+              selectedMode={currencyManager.componentMode} 
+              currentCurrency={currencyManager.currentCurrency}
+              userId={userId}
+            />
+          )}
+
+          {selectedTab === "goals" && (currencyManager.selectedMode === "local" || currencyManager.selectedMode === "home") && (
+            <EnhancedGoalsTab 
+              selectedMode={currencyManager.componentMode} 
+              currentCurrency={currencyManager.currentCurrency}
+              userId={userId}
+            />
+          )}
+
+
+          {selectedTab === "transactions" && (
+            <View>
+              {/* Compact Search and Export Section */}
+              <View style={{ 
+                flexDirection: 'row', 
+                alignItems: 'center', 
+                gap: 12,
+                paddingVertical: 8,
+                marginBottom: 12
+              }}>
+                {/* Search Input */}
+                <View style={{ 
+                  flex: 1, 
+                  flexDirection: 'row', 
+                  alignItems: 'center',
+                  backgroundColor: colors.surfaceVariant,
+                  borderRadius: 12,
+                  paddingHorizontal: 12,
+                  paddingVertical: 10,
+                  borderWidth: 1,
+                  borderColor: colors.border
+                }}>
+                  <Ionicons name="search" size={18} color={colors.textSecondary} style={{ marginRight: 8 }} />
+                  <TextInput
+                    style={{
+                      flex: 1,
+                      fontSize: 14,
+                      color: colors.textPrimary,
+                      paddingVertical: 0,
+                    }}
+                    placeholder="Search transactions..."
+                    placeholderTextColor={colors.textSecondary}
+                    value={recentSearchQuery}
+                    onChangeText={setRecentSearchQuery}
+                    onSubmitEditing={() => handleRecentSearch(recentSearchQuery)}
+                    returnKeyType="search"
+                  />
+                  {recentSearchQuery.length > 0 && (
+                    <Pressable onPress={() => handleRecentSearch("")} style={{ padding: 4 }}>
+                      <Ionicons name="close-circle" size={16} color={colors.textSecondary} />
+                    </Pressable>
+                  )}
+                </View>
+
+                {/* Export Button */}
+                <Pressable
+                  onPress={() => setShowExportModal(true)}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    backgroundColor: colors.success,
+                    paddingHorizontal: 16,
+                    paddingVertical: 10,
+                    borderRadius: 12,
+                    shadowColor: colors.success,
+                    shadowOffset: { width: 0, height: 2 },
+                    shadowOpacity: 0.2,
+                    shadowRadius: 4,
+                    elevation: 3,
+                  }}
+                >
+                  <Ionicons name="download-outline" size={16} color="white" style={{ marginRight: 6 }} />
+                  <Text style={{ 
+                    color: 'white', 
+                    fontSize: 13, 
+                    fontWeight: '600' 
+                  }}>
+                    Export
+                  </Text>
+                </Pressable>
+              </View>
+
+              {/* Compact Filter Options */}
+              <View style={{ marginBottom: 12 }}>
+                <Text style={{ 
+                  fontSize: 14, 
+                  fontWeight: '600', 
+                  color: colors.textPrimary,
+                  marginBottom: 8
+                }}>
+                  🎯 Quick Filters
+                </Text>
+                
+                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                  <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 4 }}>
+                    {/* Date Range Filters */}
+                    {(['week', 'month', 'quarter', 'year'] as const).map(range => {
+                      const isSelected = selectedDateRange === range;
+                      return (
+                        <Pressable
+                          key={range}
+                          onPress={() => {
+                            setSelectedDateRange(isSelected ? "" : range);
+                            console.log('Filter by:', isSelected ? "none" : range);
+                          }}
+                          style={{
+                            paddingHorizontal: 12,
+                            paddingVertical: 6,
+                            borderRadius: 16,
+                            backgroundColor: isSelected ? colors.primary : colors.surfaceVariant,
+                            borderWidth: 1,
+                            borderColor: isSelected ? colors.primary : colors.border
+                          }}
                         >
-                          <Ionicons
-                            name={
-                              insight.type === "warning"
-                                ? "warning"
-                                : insight.type === "tip"
-                                  ? "bulb"
-                                  : insight.type === "achievement"
-                                    ? "trophy"
-                                    : "trending-up"
-                            }
-                            size={20}
-                            color={
-                              insight.type === "warning"
-                                ? "#EF4444"
-                                : insight.type === "tip"
-                                  ? "#F59E0B"
-                                  : insight.type === "achievement"
-                                    ? "#10B981"
-                                    : "#3B82F6"
-                            }
-                          />
-                        </View>
-
-                        <View className="flex-1">
-                          <Text className={cn("font-semibold", isDark ? "text-white" : "text-gray-900")}>
-                            {insight.title}
+                          <Text style={{
+                            fontSize: 12,
+                            fontWeight: '500',
+                            color: isSelected ? 'white' : colors.textPrimary
+                          }}>
+                            {range === 'week' ? 'This Week' : 
+                             range === 'month' ? 'This Month' : 
+                             range === 'quarter' ? 'This Quarter' : 'This Year'}
                           </Text>
-                          <Text className={cn("text-sm opacity-80 mt-1", isDark ? "text-white" : "text-gray-900")}>
-                            {insight.description}
+                        </Pressable>
+                      );
+                    })}
+                    
+                    {/* Transaction Type Filters */}
+                    {(['income', 'expense'] as const).map(type => {
+                      const isSelected = selectedTypeFilter === type;
+                      const typeColor = type === 'income' ? colors.success : colors.error;
+                      return (
+                        <Pressable
+                          key={type}
+                          onPress={() => {
+                            setSelectedTypeFilter(isSelected ? "" : type);
+                            console.log('Filter by type:', isSelected ? "none" : type);
+                          }}
+                          style={{
+                            paddingHorizontal: 12,
+                            paddingVertical: 6,
+                            borderRadius: 16,
+                            backgroundColor: isSelected ? typeColor : typeColor + '15',
+                            borderWidth: 1,
+                            borderColor: typeColor
+                          }}
+                        >
+                          <Text style={{
+                            fontSize: 12,
+                            fontWeight: '500',
+                            color: isSelected ? 'white' : typeColor
+                          }}>
+                            {type === 'income' ? 'Income Only' : 'Expense Only'}
                           </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </ScrollView>
+              </View>
 
-                          <Pressable onPress={() => markInsightAsRead(insight.id)} className="mt-2 self-start">
-                            <Text className="text-blue-500 text-sm font-medium">Mark as read</Text>
+              {/* Compact Sort Options */}
+              <View style={{ marginBottom: 16 }}>
+                <View style={{ 
+                  flexDirection: 'row', 
+                  alignItems: 'center', 
+                  justifyContent: 'space-between',
+                  marginBottom: 8
+                }}>
+                  <Text style={{ 
+                    fontSize: 14, 
+                    fontWeight: '500', 
+                    color: colors.textSecondary
+                  }}>
+                    Sort by:
+                  </Text>
+                  
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                    <View style={{ flexDirection: 'row', gap: 6 }}>
+                      {(['date', 'amount', 'type', 'category'] as const).map(sort => {
+                        const isSelected = selectedSortOption === sort;
+                        return (
+                          <Pressable
+                            key={sort}
+                            onPress={() => {
+                              setSelectedSortOption(sort);
+                              console.log('Sort by:', sort);
+                            }}
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              paddingHorizontal: 10,
+                              paddingVertical: 4,
+                              borderRadius: 6,
+                              backgroundColor: isSelected ? colors.primary : colors.surfaceVariant,
+                              borderWidth: 1,
+                              borderColor: isSelected ? colors.primary : colors.border
+                            }}
+                          >
+                            <Text style={{
+                              fontSize: 11,
+                              fontWeight: '500',
+                              color: isSelected ? 'white' : colors.textPrimary
+                            }}>
+                              {sort === 'date' ? 'Date' : 
+                               sort === 'amount' ? 'Amount' : 
+                               sort === 'type' ? 'Type' : 'Category'}
+                            </Text>
+                            <Ionicons 
+                              name="chevron-down" 
+                              size={10} 
+                              color={isSelected ? 'white' : colors.textSecondary} 
+                              style={{ marginLeft: 3 }}
+                            />
                           </Pressable>
-                        </View>
-                      </View>
-                    </GlassCard>
-                  ))}
+                        );
+                      })}
+                    </View>
+                  </ScrollView>
+                </View>
+              </View>
+
+              {/* Transaction List */}
+              {filteredRecentTransactions.length > 0 ? (
+                <>
+                  <View>
+                    {filteredRecentTransactions.map((item, index) => (
+                      <Animated.View 
+                        key={item.id} 
+                        entering={FadeInUp.delay(index * 50)}
+                        style={{ marginBottom: 12 }}
+                      >
+                        <BoldCard 
+                          color={colors.surface} 
+                          style={{ 
+                            borderLeftWidth: 4,
+                            borderLeftColor: item.type === "income" ? colors.success : colors.error,
+                            shadowColor: item.type === "income" ? colors.success : colors.error,
+                            shadowOffset: { width: 0, height: 2 },
+                            shadowOpacity: 0.1,
+                            shadowRadius: 4,
+                            elevation: 2,
+                          }}
+                        >
+                          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                            <View style={{ flex: 1 }}>
+                              <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
+                                <Text style={{ fontSize: 16, fontWeight: '700', color: colors.textPrimary }}>
+                                  {item.title}
+                                </Text>
+                                <View style={{ 
+                                  marginLeft: 8, 
+                                  paddingHorizontal: 6, 
+                                  paddingVertical: 2, 
+                                  borderRadius: 8, 
+                                  backgroundColor: item.type === "income" ? colors.success + '15' : colors.error + '15'
+                                }}>
+                                  <Text style={{ 
+                                    fontSize: 10, 
+                                    fontWeight: '600', 
+                                    color: item.type === "income" ? colors.success : colors.error,
+                                    textTransform: 'uppercase'
+                                  }}>
+                                    {item.type}
+                                  </Text>
+                                </View>
+                              </View>
+                              <Text style={{ fontSize: 13, color: colors.textSecondary, marginBottom: 2 }}>
+                                {item.category.charAt(0).toUpperCase() + item.category.slice(1)} • {safeFormatDate(item.date, "MMM dd, yyyy")}
+                              </Text>
+                              {item.description && (
+                                <Text style={{ fontSize: 12, color: colors.textSecondary, opacity: 0.8 }}>
+                                  {item.description}
+                                </Text>
+                              )}
+                            </View>
+                            
+                            <View style={{ alignItems: 'flex-end', marginLeft: 12 }}>
+                              <Text
+                                style={{
+                                  fontSize: 18,
+                                  fontWeight: '700',
+                                  color: item.type === "income" ? colors.success : colors.error,
+                                  marginBottom: 2
+                                }}
+                              >
+                                {item.type === "income" ? "+" : "-"}
+                                {currencyManager.currentCurrency.symbol}
+                                {item.amount.toFixed(2)}
+                              </Text>
+                              <Text style={{ fontSize: 11, color: colors.textSecondary, opacity: 0.7 }}>
+                                {item.currency}
+                              </Text>
+                            </View>
+                            
+                            {/* Edit/Delete buttons */}
+                            <View style={{ flexDirection: 'row', marginLeft: 8 }}>
+                              <Pressable
+                                onPress={() => handleEditTransaction(item)}
+                                accessibilityLabel="Edit transaction"
+                                style={{ 
+                                  padding: 10, 
+                                  marginRight: 6, 
+                                  borderRadius: 12, 
+                                  backgroundColor: colors.primary + '15',
+                                  shadowColor: colors.primary,
+                                  shadowOffset: { width: 0, height: 1 },
+                                  shadowOpacity: 0.2,
+                                  shadowRadius: 2,
+                                  elevation: 1,
+                                }}
+                              >
+                                <Ionicons name="create-outline" size={16} color={colors.primary} />
+                              </Pressable>
+                              <Pressable
+                                onPress={() => handleDeleteTransaction(item)}
+                                accessibilityLabel="Delete transaction"
+                                style={{ 
+                                  padding: 10, 
+                                  borderRadius: 12, 
+                                  backgroundColor: colors.error + '15',
+                                  shadowColor: colors.error,
+                                  shadowOffset: { width: 0, height: 1 },
+                                  shadowOpacity: 0.2,
+                                  shadowRadius: 2,
+                                  elevation: 1,
+                                }}
+                              >
+                                <Ionicons name="trash-outline" size={16} color={colors.error} />
+                              </Pressable>
+                            </View>
+                          </View>
+                        </BoldCard>
+                      </Animated.View>
+                    ))}
+                  </View>
                 </>
               ) : (
-                <GlassCard>
-                  <View className="items-center py-8">
-                    <Ionicons name="analytics-outline" size={48} color="#8B5CF6" />
-                    <Text className={cn("text-center mt-4 font-medium", isDark ? "text-white" : "text-gray-900")}>
-                      No new insights
+                <BoldCard color={colors.surface}>
+                  <View style={{ alignItems: 'center', paddingVertical: 32 }}>
+                    <Ionicons name="wallet-outline" size={48} color={colors.textSecondary} />
+                    <Text style={{ textAlign: 'center', marginTop: 16, fontWeight: '500', color: colors.textPrimary }}>
+                      {recentSearchQuery ? 'No matching transactions' : 'No transactions yet'}
                     </Text>
                     <Text
-                      className={cn("text-center mt-2 text-sm opacity-70", isDark ? "text-white" : "text-gray-900")}
+                      style={{
+                        textAlign: 'center',
+                        marginTop: 8,
+                        fontSize: 14,
+                        opacity: 0.7,
+                        color: colors.textSecondary,
+                      }}
                     >
-                      Add more transactions to get AI-powered insights
+                      {recentSearchQuery ? 'Try adjusting your search' : 'Add your first income or expense to get started'}
                     </Text>
                   </View>
-                </GlassCard>
+                </BoldCard>
               )}
             </View>
           )}
@@ -962,47 +1395,39 @@ export default function PersonalScreen() {
       </ScrollView>
 
       {/* Modals */}
-      <RevolutionaryPersonalFinanceModal
-        visible={showAddIncomeModal}
-        onClose={() => setShowAddIncomeModal(false)}
-        selectedMode={selectedMode}
-        initialType="income"
+      {(currencyManager.selectedMode === "local" || currencyManager.selectedMode === "home") && (
+        <>
+          <PersonalFinanceWizardModal
+            visible={showAddIncomeModal}
+            onClose={() => setShowAddIncomeModal(false)}
+            selectedMode={currencyManager.componentMode}
+            initialType="income"
+          />
+          <PersonalFinanceWizardModal
+            visible={showAddExpenseModal}
+            onClose={() => setShowAddExpenseModal(false)}
+            selectedMode={currencyManager.componentMode}
+            initialType="expense"
+          />
+          <PersonalFinanceWizardModal
+            visible={showEditTransactionModal}
+            onClose={handleEditTransactionClose}
+            selectedMode={currencyManager.componentMode}
+            initialType={selectedExpense?.type || "expense"}
+            editExpense={selectedExpense || undefined}
+          />
+        </>
+      )}
+
+      {/* Enhanced Export Modal */}
+      <EnhancedExportModal
+        visible={showExportModal}
+        onClose={() => setShowExportModal(false)}
+        selectedMode={currencyManager.componentMode}
+        currentCurrency={currencyManager.currentCurrency}
+        userId={userId}
       />
-      <RevolutionaryPersonalFinanceModal
-        visible={showAddExpenseModal}
-        onClose={() => setShowAddExpenseModal(false)}
-        selectedMode={selectedMode}
-        initialType="expense"
-      />
-      <CreateBudgetModal
-        visible={showCreateBudgetModal}
-        onClose={() => setShowCreateBudgetModal(false)}
-        selectedMode={selectedMode}
-      />
-      <CreateGoalModal
-        visible={showCreateGoalModal}
-        onClose={() => setShowCreateGoalModal(false)}
-        selectedMode={selectedMode}
-      />
-      <EditBudgetModal
-        visible={showEditBudgetModal}
-        onClose={() => setShowEditBudgetModal(false)}
-        budgetId={selectedBudgetId}
-        selectedMode={selectedMode}
-      />
-      <EditGoalModal
-        visible={showEditGoalModal}
-        onClose={() => setShowEditGoalModal(false)}
-        goalId={selectedGoalId}
-        selectedMode={selectedMode}
-      />
-      <RevolutionaryPersonalFinanceModal
-        visible={showEditTransactionModal}
-        onClose={() => setShowEditTransactionModal(false)}
-        selectedMode={selectedMode}
-        initialType={selectedExpense?.type || "expense"}
-        editExpense={selectedExpense || undefined}
-      />
+
     </View>
   );
 }

@@ -6,6 +6,9 @@ import { useUserStore } from '../state/useUserStore';
 import { useExpenseStore } from '../state/useExpenseStore';
 import { Expense, ExpenseCategory } from '../types';
 import Animated, { FadeInUp, FadeInDown } from 'react-native-reanimated';
+import TopBar from '../components/TopBar';
+import { BoldMetricCard, SectionHeader } from '../components/UIComponents';
+import { useTheme } from '../context/ThemeContext';
 
 interface FilterOptions {
   category?: ExpenseCategory;
@@ -18,21 +21,46 @@ interface FilterOptions {
 export default function ExpenseHistoryScreen() {
   const navigation = useNavigation();
   const { currentUser, settings, friends } = useUserStore();
-  const { expenses, balances } = useExpenseStore();
+  const { expenses, balances, groups } = useExpenseStore();
   
   const isDark = settings.theme === 'dark';
+  const { colors } = useTheme();
   
   const [filters, setFilters] = useState<FilterOptions>({});
   const [searchText, setSearchText] = useState('');
   const [sortBy, setSortBy] = useState<'date' | 'amount' | 'category'>('date');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
   const [selectedExpense, setSelectedExpense] = useState<string | null>(null);
+  const [rideshareOnly, setRideshareOnly] = useState<boolean>(false);
 
-  // Smart filtering logic
+  // Helper to safely parse Firestore Timestamp | string | Date
+  const toDate = (d: any): Date => {
+    if (!d) return new Date('1970-01-01');
+    if (d instanceof Date) return d;
+    if (typeof d?.toDate === 'function') return d.toDate();
+    return new Date(d);
+  };
+
+  // Smart filtering logic - ONLY split and rideshare transactions
   const filteredExpenses = useMemo(() => {
-    let filtered = expenses.filter(expense => 
-      expense.splitBetween.includes(currentUser?.id || '')
+    let filtered = expenses.filter(expense =>
+      // Must be a shared/split expense (includes current user)
+      expense.splitBetween.includes(currentUser?.id || '') &&
+      // Limit to split and rideshare related items
+      ((expense.isRideShare === true) ||
+       expense.category === 'transportation' ||
+       expense.title?.toLowerCase().includes('ride') ||
+       expense.title?.toLowerCase().includes('trip') ||
+       expense.title?.toLowerCase().includes('uber') ||
+       expense.title?.toLowerCase().includes('lyft') ||
+       // General split bills (exclude personal-only markers if any)
+       true)
     );
+
+    // Optional rideshare-only quick toggle
+    if (rideshareOnly) {
+      filtered = filtered.filter(e => (e.isRideShare === true) || e.category === 'transportation' || e.title?.toLowerCase().includes('ride'));
+    }
 
     // Search text filter
     if (searchText.trim()) {
@@ -69,7 +97,7 @@ export default function ExpenseHistoryScreen() {
           break;
       }
       
-      filtered = filtered.filter(expense => new Date(expense.date) >= cutoff);
+      filtered = filtered.filter(expense => toDate(expense.date) >= cutoff);
     }
 
     // Amount range filter
@@ -102,7 +130,7 @@ export default function ExpenseHistoryScreen() {
       
       switch (sortBy) {
         case 'date':
-          comparison = new Date(a.date).getTime() - new Date(b.date).getTime();
+          comparison = toDate(a.date).getTime() - toDate(b.date).getTime();
           break;
         case 'amount':
           comparison = (a.amount / a.splitBetween.length) - (b.amount / b.splitBetween.length);
@@ -118,7 +146,7 @@ export default function ExpenseHistoryScreen() {
     return filtered;
   }, [expenses, currentUser, searchText, filters, sortBy, sortOrder]);
 
-  // Smart insights about the filtered data
+  // Smart insights focusing ONLY on split & rideshare
   const getSmartInsights = () => {
     if (filteredExpenses.length === 0) return null;
 
@@ -135,16 +163,84 @@ export default function ExpenseHistoryScreen() {
     const topCategory = Object.entries(mostExpensiveCategory)
       .sort(([,a], [,b]) => b - a)[0];
 
+    // Rideshare-only stats
+    const rides = filteredExpenses.filter(e => e.isRideShare || e.category === 'transportation' || e.title?.toLowerCase().includes('ride'));
+    const rideshareSpent = rides.reduce((s, e) => s + (e.amount / e.splitBetween.length), 0);
+    const ridesCount = rides.length;
+
+    // Top split partner (overall shared volume, excluding current user)
+    const partnerTotals: Record<string, number> = {};
+    // Owe direction: who I owe most (they paid), and who owes me most (I paid)
+    const iOweTotals: Record<string, number> = {};
+    const owesMeTotals: Record<string, number> = {};
+    filteredExpenses.forEach(e => {
+      const perPerson = e.amount / e.splitBetween.length;
+      e.splitBetween.forEach(uid => {
+        if (uid !== (currentUser?.id || '')) {
+          partnerTotals[uid] = (partnerTotals[uid] || 0) + perPerson;
+        }
+      });
+      if (e.paidBy !== currentUser?.id && e.splitBetween.includes(currentUser?.id || '')) {
+        // I owe the payer
+        iOweTotals[e.paidBy] = (iOweTotals[e.paidBy] || 0) + perPerson;
+      }
+      if (e.paidBy === currentUser?.id) {
+        // Others owe me
+        e.splitBetween.forEach(uid => {
+          if (uid !== currentUser?.id) {
+            owesMeTotals[uid] = (owesMeTotals[uid] || 0) + perPerson;
+          }
+        });
+      }
+    });
+    const topPartnerEntry = Object.entries(partnerTotals).sort(([,a],[,b]) => b-a)[0];
+    const iOweEntry = Object.entries(iOweTotals).sort(([,a],[,b]) => b-a)[0];
+    const owesMeEntry = Object.entries(owesMeTotals).sort(([,a],[,b]) => b-a)[0];
+
+    // Group averages (last 28/30 days)
+    const now = new Date();
+    const cutoff30 = new Date(now.getTime() - 30*24*60*60*1000);
+    const cutoff28 = new Date(now.getTime() - 28*24*60*60*1000);
+    const perGroupTotals: Record<string, number> = {};
+    filteredExpenses.forEach(e => {
+      if (!e.groupId) return;
+      const d = toDate(e.date);
+      if (d >= cutoff30) {
+        perGroupTotals[e.groupId] = (perGroupTotals[e.groupId] || 0) + (e.amount / e.splitBetween.length);
+      }
+    });
+    const topGroupEntry = Object.entries(perGroupTotals).sort(([,a],[,b]) => b-a)[0];
+    const topGroupMonthly = topGroupEntry ? topGroupEntry[1] : 0;
+    const topGroupWeekly = topGroupMonthly * (28/30) / 4; // rough weekly avg over 4 weeks
+
     return {
       totalSpent,
       avgExpense,
       topCategory: topCategory ? topCategory[0] : null,
       topCategoryAmount: topCategory ? topCategory[1] : 0,
-      expenseCount: filteredExpenses.length
+      expenseCount: filteredExpenses.length,
+      rideshareSpent,
+      ridesCount,
+      topPartnerId: topPartnerEntry ? topPartnerEntry[0] : null,
+      topPartnerAmount: topPartnerEntry ? topPartnerEntry[1] : 0,
+      oweMostUserId: iOweEntry ? iOweEntry[0] : null,
+      oweMostAmount: iOweEntry ? iOweEntry[1] : 0,
+      owesMeUserId: owesMeEntry ? owesMeEntry[0] : null,
+      owesMeAmount: owesMeEntry ? owesMeEntry[1] : 0,
+      topGroupId: topGroupEntry ? topGroupEntry[0] : null,
+      topGroupMonthly,
+      topGroupWeekly
     };
   };
 
   const insights = getSmartInsights();
+
+  const getGroupName = (groupId?: string | null) => {
+    if (!groupId) return '—';
+    const list = Array.isArray(groups) ? groups : [];
+    const g = list.find((x: any) => x.id === groupId);
+    return g?.name || 'Unknown Group';
+  };
 
   const getCategoryIcon = (category: ExpenseCategory) => {
     const icons: Record<ExpenseCategory, string> = {
@@ -200,29 +296,21 @@ export default function ExpenseHistoryScreen() {
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: isDark ? '#111827' : '#F3F4F6' }}>
+    <View style={{ flex: 1, backgroundColor: isDark ? '#0A0A0A' : '#FFFFFF' }}>
+      {/* Consistent TopBar like other screens */}
+      <TopBar
+        variant="finance"
+        title="Expense History"
+        subtitle="Shared bills & rideshare only"
+        showBack={true}
+        showSettings={false}
+        showProfile={false}
+        showNotifications={false}
+      />
+
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 20 }}>
         
-        {/* Header */}
-        <Animated.View 
-          entering={FadeInUp}
-          style={{ marginBottom: 24 }}
-        >
-          <Text style={{ 
-            fontSize: 28, 
-            fontWeight: 'bold', 
-            color: isDark ? '#FFFFFF' : '#111827',
-            marginBottom: 8
-          }}>
-            📜 Expense History
-          </Text>
-          <Text style={{ 
-            fontSize: 16, 
-            color: isDark ? '#9CA3AF' : '#6B7280'
-          }}>
-            Smart filtering and insights for your expenses
-          </Text>
-        </Animated.View>
+        {/* Header removed - TopBar handles titles */}
 
         {/* Search Bar */}
         <Animated.View 
@@ -260,80 +348,102 @@ export default function ExpenseHistoryScreen() {
           </View>
         </Animated.View>
 
-        {/* Smart Insights */}
+        {/* Smart Insights - Redesigned with Bold Design System */}
         {insights && (
           <Animated.View 
             entering={FadeInUp.delay(200)}
-            style={{ 
-              backgroundColor: isDark ? '#1F2937' : '#FFFFFF',
-              borderRadius: 16,
-              padding: 20,
-              marginBottom: 20,
-              shadowColor: '#000',
-              shadowOffset: { width: 0, height: 2 },
-              shadowOpacity: 0.1,
-              shadowRadius: 8,
-              elevation: 3
-            }}
+            style={{ marginBottom: 20 }}
           >
-            <Text style={{ 
-              fontSize: 18, 
-              fontWeight: '600', 
-              color: isDark ? '#FFFFFF' : '#111827',
-              marginBottom: 16
-            }}>
-              🧠 Smart Insights
-            </Text>
-            
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
-              <View style={{ 
-                backgroundColor: '#EBF5FF', 
-                padding: 12, 
-                borderRadius: 12, 
-                minWidth: '45%',
-                borderLeftWidth: 4,
-                borderLeftColor: '#3B82F6'
-              }}>
-                <Text style={{ fontSize: 12, color: '#6B7280' }}>Total Spent</Text>
-                <Text style={{ fontSize: 18, fontWeight: 'bold', color: '#3B82F6' }}>
-                  ${insights.totalSpent.toFixed(2)}
-                </Text>
+            <SectionHeader 
+              title="💡 Smart Insights" 
+              subtitle={`${filteredExpenses.length} shared expenses analyzed`}
+            />
+
+            {/* Primary Metrics - Using BoldMetricCard */}
+            <View style={{ flexDirection: 'row', gap: 12, marginBottom: 12 }}>
+              <View style={{ flex: 1 }}>
+                <BoldMetricCard
+                  title="Total Spent"
+                  value={`$${insights.totalSpent.toFixed(2)}`}
+                  subtitle={`${filteredExpenses.length} bills`}
+                  icon="wallet"
+                  color={colors.primary}
+                  trend={insights.avgExpense > 50 ? 'up' : 'stable'}
+                />
               </View>
-              
-              <View style={{ 
-                backgroundColor: '#F0FDF4', 
-                padding: 12, 
-                borderRadius: 12, 
-                minWidth: '45%',
-                borderLeftWidth: 4,
-                borderLeftColor: '#10B981'
-              }}>
-                <Text style={{ fontSize: 12, color: '#6B7280' }}>Avg per Expense</Text>
-                <Text style={{ fontSize: 18, fontWeight: 'bold', color: '#10B981' }}>
-                  ${insights.avgExpense.toFixed(2)}
-                </Text>
+              <View style={{ flex: 1 }}>
+                <BoldMetricCard
+                  title="Avg Per Bill"
+                  value={`$${insights.avgExpense.toFixed(2)}`}
+                  subtitle="Your share"
+                  icon="calculator"
+                  color={colors.info}
+                />
               </View>
-              
-              {insights.topCategory && (
-                <View style={{ 
-                  backgroundColor: '#FEF3C7', 
-                  padding: 12, 
-                  borderRadius: 12, 
-                  minWidth: '90%',
-                  borderLeftWidth: 4,
-                  borderLeftColor: '#F59E0B'
-                }}>
-                  <Text style={{ fontSize: 12, color: '#6B7280' }}>Top Category</Text>
-                  <Text style={{ fontSize: 16, fontWeight: 'bold', color: '#F59E0B' }}>
-                    {getCategoryIcon(insights.topCategory as ExpenseCategory)} {insights.topCategory} - ${insights.topCategoryAmount.toFixed(2)}
-                  </Text>
-                </View>
-              )}
             </View>
+
+            {/* Secondary Metrics */}
+            {insights.topCategory && (
+              <View style={{ marginBottom: 12 }}>
+                <BoldMetricCard
+                  title="Top Category"
+                  value={insights.topCategory.charAt(0).toUpperCase() + insights.topCategory.slice(1)}
+                  subtitle={`$${insights.topCategoryAmount.toFixed(2)} spent`}
+                  icon="pie-chart"
+                  color={colors.accent}
+                  onPress={() => {
+                    setFilters({ category: insights.topCategory as ExpenseCategory });
+                  }}
+                />
+              </View>
+            )}
+
+            {/* Rideshare Stats (if applicable) */}
+            {insights.ridesCount > 0 && (
+              <View style={{ marginBottom: 12 }}>
+                <Pressable onPress={() => setRideshareOnly(!rideshareOnly)}>
+                  <BoldMetricCard
+                    title="Rideshare Expenses"
+                    value={`$${insights.rideshareSpent.toFixed(2)}`}
+                    subtitle={`${insights.ridesCount} rides • Tap to ${rideshareOnly ? 'show all' : 'filter'}`}
+                    icon="car"
+                    color={rideshareOnly ? colors.success : colors.textTertiary}
+                  />
+                </Pressable>
+              </View>
+            )}
+
+            {/* Balance Insights Row */}
+            {(insights.oweMostUserId || insights.owesMeUserId) && (
+              <View style={{ flexDirection: 'row', gap: 12 }}>
+                {insights.oweMostUserId && (
+                  <View style={{ flex: 1 }}>
+                    <BoldMetricCard
+                      title="You Owe Most"
+                      value={getPeopleName(insights.oweMostUserId)}
+                      subtitle={`$${insights.oweMostAmount.toFixed(2)}`}
+                      icon="arrow-up-circle"
+                      color={colors.warning}
+                    />
+                  </View>
+                )}
+                {insights.owesMeUserId && (
+                  <View style={{ flex: 1 }}>
+                    <BoldMetricCard
+                      title="Owes You Most"
+                      value={getPeopleName(insights.owesMeUserId)}
+                      subtitle={`$${insights.owesMeAmount.toFixed(2)}`}
+                      icon="arrow-down-circle"
+                      color={colors.success}
+                    />
+                  </View>
+                )}
+              </View>
+            )}
           </Animated.View>
         )}
 
-        {/* Quick Filters */}
+        {/* Quick Filters + Rideshare Toggle */}
         <Animated.View 
           entering={FadeInUp.delay(300)}
           style={{ marginBottom: 20 }}
@@ -349,6 +459,27 @@ export default function ExpenseHistoryScreen() {
           
           <ScrollView horizontal showsHorizontalScrollIndicator={false}>
             <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 4 }}>
+              {/* Rideshare Only Toggle */}
+              <Pressable
+                key="rideshare-toggle"
+                onPress={() => setRideshareOnly(!rideshareOnly)}
+                style={{
+                  paddingHorizontal: 16,
+                  paddingVertical: 8,
+                  borderRadius: 20,
+                  backgroundColor: rideshareOnly ? '#6366F1' : (isDark ? '#374151' : '#F3F4F6'),
+                  borderWidth: 1,
+                  borderColor: rideshareOnly ? '#6366F1' : '#E5E7EB'
+                }}
+              >
+                <Text style={{
+                  fontSize: 14,
+                  fontWeight: '500',
+                  color: rideshareOnly ? 'white' : (isDark ? '#D1D5DB' : '#374151')
+                }}>
+                  {rideshareOnly ? 'Rideshare Only' : 'All Shared'}
+                </Text>
+              </Pressable>
               {/* Date Range Filters */}
               {(['week', 'month', 'quarter'] as const).map(range => (
                 <Pressable
@@ -552,7 +683,15 @@ export default function ExpenseHistoryScreen() {
                   }}
                 >
                   <Pressable
-                    onPress={() => setSelectedExpense(isExpanded ? null : expense.id)}
+                    onPress={() => {
+                      // Navigate to Expense Detail if available, otherwise expand card
+                      try {
+                        // @ts-ignore - navigation type resolution
+                        navigation.navigate('ExpenseDetail' as any, { expenseId: expense.id });
+                      } catch {
+                        setSelectedExpense(isExpanded ? null : expense.id);
+                      }
+                    }}
                   >
                     <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
                       <Text style={{ fontSize: 20, marginRight: 12 }}>
@@ -570,7 +709,7 @@ export default function ExpenseHistoryScreen() {
                           fontSize: 12, 
                           color: isDark ? '#9CA3AF' : '#6B7280'
                         }}>
-                          {new Date(expense.date).toLocaleDateString()} • {expense.category}
+                          {toDate(expense.date).toLocaleDateString()} • {expense.category}
                         </Text>
                       </View>
                       <View style={{ alignItems: 'flex-end' }}>
@@ -652,6 +791,72 @@ export default function ExpenseHistoryScreen() {
                               </Text>
                             </View>
                           ))}
+                        </View>
+
+                        {/* View Details & Navigation shortcuts */}
+                        <View style={{
+                          backgroundColor: isDark ? '#111827' : '#F9FAFB',
+                          borderRadius: 10,
+                          padding: 10,
+                          marginBottom: 12,
+                          borderWidth: 1,
+                          borderColor: isDark ? '#1F2937' : '#E5E7EB'
+                        }}>
+                          <Text style={{ fontSize: 12, color: isDark ? '#9CA3AF' : '#6B7280', marginBottom: 8 }}>
+                            View details
+                          </Text>
+                          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                            <Pressable
+                              onPress={() => {
+                                // @ts-ignore
+                                navigation.navigate('ExpenseDetail', { expenseId: expense.id });
+                              }}
+                              style={{
+                                paddingHorizontal: 12,
+                                paddingVertical: 8,
+                                borderRadius: 8,
+                                backgroundColor: '#3B82F6'
+                              }}
+                            >
+                              <Text style={{ color: 'white', fontSize: 12, fontWeight: '600' }}>Expense</Text>
+                            </Pressable>
+
+                            {expense.groupId && (
+                              <Pressable
+                                onPress={() => {
+                                  // @ts-ignore
+                                  navigation.navigate('GroupDetail', { groupId: expense.groupId, initialTab: 'expenses' });
+                                }}
+                                style={{
+                                  paddingHorizontal: 12,
+                                  paddingVertical: 8,
+                                  borderRadius: 8,
+                                  backgroundColor: '#8B5CF6'
+                                }}
+                              >
+                                <Text style={{ color: 'white', fontSize: 12, fontWeight: '600' }}>Group</Text>
+                              </Pressable>
+                            )}
+
+                            {/* View payer or any participant's detail */}
+                            <Pressable
+                              onPress={() => {
+                                const friendId = expense.paidBy === currentUser?.id
+                                  ? (expense.splitBetween.find(id => id !== currentUser?.id) || expense.paidBy)
+                                  : expense.paidBy;
+                                // @ts-ignore
+                                navigation.navigate('FriendDetail', { friendId, initialTab: 'expenses' });
+                              }}
+                              style={{
+                                paddingHorizontal: 12,
+                                paddingVertical: 8,
+                                borderRadius: 8,
+                                backgroundColor: '#10B981'
+                              }}
+                            >
+                              <Text style={{ color: 'white', fontSize: 12, fontWeight: '600' }}>Friend</Text>
+                            </Pressable>
+                          </View>
                         </View>
                         
                         {!paidByCurrentUser && (

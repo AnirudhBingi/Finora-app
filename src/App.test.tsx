@@ -7,7 +7,7 @@ jest.mock('@react-navigation/native', () => ({
   NavigationContainer: ({ children }: { children: React.ReactNode }) => children,
 }));
 
-jest.mock('./src/navigation/SimpleRootNavigator', () => ({
+jest.mock('./navigation/SimpleRootNavigator', () => ({
   __esModule: true,
   default: () => null,
 }));

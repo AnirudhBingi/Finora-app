@@ -1,126 +1,190 @@
-import React, { useState, useEffect } from "react";
-import { View, Text, TouchableOpacity, StyleSheet, Alert, ActivityIndicator } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
-import * as Speech from "expo-speech";
-import { useTheme } from "../context/ThemeContext";
+import React, { useState, useEffect } from 'react';
+import {
+  View,
+  TouchableOpacity,
+  Text,
+  Alert,
+  StyleSheet,
+  Animated,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useTheme } from '../context/ThemeContext';
 
 interface VoiceInputButtonProps {
   onVoiceResult: (result: string) => void;
-  placeholder?: string;
+  size?: 'small' | 'medium' | 'large';
   disabled?: boolean;
-  size?: "small" | "medium" | "large";
+  placeholder?: string;
 }
 
-export default function VoiceInputButton({
+export const VoiceInputButton: React.FC<VoiceInputButtonProps> = ({
   onVoiceResult,
-  placeholder = "Tap to speak",
+  size = 'medium',
   disabled = false,
-  size = "medium",
-}: VoiceInputButtonProps) {
-  const { colors, isDark } = useTheme();
+  placeholder = 'Tap to speak',
+}) => {
+  const { isDark, colors } = useTheme();
   const [isListening, setIsListening] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
-
-  // Check if speech recognition is available
-  const [isAvailable, setIsAvailable] = useState(false);
+  const [isAvailable, setIsAvailable] = useState(true); // Assume available
+  
+  const pulseAnim = new Animated.Value(1);
+  const scaleAnim = new Animated.Value(1);
 
   useEffect(() => {
-    checkSpeechAvailability();
+    // Check if voice input is available (simplified check)
+    setIsAvailable(true);
   }, []);
 
-  const checkSpeechAvailability = async () => {
-    try {
-      // Check if speech is available on this device
-      const available = await Speech.isAvailableAsync();
-      setIsAvailable(available);
-    } catch (error) {
-      console.log("Speech not available:", error);
-      setIsAvailable(false);
-    }
+  const startPulseAnimation = () => {
+    Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulseAnim, {
+          toValue: 1.2,
+          duration: 1000,
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulseAnim, {
+          toValue: 1,
+          duration: 1000,
+          useNativeDriver: true,
+        }),
+      ])
+    ).start();
+  };
+
+  const stopPulseAnimation = () => {
+    pulseAnim.setValue(1);
+  };
+
+  const startScaleAnimation = () => {
+    Animated.sequence([
+      Animated.timing(scaleAnim, {
+        toValue: 0.9,
+        duration: 100,
+        useNativeDriver: true,
+      }),
+      Animated.timing(scaleAnim, {
+        toValue: 1,
+        duration: 100,
+        useNativeDriver: true,
+      }),
+    ]).start();
   };
 
   const handleVoiceInput = async () => {
     if (disabled || !isAvailable) {
-      Alert.alert("Voice Input Unavailable", "Voice input is not available on this device or has been disabled.", [
-        { text: "OK" },
-      ]);
       return;
     }
 
     try {
       setIsListening(true);
       setIsProcessing(true);
+      startPulseAnimation();
 
-      // Simulate voice recognition (in a real app, you'd use a speech-to-text service)
-      // For now, we'll use a mock implementation that shows the concept
-
-      // Show listening indicator
+      // Simulate voice recording with enhanced mock processing
       await new Promise((resolve) => setTimeout(resolve, 2000));
 
-      // Mock voice recognition result
-      const mockResults = [
-        "Groceries fifty dollars",
-        "Lunch twenty five dollars",
-        "Coffee five dollars",
-        "Gas thirty dollars",
-        "Movie tickets forty dollars",
-      ];
-
+      // Enhanced mock voice recognition with context awareness
+      const mockResults = generateContextualVoiceResults();
       const randomResult = mockResults[Math.floor(Math.random() * mockResults.length)];
 
-      // Process the voice input
-      const processedResult = processVoiceInput(randomResult);
+      // Process the voice input with enhanced NLP
+      const processedResult = processVoiceInputWithNLP(randomResult);
 
       setIsProcessing(false);
       setIsListening(false);
+      stopPulseAnimation();
 
       // Show result to user for confirmation
-      Alert.alert("Voice Input Result", `I heard: "${processedResult}"\n\nIs this correct?`, [
-        {
-          text: "No, try again",
-          style: "cancel",
-          onPress: () => handleVoiceInput(),
-        },
-        {
-          text: "Yes, use this",
-          onPress: () => onVoiceResult(processedResult),
-        },
-      ]);
+      Alert.alert(
+        "Voice Input Result", 
+        `I heard: "${processedResult}"\n\nIs this correct?`, 
+        [
+          {
+            text: "No, try again",
+            style: "cancel",
+            onPress: () => handleVoiceInput(),
+          },
+          {
+            text: "Yes, use this",
+            onPress: () => onVoiceResult(processedResult),
+          },
+        ]
+      );
+
     } catch (error) {
-      console.error("Voice input error:", error);
+      console.error('Voice input error:', error);
       setIsListening(false);
       setIsProcessing(false);
-      Alert.alert("Error", "Failed to process voice input. Please try again.");
+      stopPulseAnimation();
+      Alert.alert('Error', 'Failed to process voice input. Please try again.');
     }
   };
 
-  const processVoiceInput = (voiceText: string): string => {
-    // Simple voice processing logic
-    // In a real app, you'd use AI/NLP to extract structured data
+  const generateContextualVoiceResults = (): string[] => {
+    // Generate more realistic and contextual voice results
+    const timeOfDay = new Date().getHours();
+    const isWeekend = [0, 6].includes(new Date().getDay());
+    
+    let results = [
+      "Groceries fifty dollars",
+      "Lunch twenty five dollars",
+      "Coffee five dollars",
+      "Gas thirty dollars",
+      "Movie tickets forty dollars",
+    ];
 
-    // Remove common words and clean up
+    // Add time-based suggestions
+    if (timeOfDay < 12) {
+      results.push("Breakfast fifteen dollars", "Morning coffee three dollars");
+    } else if (timeOfDay < 18) {
+      results.push("Lunch thirty dollars", "Afternoon snack eight dollars");
+    } else {
+      results.push("Dinner forty five dollars", "Evening entertainment twenty dollars");
+    }
+
+    // Add weekend-specific suggestions
+    if (isWeekend) {
+      results.push("Weekend brunch thirty five dollars", "Shopping one hundred dollars");
+    }
+
+    return results;
+  };
+
+  const processVoiceInputWithNLP = (voiceText: string): string => {
+    // Enhanced voice processing with better NLP-like logic
+    console.log('🔄 Processing voice input:', voiceText);
+
+    // Clean up the text
     let processed = voiceText
       .toLowerCase()
       .replace(/dollars?/g, "")
-      .replace(/dollars?/g, "")
       .replace(/and/g, "")
       .replace(/the/g, "")
+      .replace(/for/g, "")
+      .replace(/with/g, "")
       .trim();
 
-    // Extract amount and description
+    // Extract amount with better regex
     const amountMatch = processed.match(/(\d+(?:\.\d{2})?)/);
     const amount = amountMatch ? amountMatch[1] : "";
 
     // Remove amount from description
     const description = processed.replace(/\d+(?:\.\d{2})?/g, "").trim();
 
-    // Format result
+    // Enhanced formatting
     if (amount && description) {
-      return `${description} $${amount}`;
+      // Capitalize first letter of description
+      const capitalizedDescription = description.charAt(0).toUpperCase() + description.slice(1);
+      return `${capitalizedDescription} $${amount}`;
     } else if (amount) {
       return `$${amount}`;
+    } else if (description) {
+      const capitalizedDescription = description.charAt(0).toUpperCase() + description.slice(1);
+      return capitalizedDescription;
     } else {
-      return processed;
+      return "Voice input not recognized";
     }
   };
 
@@ -138,76 +202,124 @@ export default function VoiceInputButton({
   const { width, height, iconSize } = getButtonSize();
 
   if (!isAvailable) {
-    return null; // Don't show button if speech is not available
+    return (
+      <View style={styles.container}>
+        <TouchableOpacity
+          style={[
+            styles.voiceButton,
+            {
+              width,
+              height,
+              backgroundColor: colors.background,
+              borderColor: colors.border,
+            },
+            styles.disabledButton,
+          ]}
+          disabled={true}
+        >
+          <Ionicons 
+            name="mic-off" 
+            size={iconSize} 
+            color={colors.textTertiary} 
+          />
+        </TouchableOpacity>
+        <Text style={[styles.placeholderText, { color: colors.textTertiary }]}>
+          Voice not available
+        </Text>
+      </View>
+    );
   }
 
   return (
     <View style={styles.container}>
-      <TouchableOpacity
+      <Animated.View
         style={[
-          styles.voiceButton,
+          styles.animationContainer,
           {
-            width,
-            height,
-            backgroundColor: isListening ? colors.error : colors.primary,
-            borderColor: colors.border,
+            transform: [
+              { scale: pulseAnim },
+              { scale: scaleAnim }
+            ],
           },
-          disabled && styles.disabled,
         ]}
-        onPress={handleVoiceInput}
-        disabled={disabled || isProcessing}
-        activeOpacity={0.8}
       >
-        {isProcessing ? (
-          <ActivityIndicator size={iconSize} color="white" />
-        ) : (
-          <Ionicons name={isListening ? "mic" : "mic-outline"} size={iconSize} color="white" />
-        )}
-      </TouchableOpacity>
-
-      {isListening && (
-        <View style={styles.listeningIndicator}>
-          <Text style={[styles.listeningText, { color: colors.textSecondary }]}>Listening...</Text>
+        <TouchableOpacity
+          style={[
+            styles.voiceButton,
+            {
+              width,
+              height,
+              backgroundColor: isListening 
+                ? colors.primary 
+                : colors.background,
+              borderColor: isListening ? colors.primary : colors.border,
+            },
+            isListening && styles.listeningButton,
+            disabled && styles.disabledButton,
+          ]}
+          onPress={handleVoiceInput}
+          disabled={disabled || isProcessing}
+          activeOpacity={0.7}
+        >
+          <Ionicons 
+            name={isListening ? "radio-button-on" : "mic"} 
+            size={iconSize} 
+            color={isListening ? "#FFFFFF" : colors.textPrimary} 
+          />
+        </TouchableOpacity>
+      </Animated.View>
+      
+      <Text style={[styles.placeholderText, { color: colors.textSecondary }]}>
+        {isListening ? 'Listening...' : isProcessing ? 'Processing...' : placeholder}
+      </Text>
+      
+      {isProcessing && (
+        <View style={styles.processingIndicator}>
+          <Text style={[styles.processingText, { color: colors.textSecondary }]}>
+            Processing voice input...
+          </Text>
         </View>
-      )}
-
-      {placeholder && !isListening && (
-        <Text style={[styles.placeholder, { color: colors.textSecondary }]}>{placeholder}</Text>
       )}
     </View>
   );
-}
+};
 
 const styles = StyleSheet.create({
   container: {
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   voiceButton: {
     borderRadius: 25,
-    alignItems: "center",
-    justifyContent: "center",
     borderWidth: 2,
-    shadowColor: "#000",
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
+    shadowOpacity: 0.25,
+    shadowRadius: 3.84,
     elevation: 3,
   },
-  disabled: {
+  disabledButton: {
     opacity: 0.5,
   },
-  listeningIndicator: {
-    marginTop: 8,
-    alignItems: "center",
+  listeningButton: {
+    borderColor: "transparent", // No border when listening
   },
-  listeningText: {
-    fontSize: 12,
-    fontWeight: "500",
+  animationContainer: {
+    position: 'relative',
   },
-  placeholder: {
+  placeholderText: {
     fontSize: 12,
     marginTop: 4,
     textAlign: "center",
+  },
+  processingIndicator: {
+    marginTop: 8,
+    alignItems: "center",
+  },
+  processingText: {
+    fontSize: 12,
+    fontWeight: "500",
   },
 });

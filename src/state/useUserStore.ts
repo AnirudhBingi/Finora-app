@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { collection, query as firestoreQuery, where, orderBy, getDocs } from "firebase/firestore";
+import { firestore as db } from "../lib/firebase";
 import {
   User,
   Expense,
@@ -26,7 +28,8 @@ import {
   CommunityEvent,
   CommunityAnnouncement,
 } from "../types";
-import { ReliabilityScoreService } from "../services/reliabilityScoreService";
+import { EnhancedTrustMetricsService } from "../services/EnhancedTrustMetricsService";
+import { useExpenseStore } from "./useExpenseStore";
 import { BadgeService } from "../services/badgeService";
 import { MarketplaceService } from "../services/marketplaceService";
 import { UnifiedCommunityService } from "../services/UnifiedCommunityService";
@@ -113,6 +116,9 @@ interface UserState {
   // Actions
   setCurrentUser: (user: User | null) => void;
   setHasManuallySignedOut: (value: boolean) => void;
+  clearUserStore: () => void; // Add method to clear all user data
+  clearUserStoreCache: () => Promise<void>; // Clear AsyncStorage cache
+  clearAllUserCaches: () => Promise<void>; // Clear all AsyncStorage caches
   setUsers: (users: User[]) => void;
   setExpenses: (expenses: Expense[]) => void;
   setChores: (chores: Chore[]) => void;
@@ -165,6 +171,26 @@ interface UserState {
   // Real-time subscriptions
   subscribeToCommunityUpdates: () => void;
   unsubscribeFromCommunityUpdates: () => void;
+  cleanupAllSubscriptions: () => void;
+
+  // User management actions
+  addUser: (user: User) => void;
+  updateUser: (userId: string, updates: Partial<User>) => void;
+  updateCurrentUser: (updates: Partial<User>) => void;
+  // Enhanced user profile management
+  updateProfileImage: (imageUri: string) => void;
+  updateUserPreferences: (preferences: Partial<User['preferences']>) => void;
+  updateUserLocation: (location: string) => void;
+  updateUserCurrency: (currency: string) => void;
+  updateUserLanguage: (language: string) => void;
+  calculateTrustMetrics: (userId: string) => Promise<void>;
+  
+  // Settings management
+  updateSettings: (settings: Partial<UserState['settings']>) => void;
+  updateTheme: (theme: 'light' | 'dark' | 'auto') => Promise<boolean>;
+  updateAccessibilitySettings: (settings: any) => Promise<boolean>;
+  updateNotificationSettings: (settings: any) => Promise<boolean>;
+  updatePrivacySettings: (settings: any) => Promise<boolean>;
 }
 
 // Store subscriptions for cleanup
@@ -233,8 +259,112 @@ export const useUserStore = create<UserState>()(
       hasManuallySignedOut: false,
 
       // Existing actions
-      setCurrentUser: (user) => set({ currentUser: user }),
+      setCurrentUser: (user) => {
+        // Development logging removed for production
+        
+        // If setting a new user, clear any old cached data first
+        if (user && user.id !== get().currentUser?.id) {
+          // Development logging removed for production
+          AsyncStorage.removeItem("user-storage").catch(error => 
+            console.warn("⚠️ Failed to clear old cached data:", error)
+          );
+        }
+        
+        set({ currentUser: user });
+      },
       setHasManuallySignedOut: (value) => set({ hasManuallySignedOut: value }),
+      clearUserStore: () => {
+        // Clear AsyncStorage cache first
+        AsyncStorage.removeItem("user-storage").catch(error => 
+          console.warn("⚠️ Failed to clear AsyncStorage cache:", error)
+        );
+        
+        // Then clear the store state
+        set({
+          currentUser: null,
+          users: [],
+          expenses: [],
+          chores: [],
+          transactions: [],
+          rideshares: [],
+          settings: {
+            theme: "light",
+            currency: "USD",
+            language: "en",
+            notifications: true,
+            primaryCurrency: "USD",
+            homeCurrency: "USD",
+            privacy: {
+              shareExpenses: true,
+              shareLocation: false,
+              shareProfile: true,
+              shareBudgets: false,
+            },
+            accessibility: {
+              fontScale: "medium",
+              reduceMotion: false,
+              highContrast: false,
+              haptics: true,
+            },
+            communityPreferences: {
+              defaultCity: undefined,
+              defaultTab: "feed",
+              savedSearches: [],
+            },
+          },
+          friends: [],
+          friendRequests: [],
+          friendships: [],
+          communityMembers: [],
+          dependencyScores: [],
+          communityInsights: [],
+          reliabilityScores: [],
+          communityBadges: [],
+          vibeTags: [],
+          roomListings: [],
+          roommateSearches: [],
+          marketplaceItems: [],
+          communityLeaderboards: [],
+          isLoading: false,
+          isLoadingCommunity: false,
+          isLoadingFriends: false,
+          loading: false,
+          hasManuallySignedOut: false,
+        });
+      },
+      
+      // Clear AsyncStorage cache to remove old user data
+      clearUserStoreCache: async () => {
+        try {
+          await AsyncStorage.removeItem("user-storage");
+          // Cache cleared successfully
+        } catch (error) {
+          console.warn("⚠️ Failed to clear AsyncStorage cache:", error);
+        }
+      },
+      
+      // Clear ALL AsyncStorage caches that might contain user data
+      clearAllUserCaches: async () => {
+        try {
+          const keysToRemove = [
+            "user-storage",
+            "auth-storage", 
+            "expense-storage",
+            "chore-storage",
+            "user-guide-storage",
+            "ride-logger-storage",
+            "notification-storage"
+          ];
+          
+          for (const key of keysToRemove) {
+            await AsyncStorage.removeItem(key);
+          }
+          
+          console.log("✅ Cleared all AsyncStorage caches");
+        } catch (error) {
+          console.warn("⚠️ Failed to clear some AsyncStorage caches:", error);
+        }
+      },
       setUsers: (users) => set({ users }),
       setExpenses: (expenses) => set({ expenses }),
       setChores: (chores) => set({ chores }),
@@ -432,32 +562,26 @@ export const useUserStore = create<UserState>()(
 
       searchUsers: async (query) => {
         try {
-          // In a real implementation, this would search Firebase users collection
-          // For now, return mock data with proper Firebase-style IDs
-          const mockUsers: User[] = [
-            {
-              id: "user_" + Date.now().toString() + "_1",
-              name: "John Doe",
-              email: "john@example.com",
-              createdAt: new Date(),
-              isActive: true,
-              preferences: { currency: "USD", language: "en", notifications: true },
-            },
-            {
-              id: "user_" + Date.now().toString() + "_2",
-              name: "Jane Smith",
-              email: "jane@example.com",
-              createdAt: new Date(),
-              isActive: true,
-              preferences: { currency: "USD", language: "en", notifications: true },
-            },
-          ];
-
-          return mockUsers.filter(
-            (user) =>
-              user.name.toLowerCase().includes(query.toLowerCase()) ||
-              user.email.toLowerCase().includes(query.toLowerCase()),
+          // Search Firebase users collection
+          const usersRef = collection(db, "users");
+          const q = firestoreQuery(
+            usersRef,
+            where("isActive", "==", true),
+            orderBy("name")
           );
+          
+          const querySnapshot = await getDocs(q);
+          const users: User[] = [];
+          
+          querySnapshot.forEach((doc) => {
+            const userData = doc.data() as any;
+            if (userData.name?.toLowerCase().includes(query.toLowerCase()) ||
+                userData.email?.toLowerCase().includes(query.toLowerCase())) {
+              users.push({ id: doc.id, ...userData } as User);
+            }
+          });
+          
+          return users;
         } catch (error) {
           console.warn("⚠️ Failed to search users:", error);
           return [];
@@ -523,7 +647,10 @@ export const useUserStore = create<UserState>()(
             groupsJoined: 0, // Will be calculated from actual data
             friendsCount: 0, // Will be calculated from actual data
             reputation: 100, // Default reputation score
-            location: currentUser.location,
+            location: currentUser.location ? {
+              city: currentUser.location,
+              country: "Unknown"
+            } : undefined,
             preferences: currentUser.preferences?.privacySettings
               ? {
                   lookingFor: ["shared_accommodation", "travel", "social"],
@@ -577,7 +704,10 @@ export const useUserStore = create<UserState>()(
               groupsJoined: 0,
               friendsCount: 0,
               reputation: 100,
-              location: currentUser.location,
+              location: currentUser.location ? {
+                city: currentUser.location,
+                country: "Unknown"
+              } : undefined,
               preferences: currentUser.preferences?.privacySettings
                 ? {
                     lookingFor: ["shared_accommodation", "travel", "social"],
@@ -627,7 +757,10 @@ export const useUserStore = create<UserState>()(
               groupsJoined: 0,
               friendsCount: 0,
               reputation: 100,
-              location: currentUser.location,
+              location: currentUser.location ? {
+                city: currentUser.location,
+                country: "Unknown"
+              } : undefined,
               preferences: currentUser.preferences?.privacySettings
                 ? {
                     lookingFor: ["shared_accommodation", "travel", "social"],
@@ -656,9 +789,31 @@ export const useUserStore = create<UserState>()(
           // Load dependency scores for all users
           const scores: DependencyScore[] = [];
           for (const user of users) {
-            const score = await getDataSyncService().getDependencyScore(user.id);
-            if (score) {
-              scores.push(score);
+            const scoreValue = await getDataSyncService().getDependencyScore(user.id);
+            if (scoreValue !== null) {
+              scores.push({
+                id: `dep_${user.id}`,
+                userId: user.id,
+                userName: user.name,
+                dependencyScore: scoreValue,
+                reliabilityScore: 0.5, // Default value
+                activityScore: 0.5, // Default value
+                responseScore: 0.5, // Default value
+                metrics: {
+                  totalExpenses: 0,
+                  totalChores: 0,
+                  completedChores: 0,
+                  pendingChores: 0,
+                  averageResponseTime: 24,
+                  completionRate: 0.5,
+                  settlementRate: 0.5,
+                  groupParticipation: 0,
+                  friendInteractions: 0,
+                  lastActivityDays: 30,
+                },
+                lastUpdated: new Date(),
+                nextUpdate: new Date(Date.now() + 24 * 60 * 60 * 1000), // 24 hours from now
+              });
             }
           }
           set({ dependencyScores: scores });
@@ -806,7 +961,11 @@ export const useUserStore = create<UserState>()(
         set({ isLoadingCommunity: true });
         try {
           // Load global leaderboard
-          const globalLeaderboard = await UnifiedCommunityService.getInstance().getCommunityLeaderboards("reliability");
+          const globalLeaderboard = await UnifiedCommunityService.getInstance().getCommunityLeaderboards({
+            type: "reliability",
+            scope: "global",
+            period: "all"
+          });
 
           // Ensure we have the correct type - flatten if needed
           const leaderboards = Array.isArray(globalLeaderboard) ? globalLeaderboard : [globalLeaderboard];
@@ -825,41 +984,10 @@ export const useUserStore = create<UserState>()(
               type: "global",
               scope: "global",
               period: "all_time",
-              entries: [
-                {
-                  userId: "demo-user-1",
-                  userName: "Demo User 1",
-                  reliabilityScore: 95,
-                  rank: 1,
-                  totalExpenses: 15,
-                  totalChores: 8,
-                  totalPoints: 120,
-                  lastActiveAt: new Date(),
-                },
-                {
-                  userId: "demo-user-2",
-                  userName: "Demo User 2",
-                  reliabilityScore: 87,
-                  rank: 2,
-                  totalExpenses: 12,
-                  totalChores: 6,
-                  totalPoints: 98,
-                  lastActiveAt: new Date(),
-                },
-                {
-                  userId: "demo-user-3",
-                  userName: "Demo User 3",
-                  reliabilityScore: 82,
-                  rank: 3,
-                  totalExpenses: 10,
-                  totalChores: 5,
-                  totalPoints: 85,
-                  lastActiveAt: new Date(),
-                },
-              ],
+              entries: [], // No hardcoded users
               lastUpdated: new Date(),
               nextUpdate: new Date(Date.now() + 24 * 60 * 60 * 1000), // 24 hours from now
-              totalParticipants: 3,
+              totalParticipants: 0, // No hardcoded users
             };
 
             set({ communityLeaderboards: [fallbackLeaderboard] });
@@ -1052,8 +1180,381 @@ export const useUserStore = create<UserState>()(
       },
 
       unsubscribeFromCommunityUpdates: () => {
-        communitySubscriptions.forEach((unsubscribe) => unsubscribe());
+        console.log('🧹 Cleaning up community subscriptions:', communitySubscriptions.length);
+        communitySubscriptions.forEach((unsubscribe) => {
+          try {
+            unsubscribe();
+          } catch (error) {
+            console.warn('⚠️ Error unsubscribing from community updates:', error);
+          }
+        });
         communitySubscriptions = [];
+      },
+
+      // Cleanup all subscriptions - call this on app unmount
+      cleanupAllSubscriptions: () => {
+        console.log('🧹 Cleaning up all user store subscriptions');
+        communitySubscriptions.forEach((unsubscribe) => {
+          try {
+            unsubscribe();
+          } catch (error) {
+            console.warn('⚠️ Error during cleanup:', error);
+          }
+        });
+        communitySubscriptions = [];
+      },
+
+      // User management actions
+      addUser: (user: User) => {
+        set((state) => ({
+          users: [...state.users.filter((u) => u.id !== user.id), user],
+        }));
+      },
+
+      updateUser: (userId: string, updates: Partial<User>) => {
+        set((state) => ({
+          users: state.users.map((user) =>
+            user.id === userId ? { ...user, ...updates } : user
+          ),
+          currentUser: state.currentUser?.id === userId 
+            ? { ...state.currentUser, ...updates } 
+            : state.currentUser,
+        }));
+
+        // Sync to Firebase if user ID is available
+        const currentUser = get().currentUser;
+        if (currentUser?.id === userId) {
+                  // Sync to Firebase using dataSyncService
+        dataSyncService.updateUser(userId, updates).catch((error) => {
+          console.error('Failed to sync user updates to Firebase:', error);
+        });
+        }
+      },
+
+      updateCurrentUser: (updates: Partial<User>) => {
+        set((state) => ({
+          currentUser: state.currentUser ? { ...state.currentUser, ...updates } : null,
+          users: state.users.map((user) =>
+            user.id === state.currentUser?.id ? { ...user, ...updates } : user
+          ),
+        }));
+
+        // Sync to Firebase
+        const currentUser = get().currentUser;
+        if (currentUser?.id) {
+                  // Sync to Firebase using dataSyncService
+        dataSyncService.updateUser(currentUser.id, updates).catch((error) => {
+          console.error('Failed to sync current user updates to Firebase:', error);
+        });
+        }
+      },
+
+      // Enhanced user profile management
+      updateProfileImage: (imageUri: string) => {
+        const currentUser = get().currentUser;
+        if (currentUser) {
+          set((state) => ({
+            currentUser: { ...state.currentUser!, profileImage: imageUri },
+            users: state.users.map((user) =>
+              user.id === currentUser.id ? { ...user, profileImage: imageUri } : user
+            ),
+          }));
+
+          // Sync to Firebase using dataSyncService
+          dataSyncService.updateUserProfileImage(currentUser.id, imageUri).catch((error) => {
+            console.error('Failed to sync profile image to Firebase:', error);
+          });
+        }
+      },
+
+      updateUserPreferences: (preferences: Partial<User['preferences']>) => {
+        const currentUser = get().currentUser;
+        if (currentUser) {
+          const updatedPreferences = { 
+            ...(currentUser.preferences || {}), 
+            ...preferences,
+            // Ensure required fields are present
+            currency: preferences?.currency || (currentUser.preferences?.currency || 'USD'),
+            language: preferences?.language || (currentUser.preferences?.language || 'en'),
+            notifications: preferences?.notifications || (currentUser.preferences?.notifications || {
+              email: true,
+              sms: true,
+              push: true
+            })
+          };
+          
+          set((state) => ({
+            currentUser: { ...state.currentUser!, preferences: updatedPreferences },
+            users: state.users.map((user) =>
+              user.id === currentUser.id ? { ...user, preferences: updatedPreferences } : user
+            ),
+          }));
+
+          // Sync to Firebase using dataSyncService
+          dataSyncService.updateUserPreferences(currentUser.id, updatedPreferences).catch((error) => {
+            console.error('Failed to sync preferences to Firebase:', error);
+          });
+        }
+      },
+
+      updateUserLocation: (location: string) => {
+        const currentUser = get().currentUser;
+        if (currentUser) {
+          set((state) => ({
+            currentUser: { ...state.currentUser!, location },
+            users: state.users.map((user) =>
+              user.id === currentUser.id ? { ...user, location } : user
+            ),
+          }));
+
+          // Sync to Firebase using dataSyncService
+          dataSyncService.updateUserLocation(currentUser.id, location).catch((error) => {
+            console.error('Failed to sync location to Firebase:', error);
+          });
+        }
+      },
+
+      updateUserCurrency: (currency: string) => {
+        const currentUser = get().currentUser;
+        if (currentUser) {
+          console.log('🔄 Updating user currency to:', currency);
+          
+          const updatedPreferences = { 
+            ...(currentUser.preferences || {}), 
+            currency,
+            language: currentUser.preferences?.language || 'en',
+            notifications: currentUser.preferences?.notifications || {
+              email: true,
+              sms: true,
+              push: true
+            }
+          };
+          
+          // ✅ FIX: Update ALL currency-related fields atomically
+          set((state) => ({
+            currentUser: { 
+              ...state.currentUser!, 
+              preferences: updatedPreferences,
+              preferredCurrency: currency  // ✅ Update top-level field
+            },
+            settings: {
+              ...state.settings,
+              currency: currency,          // ✅ Update settings.currency
+              primaryCurrency: currency    // ✅ Update settings.primaryCurrency
+            },
+            users: state.users.map((user) =>
+              user.id === currentUser.id ? { 
+                ...user, 
+                preferences: updatedPreferences,
+                preferredCurrency: currency 
+              } : user
+            ),
+          }));
+
+          console.log('✅ Currency updated in local state - all fields synchronized');
+
+          // Sync to Firebase using dataSyncService
+          dataSyncService.updateUserCurrency(currentUser.id, currency).catch((error) => {
+            console.error('Failed to sync currency to Firebase:', error);
+          });
+        }
+      },
+
+      updateUserLanguage: (language: string) => {
+        const currentUser = get().currentUser;
+        if (currentUser) {
+          console.log('🔄 Updating user language to:', language);
+          
+          const updatedPreferences = { 
+            ...(currentUser.preferences || {}), 
+            language,
+          };
+          
+          // ✅ Update language in all relevant places
+          set((state) => ({
+            currentUser: { 
+              ...state.currentUser!, 
+              preferences: updatedPreferences
+            },
+            settings: {
+              ...state.settings,
+              language: language
+            },
+            users: state.users.map((user) =>
+              user.id === currentUser.id ? { 
+                ...user, 
+                preferences: updatedPreferences
+              } : user
+            ),
+          }));
+
+          console.log('✅ Language updated in local state - all fields synchronized');
+
+          // Sync to Firebase
+          dataSyncService.updateUserPreferences(currentUser.id, updatedPreferences).catch((error) => {
+            console.error('Failed to sync language to Firebase:', error);
+          });
+        }
+      },
+
+      calculateTrustMetrics: async (userId: string) => {
+        try {
+          const state = get();
+          const { expenses, chores, transactions, friends } = state;
+          // Get groups from expense store
+          const { groups } = useExpenseStore.getState();
+          
+          // Calculate trust metrics using the enhanced service
+          const trustMetrics = await EnhancedTrustMetricsService.calculateTrustMetrics(
+            userId,
+            expenses,
+            chores,
+            transactions,
+            groups,
+            friends
+          );
+
+          // Update the reliability scores in the store
+          set((state) => ({
+            reliabilityScores: state.reliabilityScores.map(score => 
+              score.userId === userId ? trustMetrics : score
+            ).concat(
+              state.reliabilityScores.find(score => score.userId === userId) 
+                ? [] 
+                : [trustMetrics]
+            )
+          }));
+
+          console.log('✅ Trust metrics calculated and updated for user:', userId);
+        } catch (error) {
+          console.error('❌ Failed to calculate trust metrics:', error);
+        }
+      },
+
+      // Community post management
+      addCommunityPost: (post: CommunityPost) => {
+        set((state) => ({
+          communityPosts: [post, ...state.communityPosts]
+        }));
+      },
+
+      setCommunityPosts: (posts: CommunityPost[]) => {
+        set({ communityPosts: posts });
+      },
+
+      updateCommunityPost: (postId: string, updates: Partial<CommunityPost>) => {
+        set((state) => ({
+          communityPosts: state.communityPosts.map(post => 
+            post.id === postId ? { ...post, ...updates } : post
+          )
+        }));
+      },
+
+      removeCommunityPost: (postId: string) => {
+        set((state) => ({
+          communityPosts: state.communityPosts.filter(post => post.id !== postId)
+        }));
+      },
+
+      // Settings management methods
+      updateSettings: (settings: Partial<UserState['settings']>) => {
+        set((state) => ({
+          settings: { ...state.settings, ...settings }
+        }));
+      },
+
+      updateTheme: async (theme: 'light' | 'dark' | 'auto') => {
+        try {
+          const currentUser = get().currentUser;
+          if (!currentUser) {
+            console.error('❌ No current user found');
+            return false;
+          }
+
+          const { settingsService } = await import('../services/SettingsService');
+          const success = await settingsService.updateTheme(currentUser.id, theme);
+          
+          if (success) {
+            get().updateSettings({ theme });
+          }
+          
+          return success;
+        } catch (error) {
+          console.error('❌ Failed to update theme:', error);
+          return false;
+        }
+      },
+
+      updateAccessibilitySettings: async (settings: any) => {
+        try {
+          const currentUser = get().currentUser;
+          if (!currentUser) {
+            console.error('❌ No current user found');
+            return false;
+          }
+
+          const { settingsService } = await import('../services/SettingsService');
+          const success = await settingsService.updateAccessibilitySettings(currentUser.id, settings);
+          
+          if (success) {
+            get().updateSettings({ 
+              accessibility: { ...get().settings.accessibility, ...settings }
+            });
+          }
+          
+          return success;
+        } catch (error) {
+          console.error('❌ Failed to update accessibility settings:', error);
+          return false;
+        }
+      },
+
+      updateNotificationSettings: async (settings: any) => {
+        try {
+          const currentUser = get().currentUser;
+          if (!currentUser) {
+            console.error('❌ No current user found');
+            return false;
+          }
+
+          const { settingsService } = await import('../services/SettingsService');
+          const success = await settingsService.updateNotificationSettings(currentUser.id, settings);
+          
+          if (success) {
+            get().updateSettings({ 
+              notifications: { ...get().settings.notifications, ...settings }
+            });
+          }
+          
+          return success;
+        } catch (error) {
+          console.error('❌ Failed to update notification settings:', error);
+          return false;
+        }
+      },
+
+      updatePrivacySettings: async (settings: any) => {
+        try {
+          const currentUser = get().currentUser;
+          if (!currentUser) {
+            console.error('❌ No current user found');
+            return false;
+          }
+
+          const { settingsService } = await import('../services/SettingsService');
+          const success = await settingsService.updatePrivacySettings(currentUser.id, settings);
+          
+          if (success) {
+            get().updateSettings({ 
+              privacy: { ...get().settings.privacy, ...settings }
+            });
+          }
+          
+          return success;
+        } catch (error) {
+          console.error('❌ Failed to update privacy settings:', error);
+          return false;
+        }
       },
     }),
     {
@@ -1069,3 +1570,6 @@ export const useUserStore = create<UserState>()(
     },
   ),
 );
+
+// Note: The connection to auth store is handled in the main app initialization
+// to avoid circular dependencies. The user store will be updated when the auth store changes.

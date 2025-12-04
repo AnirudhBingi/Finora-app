@@ -89,42 +89,6 @@ export default function LanguageSelectionModal({
     onClose();
   };
 
-  const LanguageItem = ({ language }: { language: typeof SUPPORTED_LANGUAGES[0] }) => (
-    <Pressable
-      onPress={() => setSelectedLanguage(language.code)}
-      className="flex-row items-center justify-between py-4 border-b border-gray-200 dark:border-gray-700"
-      style={{ borderColor: colors.border }}
-    >
-      <View className="flex-row items-center">
-        <View 
-          className="w-12 h-12 rounded-full items-center justify-center mr-4"
-          style={{ backgroundColor: colors.primary + '20' }}
-        >
-          <Text className="text-lg font-bold" style={{ color: colors.primary }}>
-            {language.nativeName.charAt(0)}
-          </Text>
-        </View>
-        <View>
-          <Text className="font-medium text-lg" style={{ color: colors.textPrimary }}>
-            {language.name}
-          </Text>
-          <Text className="text-sm" style={{ color: colors.textSecondary }}>
-            {language.nativeName}
-          </Text>
-        </View>
-      </View>
-      
-      {selectedLanguage === language.code && (
-        <View 
-          className="w-6 h-6 rounded-full items-center justify-center"
-          style={{ backgroundColor: colors.primary }}
-        >
-          <Ionicons name="checkmark" size={16} color="white" />
-        </View>
-      )}
-    </Pressable>
-  );
-
   return (
     <Modal
       visible={visible}
@@ -137,81 +101,201 @@ export default function LanguageSelectionModal({
         paddingTop: insets.top 
       }}>
         {/* Header */}
-        <View className="flex-row items-center px-6 py-4 border-b border-gray-200 dark:border-gray-700" style={{ borderColor: colors.border }}>
+        <View style={{ 
+          flexDirection: 'row', 
+          alignItems: 'center', 
+          paddingHorizontal: 16, 
+          paddingVertical: 12, 
+          borderBottomWidth: 1, 
+          borderBottomColor: colors.border 
+        }}>
           <Pressable 
             onPress={handleCancel} 
-            className="mr-4 p-2 rounded-full"
-            style={{ backgroundColor: colors.surface }}
+            style={{ 
+              marginRight: 16, 
+              padding: 8, 
+              borderRadius: 20,
+              backgroundColor: colors.surface 
+            }}
           >
-            <Ionicons name="close" size={24} color={colors.textPrimary} />
+            <Ionicons name="close" size={20} color={colors.textPrimary} />
           </Pressable>
-          <View className="flex-1">
-            <Text className="text-2xl font-bold" style={{ color: colors.textPrimary }}>
+          <View style={{ flex: 1 }}>
+            <Text style={{ 
+              fontSize: 18, 
+              fontWeight: '600', 
+              color: colors.textPrimary 
+            }}>
               Select Language
             </Text>
-            <Text className="text-sm mt-1" style={{ color: colors.textSecondary }}>
+            <Text style={{ 
+              fontSize: 14, 
+              marginTop: 2, 
+              color: colors.textSecondary 
+            }}>
               Choose your preferred language for the app
             </Text>
           </View>
           <Pressable
             onPress={handleSave}
-            disabled={loading || selectedLanguage === currentLanguage}
-            className="px-6 py-2 rounded-xl"
+            disabled={loading || !selectedLanguage}
             style={{ 
-              backgroundColor: (loading || selectedLanguage === currentLanguage) ? colors.border : colors.primary 
+              paddingHorizontal: 16, 
+              paddingVertical: 8, 
+              borderRadius: 12,
+              backgroundColor: (loading || !selectedLanguage) ? colors.border : colors.primary 
             }}
           >
             {loading ? (
               <ActivityIndicator size="small" color="white" />
             ) : (
-              <Text className="text-white font-semibold">Save</Text>
+              <Text style={{ color: 'white', fontWeight: '600' }}>Save</Text>
             )}
           </Pressable>
         </View>
 
         <ScrollView 
-          className="flex-1 px-6" 
+          style={{ flex: 1 }}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingBottom: 100 }}
         >
           {/* Language List */}
-          <Animated.View entering={FadeInUp} className="mb-6">
-            <View 
-              className="p-6 rounded-2xl"
-              style={{ backgroundColor: colors.surface }}
-            >
-              <View className="flex-row items-center mb-4">
-                <View 
-                  className="w-10 h-10 rounded-full items-center justify-center mr-3"
-                  style={{ backgroundColor: colors.secondary + '20' }}
-                >
-                  <Ionicons name="language" size={20} color={colors.secondary} />
+          <Animated.View entering={FadeInUp} style={{ marginTop: 32 }}>
+            <View style={{
+              backgroundColor: colors.surface,
+              borderRadius: 16,
+              marginHorizontal: 16,
+              padding: 16,
+            }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 16 }}>
+                <View style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 20,
+                  backgroundColor: colors.surfaceVariant,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  marginRight: 12,
+                }}>
+                  <Ionicons name="language" size={18} color="#8B5CF6" />
                 </View>
-                <Text className="text-lg font-semibold" style={{ color: colors.textPrimary }}>
+                <Text style={{ 
+                  fontSize: 16, 
+                  fontWeight: '600', 
+                  color: colors.textPrimary 
+                }}>
                   Available Languages
                 </Text>
               </View>
               
-              {SUPPORTED_LANGUAGES.map((language) => (
-                <LanguageItem key={language.code} language={language} />
+              {SUPPORTED_LANGUAGES.map((language, index) => (
+                <Pressable
+                  key={language.code}
+                  onPress={() => setSelectedLanguage(language.code)}
+                  style={({ pressed }) => ({
+                    backgroundColor: pressed ? colors.ripple : 'transparent',
+                  })}
+                >
+                  <View style={[
+                    {
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      paddingVertical: 12,
+                    },
+                    index < SUPPORTED_LANGUAGES.length - 1 && {
+                      borderBottomWidth: 1,
+                      borderBottomColor: colors.border,
+                    }
+                  ]}>
+                  <View style={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: 20,
+                    backgroundColor: colors.surfaceVariant,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginRight: 12,
+                  }}>
+                    <Text style={{ 
+                      fontSize: 16, 
+                      fontWeight: 'bold', 
+                      color: "#8B5CF6" 
+                    }}>
+                      {language.nativeName.charAt(0)}
+                    </Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ 
+                      fontSize: 14, 
+                      fontWeight: '600', 
+                      color: colors.textPrimary 
+                    }}>
+                      {language.name}
+                    </Text>
+                    <Text style={{ 
+                      fontSize: 12, 
+                      color: colors.textSecondary,
+                      marginTop: 2
+                    }}>
+                      {language.nativeName}
+                    </Text>
+                  </View>
+                  
+                  {selectedLanguage === language.code && (
+                    <View style={{
+                      width: 24,
+                      height: 24,
+                      borderRadius: 12,
+                      backgroundColor: colors.primary,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}>
+                      <Ionicons name="checkmark" size={14} color="white" />
+                    </View>
+                  )}
+                  </View>
+                </Pressable>
               ))}
             </View>
           </Animated.View>
 
           {/* Current Selection Info */}
           {selectedLanguage !== currentLanguage && (
-            <Animated.View entering={FadeInUp.delay(100)} className="mb-6">
-              <View 
-                className="p-4 rounded-xl"
-                style={{ backgroundColor: colors.info + '10', borderWidth: 1, borderColor: colors.info + '30' }}
-              >
-                <View className="flex-row items-start">
-                  <Ionicons name="information-circle" size={20} color={colors.info} style={{ marginRight: 8, marginTop: 2 }} />
-                  <View className="flex-1">
-                    <Text className="font-medium" style={{ color: colors.info }}>
+            <Animated.View entering={FadeInUp.delay(100)} style={{ marginTop: 32 }}>
+              <View style={{
+                backgroundColor: colors.surface,
+                borderRadius: 16,
+                marginHorizontal: 16,
+                padding: 16,
+                borderWidth: 1,
+                borderColor: colors.info + '30'
+              }}>
+                <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+                  <View style={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: 20,
+                    backgroundColor: colors.surfaceVariant,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginRight: 12,
+                  }}>
+                    <Ionicons name="information-circle" size={18} color={colors.info} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ 
+                      fontWeight: '600', 
+                      color: colors.textPrimary,
+                      fontSize: 14
+                    }}>
                       Language Change
                     </Text>
-                    <Text className="text-sm mt-1" style={{ color: colors.info }}>
+                    <Text style={{ 
+                      fontSize: 12, 
+                      marginTop: 4, 
+                      color: colors.textSecondary,
+                      lineHeight: 16
+                    }}>
                       You're changing from {SUPPORTED_LANGUAGES.find(l => l.code === currentLanguage)?.name} to {SUPPORTED_LANGUAGES.find(l => l.code === selectedLanguage)?.name}. The app will restart to apply the new language.
                     </Text>
                   </View>
@@ -221,18 +305,41 @@ export default function LanguageSelectionModal({
           )}
 
           {/* Note */}
-          <Animated.View entering={FadeInUp.delay(200)} className="mb-6">
-            <View 
-              className="p-4 rounded-xl"
-              style={{ backgroundColor: colors.warning + '10', borderWidth: 1, borderColor: colors.warning + '30' }}
-            >
-              <View className="flex-row items-start">
-                <Ionicons name="alert-circle" size={20} color={colors.warning} style={{ marginRight: 8, marginTop: 2 }} />
-                <View className="flex-1">
-                  <Text className="font-medium" style={{ color: colors.warning }}>
+          <Animated.View entering={FadeInUp.delay(200)} style={{ marginTop: 32 }}>
+            <View style={{
+              backgroundColor: colors.surface,
+              borderRadius: 16,
+              marginHorizontal: 16,
+              padding: 16,
+              borderWidth: 1,
+              borderColor: colors.warning + '30'
+            }}>
+              <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+                <View style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 20,
+                  backgroundColor: colors.surfaceVariant,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  marginRight: 12,
+                }}>
+                  <Ionicons name="alert-circle" size={18} color={colors.warning} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ 
+                    fontWeight: '600', 
+                    color: colors.textPrimary,
+                    fontSize: 14
+                  }}>
                     Note
                   </Text>
-                  <Text className="text-sm mt-1" style={{ color: colors.warning }}>
+                  <Text style={{ 
+                    fontSize: 12, 
+                    marginTop: 4, 
+                    color: colors.textSecondary,
+                    lineHeight: 16
+                  }}>
                     Some content may still appear in English if translations are not yet available for your selected language.
                   </Text>
                 </View>
@@ -243,4 +350,4 @@ export default function LanguageSelectionModal({
       </View>
     </Modal>
   );
-} 
+}
