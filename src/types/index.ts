@@ -91,6 +91,23 @@ export type {
   FavoriteRider
 } from './ride';
 
+// Analytics types
+export type {
+  UnusualSpending,
+  Anomaly, // Alias for backward compatibility
+  SpendingHabit,
+  SpendingPattern, // Alias for backward compatibility
+  UnifiedHealthScore,
+  Forecast,
+  Scenario,
+  BillchopAnalytics,
+  CashFlowNode,
+  CashFlowLink,
+  SankeyCashFlowData,
+  PatternInsight,
+  HealthScoreComponent
+} from './analytics';
+
 // Common types
 export type {
   Currency,

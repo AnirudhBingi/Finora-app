@@ -230,12 +230,15 @@ interface PersonalFinanceState {
   goalsHydrated: boolean;
   personalExpensesLoadingFromFirebase: boolean;
   budgetsLoadingFromFirebase: boolean;
+  personalExpensesLastDoc: any | null;
+  personalExpensesHasMore: boolean;
 
   // Personal Expenses
   addPersonalExpense: (expense: PersonalExpense) => Promise<void>;
   updatePersonalExpense: (expenseId: string, updates: Partial<PersonalExpense>) => Promise<void>;
   deletePersonalExpense: (expenseId: string) => Promise<void>;
   loadPersonalExpensesFromFirebase: (userId: string) => Promise<void>;
+  loadMorePersonalExpenses: (userId: string) => Promise<void>;
   pauseRecurringExpense: (expenseId: string) => Promise<void>;
   resumeRecurringExpense: (expenseId: string) => Promise<void>;
   skipNextRecurringExpense: (expenseId: string) => Promise<void>;
@@ -391,6 +394,8 @@ export const usePersonalFinanceStore = create<PersonalFinanceState>((set, get) =
   goalsHydrated: false,
   personalExpensesLoadingFromFirebase: false,
   budgetsLoadingFromFirebase: false,
+  personalExpensesLastDoc: null,
+  personalExpensesHasMore: false,
 
   addPersonalExpense: async (expense) => {
     // ✅ SECURITY: Use getCurrentUserId() helper for consistent, secure user ID retrieval
@@ -575,16 +580,57 @@ export const usePersonalFinanceStore = create<PersonalFinanceState>((set, get) =
       }
 
       const personalFinanceService = await getPersonalFinanceService();
-      const personalExpenses = await personalFinanceService.getPersonalExpenses(fbUser.id);
-      set((state) => ({
-        personalExpenses: personalExpenses.map(normalizePersonalExpense),
-        loading: state.budgetsHydrated && state.goalsHydrated ? false : state.loading,
+      const result = await personalFinanceService.getPersonalExpenses(fbUser.id, { pageSize: 20 });
+      // Handle paginated result
+      if (result && 'items' in result) {
+        set((state) => ({
+          personalExpenses: result.items.map(normalizePersonalExpense),
+          personalExpensesLastDoc: result.lastDoc,
+          personalExpensesHasMore: result.hasMore,
+          loading: state.budgetsHydrated && state.goalsHydrated ? false : state.loading,
         personalExpensesHydrated: true,
         personalExpensesLoadingFromFirebase: false,
+        }));
+      } else {
+        // Fallback for non-paginated result (backward compatibility)
+        const personalExpenses = Array.isArray(result) ? result : [];
+        set((state) => ({
+          personalExpenses: personalExpenses.map(normalizePersonalExpense),
+          personalExpensesLastDoc: null,
+          personalExpensesHasMore: false,
+          loading: state.budgetsHydrated && state.goalsHydrated ? false : state.loading,
+          personalExpensesHydrated: true,
+          personalExpensesLoadingFromFirebase: false,
       }));
+      }
     } catch (error) {
       console.error("❌ Failed to load personal expenses:", error);
       set({ loading: false, personalExpensesHydrated: true, personalExpensesLoadingFromFirebase: false });
+    }
+  },
+
+  loadMorePersonalExpenses: async (userId: string) => {
+    const state = get();
+    if (!state.personalExpensesHasMore || state.personalExpensesLoadingFromFirebase) return;
+    
+    set({ personalExpensesLoadingFromFirebase: true });
+    try {
+      const personalFinanceService = await getPersonalFinanceService();
+      const result = await personalFinanceService.getPersonalExpenses(userId, { 
+        pageSize: 20, 
+        lastDocSnapshot: state.personalExpensesLastDoc 
+      });
+      if (result && 'items' in result) {
+        set((prevState) => ({
+          personalExpenses: [...prevState.personalExpenses, ...result.items.map(normalizePersonalExpense)],
+          personalExpensesLastDoc: result.lastDoc,
+          personalExpensesHasMore: result.hasMore,
+          personalExpensesLoadingFromFirebase: false,
+        }));
+      }
+    } catch (error) {
+      console.error("❌ Failed to load more personal expenses:", error);
+      set({ personalExpensesLoadingFromFirebase: false });
     }
   },
 
@@ -874,15 +920,22 @@ export const usePersonalFinanceStore = create<PersonalFinanceState>((set, get) =
     }
   },
 
-  addProgressToGoal: (goalId, amount) => {
+  addProgressToGoal: async (goalId, amount) => {
     const targetGoal = get().financialGoals.find((g) => g.id === goalId);
+    if (!targetGoal) {
+      console.warn('⚠️ Goal not found:', goalId);
+      return;
+    }
+
+    const newCurrentAmount = (targetGoal.currentAmount || 0) + amount;
+    const newProgress = targetGoal.targetAmount > 0 ? (newCurrentAmount / targetGoal.targetAmount) * 100 : 0;
+    const isCompleted = newProgress >= 100;
+    const wasCompleted = targetGoal.isCompleted;
+
+    // Update state immediately for UI responsiveness
     set((state) => ({
       financialGoals: state.financialGoals.map((g) => {
         if (g.id === goalId) {
-          const newCurrentAmount = (g.currentAmount || 0) + amount;
-          const newProgress = g.targetAmount > 0 ? (newCurrentAmount / g.targetAmount) * 100 : 0;
-          const isCompleted = newProgress >= 100;
-
           return {
             ...g,
             currentAmount: newCurrentAmount,
@@ -896,11 +949,39 @@ export const usePersonalFinanceStore = create<PersonalFinanceState>((set, get) =
       }),
       goalsHydrated: true,
     }));
-    if (targetGoal?.userId) {
-      // Fire and forget - invalidation doesn't need to block
-      invalidateFinancialInsights(targetGoal.userId, 'goal_progress').catch(err => 
-        console.warn('⚠️ Failed to invalidate cache for goal progress:', err)
-      );
+
+    // Persist to database
+    try {
+      await get().updateGoal(goalId, {
+        currentAmount: newCurrentAmount,
+        progress: newProgress,
+        isCompleted,
+        status: isCompleted ? 'completed' as const : targetGoal.status,
+        updatedAt: new Date(),
+      });
+
+      // Show achievement notification if goal was just completed
+      if (isCompleted && !wasCompleted) {
+        const { showBanner } = useUIStore.getState();
+        showBanner?.({
+          type: 'success',
+          message: `🎉 Goal Achieved! You've completed "${targetGoal.title}"!`,
+        });
+      }
+
+      if (targetGoal.userId) {
+        invalidateFinancialInsights(targetGoal.userId, 'goal_progress').catch(err => 
+          console.warn('⚠️ Failed to invalidate cache for goal progress:', err)
+        );
+      }
+    } catch (error) {
+      console.error('❌ Failed to persist goal progress:', error);
+      // Revert state on error
+      set((state) => ({
+        financialGoals: state.financialGoals.map((g) => 
+          g.id === goalId ? targetGoal : g
+        ),
+      }));
     }
   },
 

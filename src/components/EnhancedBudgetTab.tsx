@@ -105,8 +105,16 @@ export default function EnhancedBudgetTab({ selectedMode, currentCurrency, userI
       return;
     }
 
+    // Filter expenses by isHomeCountry to match budget context
+    const filteredPersonalExpenses = personalExpenses.filter(exp => 
+      exp.isHomeCountry === undefined || exp.isHomeCountry === isHomeCountry
+    );
+    const filteredAllExpenses = allExpenses.filter(exp => 
+      exp.isHomeCountry === undefined || exp.isHomeCountry === isHomeCountry
+    );
+    
     const usages = userBudgets.map((budget) =>
-      financialInsightsService.calculateBudgetUsage(budget, personalExpenses, allExpenses, transactions, userId),
+      financialInsightsService.calculateBudgetUsage(budget, filteredPersonalExpenses, filteredAllExpenses, transactions, userId),
     );
     
     // Ensure uniqueness by budgetId to prevent duplicate keys

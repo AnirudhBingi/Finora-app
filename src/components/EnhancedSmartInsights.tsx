@@ -119,7 +119,16 @@ export default function EnhancedSmartInsights({
     
     budgets.forEach(budget => {
       if (budget.isHomeCountry === isHome) {
-        budgetMap.set(budget.category, { budget, spent: 0 });
+        // Support both single category (backward compatible) and multi-category budgets
+        const budgetCategories = budget.categories && budget.categories.length > 0 
+          ? budget.categories 
+          : [budget.category];
+        
+        budgetCategories.forEach(category => {
+          if (!budgetMap.has(category)) {
+            budgetMap.set(category, { budget, spent: 0 });
+          }
+        });
       }
     });
 

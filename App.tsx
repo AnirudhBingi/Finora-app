@@ -1,3 +1,4 @@
+
 // ✅ METRO HEAP FIX: Static imports limited to React, navigation, and theme only
 import React, { useCallback, useEffect, useState } from "react";
 import { StatusBar } from "expo-status-bar";
@@ -164,6 +165,28 @@ const waitForPersonalFinanceHydration = async (
       let partialCheckTimer: NodeJS.Timeout;
       const checkInterval = 2_000; // Check every 2 seconds for partial hydration
 
+      // ✅ FIX: Declare unsubscribe before it's used, initialize as no-op
+      let unsubscribe: (() => void) | null = null;
+
+      // ✅ FIX: Helper function to safely cleanup and resolve
+      const cleanupAndResolve = (source: string) => {
+        if (resolved) return; // Prevent double resolution
+        resolved = true;
+        clearTimeout(timer);
+        clearInterval(partialCheckTimer);
+        // ✅ FIX: Only call unsubscribe if it's defined and not already called
+        if (unsubscribe) {
+          try {
+            unsubscribe();
+          } catch (error) {
+            devConsole.warn('⚠️ Error during unsubscribe cleanup:', error);
+          }
+          unsubscribe = null; // Prevent double unsubscribe
+        }
+        devConsole.log(`✅ Personal finance hydration complete (${source})`);
+        resolve(true);
+      };
+
       // Check for partial hydration periodically
       // This helps catch cases where some data has loaded but not all
       partialCheckTimer = setInterval(() => {
@@ -176,14 +199,7 @@ const waitForPersonalFinanceHydration = async (
           };
 
           if (status.personalExpensesHydrated && status.budgetsHydrated && status.goalsHydrated) {
-            if (!resolved) {
-              resolved = true;
-              clearTimeout(timer);
-              clearInterval(partialCheckTimer);
-              unsubscribe();
-              devConsole.log('✅ Personal finance hydration complete (periodic check)');
-              resolve(true);
-            }
+            cleanupAndResolve('periodic check');
           } else {
             // Log partial hydration status for debugging
             const hydratedCount = [
@@ -198,25 +214,18 @@ const waitForPersonalFinanceHydration = async (
         }
       }, checkInterval);
 
-      const unsubscribe = usePersonalFinanceStore.subscribe((state) => {
+      // ✅ FIX: Assign unsubscribe after subscription is created
+      unsubscribe = usePersonalFinanceStore.subscribe((state) => {
         const fullyHydrated = state.personalExpensesHydrated && state.budgetsHydrated && state.goalsHydrated;
         if (!resolved && fullyHydrated) {
-          resolved = true;
-          clearTimeout(timer);
-          clearInterval(partialCheckTimer);
-          unsubscribe();
-          devConsole.log('✅ Personal finance hydration complete (subscription callback)');
-          resolve(true);
+          // ✅ FIX: Use cleanup helper instead of calling unsubscribe directly
+          cleanupAndResolve('subscription callback');
         }
       });
 
       // Final timeout - if we reach this, we'll still proceed but log a warning
       timer = setTimeout(async () => {
         if (!resolved) {
-          resolved = true;
-          clearInterval(partialCheckTimer);
-          unsubscribe();
-          
           // Check final state before giving up
           const finalState = usePersonalFinanceStore.getState();
           const finalStatus = finalState.getHydrationStatus?.() || {
@@ -226,8 +235,7 @@ const waitForPersonalFinanceHydration = async (
           };
 
           if (finalStatus.personalExpensesHydrated && finalStatus.budgetsHydrated && finalStatus.goalsHydrated) {
-            devConsole.log('✅ Personal finance hydration complete (timeout check)');
-            resolve(true);
+            cleanupAndResolve('timeout check');
           } else {
             // Log which parts didn't hydrate for debugging
             const missing = [

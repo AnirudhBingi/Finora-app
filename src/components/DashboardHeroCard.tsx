@@ -676,133 +676,183 @@ export const DashboardHeroCard: React.FC<DashboardHeroCardProps> = ({
             </TouchableOpacity>
           </View>
 
-          {/* Enhanced Money Flow Section */}
-          {cashFlowData && (
-            <TouchableOpacity
-              onPress={onMoneyFlowPress}
-              activeOpacity={0.85}
-              style={{ marginBottom: 16 }}
-            >
-              <View style={{
-                padding: 16,
-                borderRadius: 16,
-                backgroundColor: 'rgba(255,255,255,0.15)',
-                borderWidth: 1.5,
-                borderColor: 'rgba(255,255,255,0.22)',
-              }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <View style={{
-                      width: 24,
-                      height: 24,
-                      borderRadius: 12,
-                      backgroundColor: 'rgba(255,255,255,0.2)',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}>
-                      <Ionicons name="swap-vertical" size={14} color="white" />
+          {/* Enhanced Money Flow Section - Improved with Mini Visualization */}
+          {cashFlowData && (() => {
+            // Calculate percentages for visualization
+            const total = inflow + Math.abs(outflow);
+            const inflowPercentage = total > 0 ? (inflow / total) * 100 : 0;
+            const outflowPercentage = total > 0 ? (Math.abs(outflow) / total) * 100 : 0;
+            
+            // Generate quick insight
+            const getQuickInsight = () => {
+              if (netFlow < 0) {
+                return {
+                  text: `Spending ${currencySymbol}${Math.abs(netFlow).toFixed(0)} more than income`,
+                  color: '#EF4444',
+                  icon: 'warning',
+                };
+              } else if (netFlow > 0 && netFlowTrend > 10) {
+                return {
+                  text: `Great! Net flow improved ${netFlowTrend.toFixed(0)}%`,
+                  color: '#10B981',
+                  icon: 'checkmark-circle',
+                };
+              } else if (outflowTrend > 20) {
+                return {
+                  text: `Spending increased ${outflowTrend.toFixed(0)}% vs last month`,
+                  color: '#F59E0B',
+                  icon: 'trending-up',
+                };
+              }
+              return null;
+            };
+            
+            const quickInsight = getQuickInsight();
+            
+            return (
+              <TouchableOpacity
+                onPress={onMoneyFlowPress}
+                activeOpacity={0.85}
+                style={{ marginBottom: 16 }}
+              >
+                <View style={{
+                  padding: 16,
+                  borderRadius: 16,
+                  backgroundColor: 'rgba(255,255,255,0.15)',
+                  borderWidth: 1.5,
+                  borderColor: 'rgba(255,255,255,0.22)',
+                }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <View style={{
+                        width: 24,
+                        height: 24,
+                        borderRadius: 12,
+                        backgroundColor: 'rgba(255,255,255,0.2)',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}>
+                        <Ionicons name="swap-vertical" size={14} color="white" />
+                      </View>
+                      <Text style={{ color: 'rgba(255,255,255,0.95)', fontSize: 13, fontWeight: '700' }}>
+                        Money Flow
+                      </Text>
                     </View>
-                    <Text style={{ color: 'rgba(255,255,255,0.95)', fontSize: 13, fontWeight: '700' }}>
-                      Money Flow
-                    </Text>
+                    <Ionicons name="chevron-forward" size={16} color="rgba(255,255,255,0.7)" />
                   </View>
-                  <Ionicons name="chevron-forward" size={16} color="rgba(255,255,255,0.7)" />
+                  
+                  {/* Mini Flow Visualization */}
+                  <View style={{ marginBottom: 12 }}>
+                    <View style={{ flexDirection: 'row', height: 8, borderRadius: 4, overflow: 'hidden', marginBottom: 8 }}>
+                      {inflowPercentage > 0 && (
+                        <View style={{
+                          width: `${inflowPercentage}%`,
+                          backgroundColor: '#10B981',
+                          height: '100%',
+                        }} />
+                      )}
+                      {outflowPercentage > 0 && (
+                        <View style={{
+                          width: `${outflowPercentage}%`,
+                          backgroundColor: '#EF4444',
+                          height: '100%',
+                        }} />
+                      )}
+                    </View>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                      <Text style={{ color: 'rgba(255,255,255,0.7)', fontSize: 10 }}>
+                        In: {inflowPercentage.toFixed(0)}%
+                      </Text>
+                      <Text style={{ color: 'rgba(255,255,255,0.7)', fontSize: 10 }}>
+                        Out: {outflowPercentage.toFixed(0)}%
+                      </Text>
+                    </View>
+                  </View>
+                  
+                  {/* Quick Insight */}
+                  {quickInsight && (
+                    <View style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 8,
+                      padding: 10,
+                      borderRadius: 8,
+                      backgroundColor: quickInsight.color + '20',
+                      marginBottom: 12,
+                    }}>
+                      <Ionicons name={quickInsight.icon as any} size={16} color={quickInsight.color} />
+                      <Text style={{ flex: 1, color: 'white', fontSize: 12, fontWeight: '600' }}>
+                        {quickInsight.text}
+                      </Text>
+                    </View>
+                  )}
+                  
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-around', gap: 8 }}>
+                    <View style={{ flex: 1, alignItems: 'center' }}>
+                      <View style={{
+                        width: 32,
+                        height: 32,
+                        borderRadius: 16,
+                        backgroundColor: 'rgba(16, 185, 129, 0.2)',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        marginBottom: 4,
+                      }}>
+                        <Ionicons name="arrow-down" size={16} color="#10B981" />
+                      </View>
+                      <Text style={{ color: '#10B981', fontSize: 14, fontWeight: '800', marginBottom: 2 }}>
+                        {currencySymbol}{inflow.toFixed(0)}
+                      </Text>
+                      <Text style={{ color: 'rgba(255,255,255,0.75)', fontSize: 10, fontWeight: '600' }}>Inflow</Text>
+                    </View>
+                    <View style={{ flex: 1, alignItems: 'center' }}>
+                      <View style={{
+                        width: 32,
+                        height: 32,
+                        borderRadius: 16,
+                        backgroundColor: 'rgba(239, 68, 68, 0.2)',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        marginBottom: 4,
+                      }}>
+                        <Ionicons name="arrow-up" size={16} color="#EF4444" />
+                      </View>
+                      <Text style={{ color: '#EF4444', fontSize: 14, fontWeight: '800', marginBottom: 2 }}>
+                        {currencySymbol}{outflow.toFixed(0)}
+                      </Text>
+                      <Text style={{ color: 'rgba(255,255,255,0.75)', fontSize: 10, fontWeight: '600' }}>Outflow</Text>
+                    </View>
+                    <View style={{ flex: 1, alignItems: 'center' }}>
+                      <View style={{
+                        width: 32,
+                        height: 32,
+                        borderRadius: 16,
+                        backgroundColor: netFlow >= 0 ? 'rgba(16, 185, 129, 0.2)' : 'rgba(239, 68, 68, 0.2)',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        marginBottom: 4,
+                      }}>
+                        <Ionicons 
+                          name={netFlow >= 0 ? 'trending-up' : 'trending-down'} 
+                          size={16} 
+                          color={netFlow >= 0 ? '#10B981' : '#EF4444'} 
+                        />
+                      </View>
+                      <Text style={{ 
+                        color: netFlow >= 0 ? '#10B981' : '#EF4444', 
+                        fontSize: 14, 
+                        fontWeight: '800', 
+                        marginBottom: 2 
+                      }}>
+                        {netFlow >= 0 ? '+' : ''}{currencySymbol}{netFlow.toFixed(0)}
+                      </Text>
+                      <Text style={{ color: 'rgba(255,255,255,0.75)', fontSize: 10, fontWeight: '600' }}>Net</Text>
+                    </View>
+                  </View>
                 </View>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-around', gap: 8 }}>
-                  <View style={{ flex: 1, alignItems: 'center' }}>
-                    <View style={{
-                      width: 36,
-                      height: 36,
-                      borderRadius: 18,
-                      backgroundColor: 'rgba(16, 185, 129, 0.2)',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      marginBottom: 6,
-                    }}>
-                      <Ionicons name="arrow-down" size={18} color="#10B981" />
-                    </View>
-                    <Text style={{ color: '#10B981', fontSize: 16, fontWeight: '800', marginBottom: 4 }}>
-                      {currencySymbol}{inflow.toFixed(0)}
-                    </Text>
-                    <Text style={{ color: 'rgba(255,255,255,0.75)', fontSize: 11, fontWeight: '600' }}>Inflow</Text>
-                    {inflowTrend !== 0 && (
-                      <Text style={{ 
-                        color: inflowTrend >= 0 ? '#10B981' : '#EF4444', 
-                        fontSize: 10, 
-                        fontWeight: '700',
-                        marginTop: 2,
-                      }}>
-                        {inflowTrend >= 0 ? '↑' : '↓'} {Math.abs(inflowTrend).toFixed(0)}%
-                      </Text>
-                    )}
-                  </View>
-                  <View style={{ flex: 1, alignItems: 'center' }}>
-                    <View style={{
-                      width: 36,
-                      height: 36,
-                      borderRadius: 18,
-                      backgroundColor: 'rgba(239, 68, 68, 0.2)',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      marginBottom: 6,
-                    }}>
-                      <Ionicons name="arrow-up" size={18} color="#EF4444" />
-                    </View>
-                    <Text style={{ color: '#EF4444', fontSize: 16, fontWeight: '800', marginBottom: 4 }}>
-                      {currencySymbol}{outflow.toFixed(0)}
-                    </Text>
-                    <Text style={{ color: 'rgba(255,255,255,0.75)', fontSize: 11, fontWeight: '600' }}>Outflow</Text>
-                    {outflowTrend !== 0 && (
-                      <Text style={{ 
-                        color: outflowTrend <= 0 ? '#10B981' : '#EF4444', 
-                        fontSize: 10, 
-                        fontWeight: '700',
-                        marginTop: 2,
-                      }}>
-                        {outflowTrend <= 0 ? '↓' : '↑'} {Math.abs(outflowTrend).toFixed(0)}%
-                      </Text>
-                    )}
-                  </View>
-                  <View style={{ flex: 1, alignItems: 'center' }}>
-                    <View style={{
-                      width: 36,
-                      height: 36,
-                      borderRadius: 18,
-                      backgroundColor: netFlow >= 0 ? 'rgba(16, 185, 129, 0.2)' : 'rgba(239, 68, 68, 0.2)',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      marginBottom: 6,
-                    }}>
-                      <Ionicons 
-                        name={netFlow >= 0 ? 'trending-up' : 'trending-down'} 
-                        size={18} 
-                        color={netFlow >= 0 ? '#10B981' : '#EF4444'} 
-                      />
-                    </View>
-                    <Text style={{ 
-                      color: netFlow >= 0 ? '#10B981' : '#EF4444', 
-                      fontSize: 16, 
-                      fontWeight: '800', 
-                      marginBottom: 4 
-                    }}>
-                      {netFlow >= 0 ? '+' : ''}{currencySymbol}{netFlow.toFixed(0)}
-                    </Text>
-                    <Text style={{ color: 'rgba(255,255,255,0.75)', fontSize: 11, fontWeight: '600' }}>Net Flow</Text>
-                    {netFlowTrend !== 0 && (
-                      <Text style={{ 
-                        color: netFlowTrend >= 0 ? '#10B981' : '#EF4444', 
-                        fontSize: 10, 
-                        fontWeight: '700',
-                        marginTop: 2,
-                      }}>
-                        {netFlowTrend >= 0 ? '↑' : '↓'} {Math.abs(netFlowTrend).toFixed(0)}%
-                      </Text>
-                    )}
-                  </View>
-                </View>
-              </View>
-            </TouchableOpacity>
-          )}
+              </TouchableOpacity>
+            );
+          })()}
 
           {/* Enhanced Owes You and You Owe with Visual Indicators */}
           <View style={{ flexDirection: 'row', gap: 12 }}>

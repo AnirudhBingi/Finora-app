@@ -120,30 +120,28 @@ export default function EnhancedGoalsTab({ selectedMode, currentCurrency, userId
     if (!goal) return;
 
     try {
-      // Add as personal income with goal category
-      const personalIncome = {
-        id: Date.now().toString(),
-        title: `Contribution to ${goal.title}`,
-        amount: amount,
-        currency: currentCurrency.code,
-        category: goal.category as any,
-        type: "income" as const,
-        date: new Date(),
-        description: `Manual contribution to ${goal.title} goal`,
-        isHomeCountry: isHomeCountry,
-        userId: userId,
-        createdAt: new Date(),
-      };
+      // Update goal's currentAmount (don't add as income - goal contributions are separate)
+      const newCurrentAmount = (goal.currentAmount || 0) + amount;
+      const newProgress = goal.targetAmount > 0 ? (newCurrentAmount / goal.targetAmount) * 100 : 0;
+      const isCompleted = newProgress >= 100;
 
-      addPersonalExpense(personalIncome);
+      // Update goal with new amount and check completion
+      await updateGoal(goal.id, {
+        currentAmount: newCurrentAmount,
+        progress: newProgress,
+        isCompleted: isCompleted,
+        status: isCompleted ? 'completed' as const : goal.status,
+        updatedAt: new Date(),
+      });
 
-      // Update goal's currentAmount
-      const updatedGoal = {
-        ...goal,
-        currentAmount: goal.currentAmount + amount,
-      };
-
-      updateGoal(goal.id, updatedGoal);
+      // Show achievement if goal is completed
+      if (isCompleted && !goal.isCompleted) {
+        Alert.alert(
+          "🎉 Goal Achieved!",
+          `Congratulations! You've reached your goal: ${goal.title}`,
+          [{ text: "Awesome!", style: "default" }]
+        );
+      }
 
       Alert.alert("Success!", `Added ${currentCurrency.symbol}${amount.toFixed(2)} to ${goal.title}`);
       setShowAddMoneyModal(false);

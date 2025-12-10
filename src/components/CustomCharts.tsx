@@ -266,9 +266,12 @@ export const CustomPieChart: React.FC<PieChartProps> = ({
   title = 'Category Breakdown',
   description = 'Pie chart summarising category distribution.',
 }) => {
-  const centerX = width / 2;
-  const centerY = height / 2;
-  const radius = Math.min(width, height) / 3;
+  // Calculate safe dimensions to prevent overflow
+  const safeWidth = Math.min(width * 0.5, 150);
+  const safeHeight = Math.min(height, 200);
+  const centerX = safeWidth / 2;
+  const centerY = safeHeight / 2;
+  const radius = Math.min(safeWidth, safeHeight) / 3;
   
   const total = data.reduce((sum, item) => sum + item.amount, 0);
   
@@ -329,10 +332,10 @@ export const CustomPieChart: React.FC<PieChartProps> = ({
       }}
       shareIconColor={isDark ? '#E5E7EB' : '#6B7280'}
     >
-      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-        {/* Pie Chart */}
-        <View style={{ flex: 1 }}>
-          <Svg width={width * 0.6} height={height}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' }}>
+        {/* Pie Chart - Fixed sizing to prevent overflow */}
+        <View style={{ width: Math.min(width * 0.5, 150), height: Math.min(height, 200), alignItems: 'center', justifyContent: 'center' }}>
+          <Svg width={Math.min(width * 0.5, 150)} height={Math.min(height, 200)} viewBox={`0 0 ${Math.min(width * 0.5, 150)} ${Math.min(height, 200)}`}>
             {slices.map((slice, index) => (
               <Path
                 key={index}
@@ -345,8 +348,8 @@ export const CustomPieChart: React.FC<PieChartProps> = ({
           </Svg>
         </View>
         
-        {/* Legend */}
-        <View style={{ flex: 1, paddingLeft: 16 }}>
+        {/* Legend - Fixed to prevent text overflow */}
+        <View style={{ flex: 1, paddingLeft: 12, minWidth: 120 }}>
           {data.map((item, index) => (
             <Animated.View
               key={index}
@@ -363,21 +366,29 @@ export const CustomPieChart: React.FC<PieChartProps> = ({
                   height: 12,
                   borderRadius: 6,
                   backgroundColor: item.color,
-                  marginRight: 8
+                  marginRight: 8,
+                  flexShrink: 0,
                 }}
               />
-              <View style={{ flex: 1 }}>
-                <Text style={{
-                  fontSize: 12,
-                  fontWeight: '600',
-                  color: isDark ? '#FFFFFF' : '#111827'
-                }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text 
+                  style={{
+                    fontSize: 12,
+                    fontWeight: '600',
+                    color: isDark ? '#FFFFFF' : '#111827'
+                  }}
+                  numberOfLines={1}
+                  ellipsizeMode="tail"
+                >
                   {item.name}
                 </Text>
-                <Text style={{
-                  fontSize: 10,
-                  color: isDark ? '#9CA3AF' : '#6B7280'
-                }}>
+                <Text 
+                  style={{
+                    fontSize: 10,
+                    color: isDark ? '#9CA3AF' : '#6B7280'
+                  }}
+                  numberOfLines={1}
+                >
                   ${item.amount} • {((item.amount / total) * 100).toFixed(1)}%
                 </Text>
               </View>

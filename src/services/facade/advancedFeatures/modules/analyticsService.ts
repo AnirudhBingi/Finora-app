@@ -166,9 +166,30 @@ export const analyticsService = {
       const targetAmount = Number(goal.targetAmount ?? 0);
       const remainingAmount = Math.max(targetAmount - totalSaved, 0);
       const progressPercentage = targetAmount > 0 ? Math.min((totalSaved / targetAmount) * 100, 100) : 0;
+      
+      // Calculate time-based progress to determine if goal is on track
+      const now = new Date();
+      const targetDate = new Date(goal.targetDate);
+      const createdAt = new Date(goal.createdAt);
+      
+      const totalTimeMs = targetDate.getTime() - createdAt.getTime();
+      const elapsedTimeMs = now.getTime() - createdAt.getTime();
+      const remainingTimeMs = targetDate.getTime() - now.getTime();
+      
+      // Calculate expected progress based on time elapsed
+      const timeProgress = totalTimeMs > 0 ? (elapsedTimeMs / totalTimeMs) * 100 : 0;
+      const timeProgressClamped = Math.max(0, Math.min(100, timeProgress));
+      
+      // Calculate monthly contribution needed based on time remaining
+      const monthsRemaining = Math.max(1, remainingTimeMs / (1000 * 60 * 60 * 24 * 30));
+      const monthlyContributionNeeded = remainingAmount > 0 ? remainingAmount / monthsRemaining : 0;
+      
+      // Use recent contribution if available, otherwise estimate from current progress
       const recentContribution =
         personalExpenses.find((expense) => expense.goalId === goal.id)?.amount ??
-        (totalSaved > 0 ? totalSaved * 0.05 : 0);
+        (totalSaved > 0 && elapsedTimeMs > 0 
+          ? (totalSaved / (elapsedTimeMs / (1000 * 60 * 60 * 24 * 30))) // Estimate from current progress
+          : monthlyContributionNeeded); // Use calculated needed amount
 
       return {
         goalId: goal.id ?? `goal_${Date.now()}`,
@@ -176,10 +197,12 @@ export const analyticsService = {
         totalSaved,
         remainingAmount,
         progressPercentage,
-        monthlyContribution: recentContribution ?? 0,
+        monthlyContribution: recentContribution ?? monthlyContributionNeeded,
         nextContributionDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
         isCompleted: remainingAmount <= 0,
-        monthsToCompletion: remainingAmount > 0 && recentContribution ? Math.ceil(remainingAmount / recentContribution) : undefined,
+        monthsToCompletion: remainingAmount > 0 && monthlyContributionNeeded > 0 
+          ? Math.ceil(remainingAmount / monthlyContributionNeeded) 
+          : undefined,
         personalContributions: totalSaved,
         splitRefunds: 0,
         settlementReceived: 0,
@@ -206,24 +229,45 @@ export const analyticsService = {
     },
     calculateBudgetUsage(
       budget: Budget,
-      personalExpenses: Array<{ amount?: number; category?: string }> = [],
-      sharedExpenses: Array<{ amount?: number; category?: string }> = [],
-      settlements: Array<{ amount?: number; category?: string }> = [],
+      personalExpenses: Array<{ amount?: number; category?: string; isHomeCountry?: boolean }> = [],
+      sharedExpenses: Array<{ amount?: number; category?: string; isHomeCountry?: boolean }> = [],
+      settlements: Array<{ amount?: number; category?: string; isHomeCountry?: boolean }> = [],
       _userId?: string
     ): BudgetUsage {
       const limit = Number(budget.limit ?? 0);
+      const budgetIsHomeCountry = budget.isHomeCountry ?? false;
+      
+      // Support both single category (backward compatible) and multi-category budgets
+      const budgetCategories = budget.categories && budget.categories.length > 0 
+        ? budget.categories 
+        : [budget.category]; // Fallback to single category for backward compatibility
+      
+      // Filter expenses by isHomeCountry to match budget context
       const personalSpent = personalExpenses
-        .filter((expense) => expense.category === budget.category)
+        .filter((expense) => {
+          const matchesCategory = budgetCategories.includes(expense.category ?? '');
+          const matchesContext = expense.isHomeCountry === undefined || expense.isHomeCountry === budgetIsHomeCountry;
+          return matchesCategory && matchesContext;
+        })
         .reduce((sum, expense) => sum + Number(expense.amount ?? 0), 0);
       const splitExpenseSpent = sharedExpenses
-        .filter((expense) => expense.category === budget.category)
+        .filter((expense) => {
+          const matchesCategory = budgetCategories.includes(expense.category ?? '');
+          const matchesContext = expense.isHomeCountry === undefined || expense.isHomeCountry === budgetIsHomeCountry;
+          return matchesCategory && matchesContext;
+        })
         .reduce((sum, expense) => sum + Number(expense.amount ?? 0), 0);
       const settlementSpent = settlements
-        .filter((expense) => expense.category === budget.category)
+        .filter((expense) => {
+          const matchesCategory = budgetCategories.includes(expense.category ?? '');
+          const matchesContext = expense.isHomeCountry === undefined || expense.isHomeCountry === budgetIsHomeCountry;
+          return matchesCategory && matchesContext;
+        })
         .reduce((sum, expense) => sum + Number(expense.amount ?? 0), 0);
 
-      const totalSpent =
-        Number(budget.spent ?? 0) || personalSpent + splitExpenseSpent + settlementSpent;
+      // Use calculated spent (from expenses) rather than stored spent field
+      // This ensures accuracy and proper filtering by isHomeCountry
+      const totalSpent = personalSpent + splitExpenseSpent + settlementSpent;
 
       const remainingAmount = Math.max(limit - totalSpent, 0);
       const usagePercentage = limit > 0 ? Math.min((totalSpent / limit) * 100, 150) : 0;

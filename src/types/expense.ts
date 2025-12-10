@@ -38,6 +38,11 @@ export interface Expense {
     toLocation?: string;
     rideDate?: Date;
     communityPostId?: string;
+    // Recurring ride properties
+    isRecurring?: boolean;
+    recurringPattern?: 'daily' | 'weekly' | 'monthly';
+    recurringEndDate?: Date;
+    recurringSeriesId?: string; // Unique ID to group recurring instances
   };
   
   // ✅ NEW: Chore reward specific properties
@@ -109,7 +114,8 @@ export interface PersonalExpense {
 
 export interface Budget {
   id: string;
-  category: string;
+  category: string; // Primary category (for backward compatibility)
+  categories?: string[]; // Multiple categories this budget tracks (NEW: supports multi-category budgets)
   limit: number;
   spent: number;
   currency: string;
