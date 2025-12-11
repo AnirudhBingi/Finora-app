@@ -35,9 +35,10 @@ interface EnhancedGoalsTabProps {
   selectedMode: "local" | "home";
   currentCurrency: { code: string; symbol: string };
   userId: string;
+  openCreateOnMount?: boolean;
 }
 
-export default function EnhancedGoalsTab({ selectedMode, currentCurrency, userId }: EnhancedGoalsTabProps) {
+export default function EnhancedGoalsTab({ selectedMode, currentCurrency, userId, openCreateOnMount = false }: EnhancedGoalsTabProps) {
   const navigation = useNavigation<NavigationProp>();
   const { currentUser, settings } = useProfileStore();
   const {
@@ -57,6 +58,13 @@ export default function EnhancedGoalsTab({ selectedMode, currentCurrency, userId
     visible: false,
     mode: 'manage',
   });
+
+  // Handle opening create modal on mount if requested
+  useEffect(() => {
+    if (openCreateOnMount && !goalManagerModal.visible) {
+      setGoalManagerModal({ visible: true, mode: 'create' });
+    }
+  }, [openCreateOnMount]);
   const [showAchievementModal, setShowAchievementModal] = useState(false);
   const [achievementInsights, setAchievementInsights] = useState<any[]>([]);
   const [showAddMoneyModal, setShowAddMoneyModal] = useState(false);

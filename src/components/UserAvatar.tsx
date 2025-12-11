@@ -68,11 +68,22 @@ export default function UserAvatar({
     return null;
   }, [user?.avatar, user?.profileImage, user?.profilePicture]);
 
-  const lastSuccessfulUriRef = useRef<string | null>(
-    user?.id ? avatarUriCache.get(user.id) ?? null : null
-  );
+  // Check cache immediately on mount/update - show cached image right away
+  const cachedUri = useMemo(() => {
+    if (user?.id && avatarUriCache.has(user.id)) {
+      return avatarUriCache.get(user.id)!;
+    }
+    return null;
+  }, [user?.id]);
+
+  const lastSuccessfulUriRef = useRef<string | null>(cachedUri);
   const [isImageLoaded, setIsImageLoaded] = useState<boolean>(() => {
-    if (user?.id && profileImage && avatarUriCache.get(user.id) === profileImage) {
+    // If we have a cached URI that matches current profileImage, show it immediately
+    if (user?.id && profileImage && cachedUri === profileImage) {
+      return true;
+    }
+    // If we have a cached URI (even if different), show it while loading new one
+    if (cachedUri) {
       return true;
     }
     return false;
@@ -83,33 +94,59 @@ export default function UserAvatar({
       return;
     }
     if (avatarUriCache.has(user.id)) {
-      lastSuccessfulUriRef.current = avatarUriCache.get(user.id)!;
+      const cached = avatarUriCache.get(user.id)!;
+      lastSuccessfulUriRef.current = cached;
+      // If cached image matches current, mark as loaded
+      if (cached === profileImage) {
+        setIsImageLoaded(true);
+      }
     }
-  }, [user?.id]);
+  }, [user?.id, profileImage]);
 
   useEffect(() => {
     if (!user?.id || !profileImage) {
-      setIsImageLoaded(false);
+      // If we have cached image, keep showing it
+      if (cachedUri) {
+        setIsImageLoaded(true);
+      } else {
+        setIsImageLoaded(false);
+      }
       return;
     }
 
+    // If current image matches cache, show immediately
     if (avatarUriCache.get(user.id) === profileImage) {
       setIsImageLoaded(true);
+      lastSuccessfulUriRef.current = profileImage;
       return;
     }
 
-    setIsImageLoaded(false);
+    // If we have a cached image, show it while loading new one
+    if (cachedUri) {
+      setIsImageLoaded(true);
+    } else {
+      setIsImageLoaded(false);
+    }
 
+    // Prefetch new image in background
     const registryKey = `${user.id}:${profileImage}`;
     if (avatarPrefetchRegistry.has(registryKey)) {
       return;
     }
 
     avatarPrefetchRegistry.add(registryKey);
-    RNImage.prefetch(profileImage).catch(() => {
-      avatarPrefetchRegistry.delete(registryKey);
-    });
-  }, [profileImage, user?.id]);
+    RNImage.prefetch(profileImage)
+      .then(() => {
+        // On successful prefetch, update cache and show new image
+        avatarUriCache.set(user.id, profileImage);
+        lastSuccessfulUriRef.current = profileImage;
+        setIsImageLoaded(true);
+        avatarPrefetchRegistry.delete(registryKey);
+      })
+      .catch(() => {
+        avatarPrefetchRegistry.delete(registryKey);
+      });
+  }, [profileImage, user?.id, cachedUri]);
 
   // Calculate initials
   const getInitials = (): string => {
@@ -153,7 +190,8 @@ export default function UserAvatar({
     setIsImageLoaded(false);
   }, []);
 
-  const displayUri = profileImage ?? lastSuccessfulUriRef.current;
+  // Prioritize current profileImage, fallback to cached, then last successful
+  const displayUri = profileImage ?? cachedUri ?? lastSuccessfulUriRef.current;
   const showImage = Boolean(displayUri);
 
   return (

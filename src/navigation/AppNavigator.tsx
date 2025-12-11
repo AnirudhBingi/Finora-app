@@ -12,6 +12,7 @@ import Animated, {
   useAnimatedStyle, 
   withRepeat,
   withTiming,
+  withSpring,
   interpolate,
   Extrapolation,
   Easing,
@@ -28,6 +29,7 @@ import { useNavigation } from '@react-navigation/native';
 import * as Haptics from "expo-haptics";
 import { advancedFeaturesService } from '../services/facade/advancedFeaturesService';
 import { loadNotificationService } from '../utils/lazyServices';
+import FloatingAIChatButton from '../components/FloatingAIChatButton';
 
 // Main App Screens - Lazy loaded for performance
 // Tab screens are loaded on-demand to reduce initial bundle size
@@ -42,9 +44,20 @@ const UserGuideScreen = lazyScreen(() => import("../screens/UserGuideScreen_V2")
 const HelpCenterScreen = lazyScreen(() => import("../screens/HelpCenterScreen"), "HelpCenter");
 const CurrencySelectionScreen = lazyScreen(() => import("../screens/CurrencySelectionScreen"), "CurrencySelection");
 const BillchopCreateScreen = lazyScreen(() => import("../screens/BillchopCreateScreen"), "BillchopCreate");
+const ExpenseTemplatesScreen = lazyScreen(() => import("../screens/ExpenseTemplatesScreen"), "ExpenseTemplates");
+const PersonalFinanceTemplatesScreen = lazyScreen(() => import("../screens/PersonalFinanceTemplatesScreen"), "PersonalFinanceTemplates");
+const ReminderTemplatesScreen = lazyScreen(() => import("../screens/ReminderTemplatesScreen"), "ReminderTemplates");
+const RideTemplatesScreen = lazyScreen(() => import("../screens/RideTemplatesScreen"), "RideTemplates");
+const ScheduledRidesScreen = lazyScreen(() => import("../screens/ScheduledRidesScreen"), "ScheduledRides");
+const ChoreTemplatesScreen = lazyScreen(() => import("../screens/ChoreTemplatesScreen"), "ChoreTemplates");
+const ChoreVerificationScreen = lazyScreen(() => import("../screens/ChoreVerificationScreen"), "ChoreVerification");
+const ChoreHistoryScreen = lazyScreen(() => import("../screens/ChoreHistoryScreen"), "ChoreHistory");
+const RecurringChoresScreen = lazyScreen(() => import("../screens/RecurringChoresScreen"), "RecurringChores");
+const RecurringExpensesScreen = lazyScreen(() => import("../screens/RecurringExpensesScreen"), "RecurringExpenses");
 const BudgetManagerModal = lazyScreen(() => import("../screens/BudgetManagerModal"), "BudgetManager");
 const ChoreCreateScreen = lazyScreen(() => import("../screens/ChoreCreateScreen"), "ChoreCreate");
 const SettleUpScreen = lazyScreen(() => import("../screens/SettleUpScreen"), "SettleUp");
+const SettlementHistoryScreen = lazyScreen(() => import("../screens/SettlementHistoryScreen"), "SettlementHistory");
 const AddFriendScreen = lazyScreen(() => import("../screens/AddFriendScreen"), "AddFriend");
 const CreateGroupScreen = lazyScreen(() => import("../screens/CreateGroupScreen"), "CreateGroup");
 const WelcomeOnboardingScreen = lazyScreen(() => import("../screens/WelcomeOnboardingScreen"), "WelcomeOnboarding");
@@ -169,6 +182,16 @@ const screenPreloaders: Record<string, Array<() => Promise<void>>> = {
       await advancedFeaturesService.preloadFeature();
     },
   ],
+  FinancialCoach: [
+    async () => {
+      await advancedFeaturesService.preloadFeature();
+    },
+  ],
+  FinancialHealth: [
+    async () => {
+      await advancedFeaturesService.preloadFeature();
+    },
+  ],
   UniversalReceiptScan: [
     async () => {
       await advancedFeaturesService.preloadFeature();
@@ -214,17 +237,19 @@ const NotificationCenterScreen = lazyScreen(() => import("../screens/Notificatio
 const CommunityGuidelinesScreen = lazyScreen(() => import("../screens/CommunityGuidelinesScreen"), 'Community');
 const CommunityPreferencesScreen = lazyScreen(() => import("../screens/CommunityPreferencesScreen"), 'Community');
 const EnhancedAIChatScreen = lazyScreen(() => import("../screens/EnhancedAIChatScreen"), 'EnhancedAIChat');
+const FinancialCoachScreen = lazyScreen(() => import("../screens/FinancialCoachScreen"), 'FinancialCoach');
 const UniversalReceiptScanScreen = lazyScreen(() => import("../screens/UniversalReceiptScanScreen"), 'UniversalReceiptScan');
 const ChoreDetailScreen = lazyScreen(() => import("../screens/ChoreDetailScreen"), 'Chores');
 const AnalyticsScreen = lazyScreen(() => import("../screens/AnalyticsScreen"), 'Analytics');
-const SmartInsightsScreen = lazyScreen(() => import("../screens/SmartInsightsScreen"), 'Personal');
+const FinancialHealthScreen = lazyScreen(() => import("../screens/FinancialHealthScreen"), 'FinancialHealth');
 const CreateRideScreen = lazyScreen(() => import("../screens/CreateRideScreen"), 'Rideshare');
 const MyPostsScreen = lazyScreen(() => import("../screens/MyPostsScreen"));
 const MyListingsScreen = lazyScreen(() => import("../screens/MyListingsScreen"));
-const RideshareHistoryScreen = lazyScreen(() => import("../screens/RideshareHistoryScreen"));
+const RideshareHistoryScreen = lazyScreen(() => import("../screens/RideshareHistoryScreen"), "RideHistory");
 const SavedItemsScreen = lazyScreen(() => import("../screens/SavedItemsScreen"));
 const UnifiedCommunityDetailScreen = lazyScreen(() => import("../screens/details/UnifiedCommunityDetailScreen"));
 const DraftsListScreen = lazyScreen(() => import("../screens/DraftsListScreen"));
+const ModerationQueueScreen = lazyScreen(() => import("../screens/ModerationQueueScreen"));
 
 // NEWLY WIRED SCREENS (Option B - Critical Features) - Lazy loaded
 const EditChoreScreen = lazyScreen(() => import("../screens/EditChoreScreen"), "EditChore");
@@ -265,7 +290,7 @@ const BudgetManagerScreen: React.FC<BudgetManagerScreenProps> = ({ route, naviga
     visible
     onClose={() => navigation.goBack()}
     selectedMode={route.params.selectedMode}
-    initialTab={route.params.prefill ? "active" : undefined}
+    initialTab={route.params.prefill ? "templates" : undefined}
     openCreateOnMount={Boolean(route.params.prefill)}
   />
 );
@@ -276,7 +301,7 @@ const GoalManagerScreen: React.FC<GoalManagerScreenProps> = ({ route, navigation
     visible
     onClose={() => navigation.goBack()}
     selectedMode={route.params.selectedMode}
-    initialTab={route.params.prefill ? "active" : undefined}
+    initialTab={route.params.prefill ? "templates" : undefined}
     openCreateOnMount={Boolean(route.params.prefill)}
   />
 );
@@ -319,15 +344,21 @@ const ImmersiveTabBar: React.FC<ImmersiveTabBarProps> = ({
     (chromeState?.scrollY ?? 0) > 48 &&
     !(chromeState?.quickSettingsVisible ?? false);
 
-  const BOTTOM_TRANSITION_DURATION = 280;
-  const BOTTOM_TRANSITION_EASING = Easing.bezier(0.22, 0.61, 0.36, 1);
-
+  // Use spring animation for smoother, more natural transitions (matches topbar)
   React.useEffect(() => {
-    bottomVisibility.value = withTiming(shouldHide ? 1 : 0, { duration: BOTTOM_TRANSITION_DURATION, easing: BOTTOM_TRANSITION_EASING });
+    bottomVisibility.value = withSpring(shouldHide ? 1 : 0, {
+      damping: 20,
+      stiffness: 300,
+      mass: 0.5,
+    });
   }, [shouldHide, bottomVisibility]);
 
   React.useEffect(() => {
-    contextVisibility.value = withTiming(contextActions.length > 0 ? 1 : 0, { duration: BOTTOM_TRANSITION_DURATION, easing: BOTTOM_TRANSITION_EASING });
+    contextVisibility.value = withSpring(contextActions.length > 0 ? 1 : 0, {
+      damping: 20,
+      stiffness: 300,
+      mass: 0.5,
+    });
   }, [contextActions.length, contextVisibility]);
 
   const containerAnimatedStyle = useAnimatedStyle(() => ({
@@ -1111,6 +1142,7 @@ export default function AppNavigator() {
   }
 
   return (
+    <>
     <Stack.Navigator
         initialRouteName={isAuthenticated ? "MainTabs" : "UnifiedLogin"}
         screenOptions={{
@@ -1147,6 +1179,76 @@ export default function AppNavigator() {
           },
         })}
       />
+      <Stack.Screen
+        name="ExpenseTemplates" 
+        component={ExpenseTemplatesScreen}
+        options={{
+          headerShown: false,
+        }}
+      />
+      <Stack.Screen
+        name="PersonalFinanceTemplates"
+        component={PersonalFinanceTemplatesScreen}
+        options={{
+          headerShown: false,
+        }}
+      />
+      <Stack.Screen
+        name="ReminderTemplates"
+        component={ReminderTemplatesScreen}
+        options={{
+          headerShown: false,
+        }}
+      />
+      <Stack.Screen
+        name="RideTemplates"
+        component={RideTemplatesScreen}
+        options={{
+          headerShown: false,
+        }}
+      />
+      <Stack.Screen
+        name="ScheduledRides"
+        component={ScheduledRidesScreen}
+        options={{
+          headerShown: false,
+        }}
+      />
+      <Stack.Screen
+        name="ChoreTemplates"
+        component={ChoreTemplatesScreen}
+        options={{
+          headerShown: false,
+        }}
+      />
+      <Stack.Screen
+        name="ChoreVerification" 
+        component={ChoreVerificationScreen}
+        options={{
+          headerShown: false,
+        }}
+      />
+      <Stack.Screen
+        name="ChoreHistory" 
+        component={ChoreHistoryScreen}
+        options={{
+          headerShown: false,
+        }}
+      />
+      <Stack.Screen
+        name="RecurringChores" 
+        component={RecurringChoresScreen}
+        options={{
+          headerShown: false,
+        }}
+      />
+      <Stack.Screen
+        name="RecurringExpenses" 
+        component={RecurringExpensesScreen}
+        options={{
+          headerShown: false,
+        }}
+      />
       <Stack.Screen 
         name="ChoreCreate" 
         component={ChoreCreateScreen}
@@ -1177,7 +1279,7 @@ export default function AppNavigator() {
         })}
       />
       <Stack.Screen name="Analytics" component={AnalyticsScreen} />
-      <Stack.Screen name="SmartInsights" component={SmartInsightsScreen} />
+      <Stack.Screen name="FinancialHealth" component={FinancialHealthScreen} />
       <Stack.Screen 
         name="CommunitySearch" 
         component={CommunitySearchScreen}
@@ -1239,20 +1341,27 @@ export default function AppNavigator() {
       />
 
       {/* Community Detail Screens */}
-        <Stack.Screen
-          name="SavedItems"
-          component={SavedItemsScreen}
-          options={{
-            headerShown: false,
-          }}
-        />
-        <Stack.Screen
-          name="UnifiedCommunityDetail"
-          component={UnifiedCommunityDetailScreen}
-          options={{
-            headerShown: false,
-          }}
-        />
+      <Stack.Screen 
+        name="SavedItems" 
+        component={SavedItemsScreen}
+        options={{
+          headerShown: false,
+        }}
+      />
+      <Stack.Screen
+        name="UnifiedCommunityDetail"
+        component={UnifiedCommunityDetailScreen}
+        options={{
+          headerShown: false,
+        }}
+      />
+      <Stack.Screen
+        name="ModerationQueue"
+        component={ModerationQueueScreen}
+        options={{
+          headerShown: false,
+        }}
+      />
 
       <Stack.Screen
         name="ReceiptScan"
@@ -1312,7 +1421,7 @@ export default function AppNavigator() {
       />
       
       <Stack.Screen
-        name="RideshareHistory"
+        name="RideHistory"
         component={RideshareHistoryScreen}
         options={{
           headerShown: false,
@@ -1401,12 +1510,27 @@ export default function AppNavigator() {
         component={EnhancedAIChatScreen}
         options={{
           headerShown: false,
-          title: "AI Financial Coach",
+          title: "AI Chat Assistant",
         }}
         listeners={() => ({
           focus: () => {
             // ✅ MEMORY OPTIMIZATION: Preload services when screen is focused
             preloadScreenServices('EnhancedAIChat').catch(() => {});
+          },
+        })}
+      />
+      
+      <Stack.Screen
+        name="FinancialCoach"
+        component={FinancialCoachScreen}
+        options={{
+          headerShown: false,
+          title: "Financial Coach",
+        }}
+        listeners={() => ({
+          focus: () => {
+            // ✅ MEMORY OPTIMIZATION: Preload services when screen is focused
+            preloadScreenServices('FinancialCoach').catch(() => {});
           },
         })}
       />
@@ -1535,6 +1659,13 @@ export default function AppNavigator() {
       
       {/* Settlement Confirmation - NEW */}
       <Stack.Screen
+        name="SettlementHistory"
+        component={SettlementHistoryScreen}
+        options={{
+          headerShown: false,
+        }}
+      />
+      <Stack.Screen
         name="SettlementConfirmation"
         component={SettlementConfirmationScreen}
         options={{
@@ -1553,5 +1684,8 @@ export default function AppNavigator() {
       />
       
     </Stack.Navigator>
+    {/* Floating AI Chat Button - Appears on all screens */}
+    <FloatingAIChatButton />
+    </>
   );
 }

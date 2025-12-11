@@ -36,9 +36,10 @@ interface EnhancedBudgetTabProps {
   selectedMode: "local" | "home";
   currentCurrency: { code: string; symbol: string };
   userId: string;
+  openCreateOnMount?: boolean;
 }
 
-export default function EnhancedBudgetTab({ selectedMode, currentCurrency, userId }: EnhancedBudgetTabProps) {
+export default function EnhancedBudgetTab({ selectedMode, currentCurrency, userId, openCreateOnMount = false }: EnhancedBudgetTabProps) {
   const navigation = useNavigation<NavigationProp>();
   const { currentUser, settings } = useProfileStore();
   const {
@@ -60,6 +61,13 @@ export default function EnhancedBudgetTab({ selectedMode, currentCurrency, userI
     visible: false,
     mode: 'manage',
   });
+
+  // Handle opening create modal on mount if requested
+  useEffect(() => {
+    if (openCreateOnMount && !budgetManagerModal.visible) {
+      setBudgetManagerModal({ visible: true, mode: 'create' });
+    }
+  }, [openCreateOnMount]);
   const [showOptimizationModal, setShowOptimizationModal] = useState(false);
   const [optimizationSuggestions, setOptimizationSuggestions] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);

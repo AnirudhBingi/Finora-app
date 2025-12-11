@@ -292,6 +292,34 @@ export const HomeIcon: React.FC<IconProps> = ({ size = defaultSize, color = defa
   </Svg>
 );
 
+// Repeat/Recurring Icon - Circular arrows
+export const RepeatIcon: React.FC<IconProps> = ({ size = defaultSize, color = defaultColor }) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Path d="M17 1l4 4-4 4" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    <Path d="M3 11V9a4 4 0 0 1 4-4h14" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    <Path d="M7 23l-4-4 4-4" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    <Path d="M21 13v2a4 4 0 0 1-4 4H3" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+  </Svg>
+);
+
+// Create Post Icon - Document with plus
+export const CreatePostIcon: React.FC<IconProps> = ({ size = defaultSize, color = defaultColor }) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" stroke={color} strokeWidth="2" fill="none" />
+    <Path d="M14 2v6h6" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    <Path d="M12 18v-6M9 15h6" stroke={color} strokeWidth="2" strokeLinecap="round" />
+  </Svg>
+);
+
+// Chat Inbox Icon - Message bubbles
+export const ChatInboxIcon: React.FC<IconProps> = ({ size = defaultSize, color = defaultColor }) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" stroke={color} strokeWidth="2" fill="none" />
+    <Path d="M8 10h.01M12 10h.01M16 10h.01" stroke={color} strokeWidth="2" strokeLinecap="round" />
+    <Circle cx="19" cy="5" r="3" fill={color} opacity="0.8" />
+  </Svg>
+);
+
 // Chore Icon - Completed checkbox with task lines
 export const ChoreIcon: React.FC<IconProps> = ({ size = defaultSize, color = defaultColor }) => (
   <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">

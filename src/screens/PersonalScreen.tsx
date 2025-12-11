@@ -683,6 +683,7 @@ interface OverviewContentProps {
   onAddExpense: () => void;
   onSetTab: (tab: 'transactions' | 'goals' | 'budget' | 'overview') => void;
   safeFormatDate: (date: any, format: string) => string;
+  onNavigateToRecurringExpenses?: () => void;
 }
 
 const OverviewContent = React.memo(function OverviewContent({
@@ -701,6 +702,7 @@ const OverviewContent = React.memo(function OverviewContent({
   onAddExpense,
   onSetTab,
   safeFormatDate,
+  onNavigateToRecurringExpenses,
 }: OverviewContentProps) {
   const FinanceSectionComponent = FinanceSection;
   const FinanceEmptyStateComponent = FinanceEmptyState;
@@ -862,6 +864,28 @@ const OverviewContent = React.memo(function OverviewContent({
           </View>
         )}
       </FinanceSectionComponent>
+
+      {onNavigateToRecurringExpenses && (
+        <FinanceSectionComponent
+          title="Recurring Expenses"
+          icon="repeat"
+          accentColor={colors.accent}
+          actionLabel="Manage All"
+          onAction={onNavigateToRecurringExpenses}
+          colors={colors}
+          isDark={isDark}
+        >
+          <FinanceEmptyStateComponent
+            icon="repeat"
+            title="Manage recurring expenses"
+            description="View, pause, resume, or stop your recurring transactions."
+            actionLabel="View Recurring"
+            onAction={onNavigateToRecurringExpenses}
+            accentColor={colors.accent}
+            colors={colors}
+          />
+        </FinanceSectionComponent>
+      )}
 
       <FinanceSectionComponent
         title="Financial Health"
@@ -1435,6 +1459,7 @@ const closeQuickReminderWizard = useCallback(() => {
   const selectedMode = routeParams?.selectedMode;
   const initialType = routeParams?.initialType;
   const initialTabParam = (routeParams as any)?.initialTab as 'overview' | 'budget' | 'goals' | 'transactions' | undefined;
+  const actionParam = (routeParams as any)?.action as string | undefined;
   const initialMode = selectedMode || "local";
   const updateRouteScroll = useNavigationChromeStore((state) => state.updateRouteScroll);
   const routeName = route.name;
@@ -2375,6 +2400,8 @@ const closeQuickReminderWizard = useCallback(() => {
         budgetAmount={0}
         rightIcon="swap-horizontal"
         onRightPress={() => currencyManager.showSelection()}
+        secondaryRightIcon="document-text"
+        onSecondaryRightPress={() => navigation.navigate('PersonalFinanceTemplates')}
       />
       
       {/* ✅ REMOVED: Context Indicator Badge - now integrated into topbar */}
@@ -2443,6 +2470,7 @@ const closeQuickReminderWizard = useCallback(() => {
             onAddExpense={openAddExpenseModal}
             onSetTab={setSelectedTab as any}
             safeFormatDate={safeFormatDate}
+            onNavigateToRecurringExpenses={() => navigation.navigate('RecurringExpenses')}
           />
         )}
 
@@ -2452,6 +2480,7 @@ const closeQuickReminderWizard = useCallback(() => {
               selectedMode={currencyManager.componentMode} 
               currentCurrency={currencyManager.currentCurrency}
               userId={userId}
+              openCreateOnMount={actionParam === 'create' && initialTabParam === 'budget'}
             />
           )}
 
@@ -2460,6 +2489,7 @@ const closeQuickReminderWizard = useCallback(() => {
               selectedMode={currencyManager.componentMode} 
               currentCurrency={currencyManager.currentCurrency}
               userId={userId}
+              openCreateOnMount={actionParam === 'create' && initialTabParam === 'goals'}
             />
           )}
 

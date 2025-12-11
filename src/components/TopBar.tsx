@@ -1,32 +1,3 @@
-const CollapsedActionButton = ({
-  icon,
-  onPress,
-  color,
-}: {
-  icon: string;
-  onPress: () => void;
-  color: string;
-}) => (
-  <Pressable
-    onPress={() => {
-      Haptics.selectionAsync().catch(() => undefined);
-      onPress();
-    }}
-    style={{
-      width: 44,
-      height: 44,
-      borderRadius: 22,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: 'rgba(255,255,255,0.12)',
-    }}
-    accessibilityRole="button"
-    accessibilityLabel={icon}
-  >
-    <AppIcon name={icon as any} size={20} color={color} />
-  </Pressable>
-);
-
 import React from 'react';
 import { View, Text, Pressable, Platform, TextInput, StyleSheet, Switch } from 'react-native';
 import AppIcon from './AppIcon';
@@ -38,6 +9,7 @@ import { BlurView } from 'expo-blur';
 import Animated, { 
   useAnimatedStyle, 
   withTiming, 
+  withSpring,
   interpolate, 
   Extrapolation, 
   useSharedValue, 
@@ -247,8 +219,8 @@ export default function TopBar({
   const buttonBackgroundActive = navTop.buttonBgActive;
   const borderColor = navTop.border;
   const collapseProgress = useSharedValue(0);
-  const TRANSITION_DURATION = 280;
-  const TRANSITION_EASING = Easing.bezier(0.4, 0, 0.2, 1);
+  const TRANSITION_DURATION = 300;
+  const TRANSITION_EASING = Easing.bezier(0.22, 0.61, 0.36, 1); // Match bottom nav easing for smooth coordination
   const progressShared = useSharedValue(showProgress ? progress : chromeState?.progress ?? 0);
   const basePaddingTop = insets.top;
   const basePaddingBottom = TOPBAR_MEASUREMENTS.paddingBottom;
@@ -256,18 +228,20 @@ export default function TopBar({
   const collapsedPaddingBottom = 6;
   const COMPACT_HORIZONTAL_PAD = TOPBAR_MEASUREMENTS.paddingHorizontal;
 
+  // Synchronize threshold with bottom nav for smooth coordination
   const shouldCollapse =
     chromeState?.scrollY !== undefined
-      ? chromeState.scrollY > 64 && chromeState.direction !== 'up'
+      ? chromeState.scrollY > 48 && chromeState.direction === 'down'
       : false;
   const derivedProgress = showProgress ? progress : chromeState?.progress ?? 0;
   const [expandedHidden, setExpandedHidden] = React.useState(false);
-  const [collapsedVisible, setCollapsedVisible] = React.useState(false);
 
   React.useEffect(() => {
-    collapseProgress.value = withTiming(shouldCollapse ? 1 : 0, {
-      duration: TRANSITION_DURATION,
-      easing: TRANSITION_EASING,
+    // Use spring animation for smoother, more natural transitions (matches bottom nav)
+    collapseProgress.value = withSpring(shouldCollapse ? 1 : 0, {
+      damping: 20,
+      stiffness: 300,
+      mass: 0.5,
     });
   }, [shouldCollapse, collapseProgress]);
 
@@ -290,77 +264,23 @@ export default function TopBar({
     [setTheme]
   );
 
-  const collapsedActionItems = React.useMemo(() => {
-    const actionMap = new Map<string, { key: string; icon: string; label?: string; onPress: () => void; destructive?: boolean }>();
-
-    if (contextActions?.length) {
-      contextActions.forEach((action) => {
-        actionMap.set(action.key, action);
-      });
-    }
-
-    if (showNotificationsFinal) {
-      actionMap.set('notifications', {
-        key: 'notifications',
-        icon: 'notifications-outline',
-        label: 'Alerts',
-        onPress: handleNotificationsPress,
-      });
-    }
-
-    if (secondaryRightIcon && onSecondaryRightPress) {
-      actionMap.set('secondary-action', {
-        key: 'secondary-action',
-        icon: secondaryRightIcon,
-        label: 'Action',
-        onPress: onSecondaryRightPress,
-      });
-    }
-
-    if (rightIcon && onRightPress) {
-      actionMap.set('primary-action', {
-        key: 'primary-action',
-        icon: rightIcon,
-        label: 'Primary',
-        onPress: onRightPress,
-      });
-    }
-
-    if (showSettingsFinal) {
-      actionMap.set('settings', {
-        key: 'settings',
-        icon: 'settings-outline',
-        label: 'Settings',
-        onPress: handleSettingsPress,
-      });
-    }
-
-    return Array.from(actionMap.values()).slice(0, 4);
-  }, [
-    contextActions,
-    handleNotificationsPress,
-    handleSettingsPress,
-    onRightPress,
-    onSecondaryRightPress,
-    rightIcon,
-    secondaryRightIcon,
-    showNotificationsFinal,
-    showSettingsFinal,
-  ]);
 
   const containerAnimatedStyle = useAnimatedStyle(() => ({
     marginHorizontal: interpolate(collapseProgress.value, [0, 1], [0, 0], Extrapolation.CLAMP),
     marginTop: interpolate(collapseProgress.value, [0, 1], [0, -12], Extrapolation.CLAMP),
     borderTopLeftRadius: interpolate(collapseProgress.value, [0, 1], [24, 18], Extrapolation.CLAMP),
     borderTopRightRadius: interpolate(collapseProgress.value, [0, 1], [24, 18], Extrapolation.CLAMP),
-    paddingTop: interpolate(collapseProgress.value, [0, 1], [basePaddingTop, collapsedPaddingTop], Extrapolation.CLAMP),
-    paddingBottom: interpolate(collapseProgress.value, [0, 1], [basePaddingBottom, collapsedPaddingBottom], Extrapolation.CLAMP),
+    paddingTop: interpolate(collapseProgress.value, [0, 1], [basePaddingTop, 0], Extrapolation.CLAMP),
+    paddingBottom: interpolate(collapseProgress.value, [0, 1], [basePaddingBottom, 0], Extrapolation.CLAMP),
     paddingHorizontal: interpolate(
       collapseProgress.value,
       [0, 1],
-      [TOPBAR_MEASUREMENTS.paddingHorizontal + 4, COMPACT_HORIZONTAL_PAD + 18],
+      [TOPBAR_MEASUREMENTS.paddingHorizontal + 4, 0],
       Extrapolation.CLAMP
     ),
+    minHeight: interpolate(collapseProgress.value, [0, 0.7, 1], [insets.top + 44, insets.top + 20, 0], Extrapolation.CLAMP),
+    maxHeight: interpolate(collapseProgress.value, [0, 0.7, 1], [insets.top + 44, insets.top + 20, 0], Extrapolation.CLAMP),
+    opacity: interpolate(collapseProgress.value, [0, 0.7, 1], [1, 0.3, 0], Extrapolation.CLAMP),
     transform: [
       {
         scale: interpolate(collapseProgress.value, [0, 0.8, 1], [1, 0.97, 0.96], Extrapolation.CLAMP),
@@ -384,17 +304,6 @@ export default function TopBar({
     opacity: interpolate(collapseProgress.value, [0, 0.45, 0.75, 1], [1, 0.72, 0.28, 0], Extrapolation.CLAMP),
   }));
 
-  const collapsedAnimatedStyle = useAnimatedStyle(() => ({
-    transform: [
-      {
-        translateY: interpolate(collapseProgress.value, [0, 1], [26, 0], Extrapolation.CLAMP),
-      },
-      {
-        scale: interpolate(collapseProgress.value, [0, 0.35, 1], [0.96, 0.98, 1], Extrapolation.CLAMP),
-      },
-    ],
-    opacity: interpolate(collapseProgress.value, [0, 0.25, 0.55, 1], [0, 0.32, 0.78, 1], Extrapolation.CLAMP),
-  }));
 
   const progressContainerAnimatedStyle = useAnimatedStyle(() => {
     const baseOpacity = progressShared.value > 0.01 ? 1 : 0;
@@ -419,10 +328,8 @@ export default function TopBar({
       const previous = prev ?? 0;
       if (value > 0.6 && previous <= 0.6) {
         runOnJS(setExpandedHidden)(true);
-        runOnJS(setCollapsedVisible)(true);
       } else if (value < 0.35 && previous >= 0.35) {
         runOnJS(setExpandedHidden)(false);
-        runOnJS(setCollapsedVisible)(false);
       }
     },
     []
@@ -1100,8 +1007,6 @@ export default function TopBar({
 
   // Quick Settings styling moved to QuickSettingsPanel component
 
-  const leftCollapsedIcon = collapsedActionItems.find((action) => action.key === 'notifications');
-  const rightCollapsedIcon = collapsedActionItems.find((action) => action.key === 'settings');
 
   const gradientContent = (
     <View style={{ position: 'relative', zIndex: 100 }}>
@@ -1139,48 +1044,6 @@ export default function TopBar({
           style={expandedAnimatedStyle}
         >
           {ExpandedTopBarContent}
-        </Animated.View>
-      )}
-
-      {collapsedVisible && (
-        <Animated.View
-          style={[
-            collapsedAnimatedStyle,
-            {
-              width: '100%',
-              paddingHorizontal: TOPBAR_MEASUREMENTS.paddingHorizontal + 2,
-              paddingTop: 14,
-              paddingBottom: 4,
-            },
-          ]}
-        >
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-            }}
-          >
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-              {leftCollapsedIcon && (
-                <CollapsedActionButton
-                  icon={leftCollapsedIcon.icon}
-                  onPress={leftCollapsedIcon.onPress}
-                  color={leftCollapsedIcon.destructive ? '#EF4444' : iconPrimaryColor}
-                />
-              )}
-            </View>
-
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-              {rightCollapsedIcon && (
-                <CollapsedActionButton
-                  icon={rightCollapsedIcon.icon}
-                  onPress={rightCollapsedIcon.onPress}
-                  color={rightCollapsedIcon.destructive ? '#EF4444' : iconPrimaryColor}
-                />
-              )}
-            </View>
-          </View>
         </Animated.View>
       )}
 
@@ -1272,46 +1135,6 @@ export default function TopBar({
           ]}
         >
           {ExpandedTopBarContent}
-        </Animated.View>
-      )}
-      {collapsedVisible && (
-        <Animated.View
-          style={[
-            collapsedAnimatedStyle,
-            {
-              width: '100%',
-              paddingHorizontal: TOPBAR_MEASUREMENTS.paddingHorizontal + 2,
-              paddingTop: 6,
-            },
-          ]}
-        >
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-            }}
-          >
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-              {leftCollapsedIcon && (
-                <CollapsedActionButton
-                  icon={leftCollapsedIcon.icon}
-                  onPress={leftCollapsedIcon.onPress}
-                  color={leftCollapsedIcon.destructive ? '#EF4444' : iconPrimaryColor}
-                />
-              )}
-            </View>
-
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-              {rightCollapsedIcon && (
-                <CollapsedActionButton
-                  icon={rightCollapsedIcon.icon}
-                  onPress={rightCollapsedIcon.onPress}
-                  color={rightCollapsedIcon.destructive ? '#EF4444' : iconPrimaryColor}
-                />
-              )}
-            </View>
-          </View>
         </Animated.View>
       )}
       {showProgress && (

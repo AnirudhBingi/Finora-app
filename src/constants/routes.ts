@@ -13,7 +13,7 @@ export const ROUTES = {
   RECEIPT_SCAN: "ReceiptScan",
   SETTLE_UP: "SettleUp",
   EXPENSE_HISTORY: "ExpenseHistory",
-  SMART_INSIGHTS: "SmartInsights",
+  FINANCIAL_HEALTH: "FinancialHealth",
   PERSONAL_FINANCE: "PersonalFinance",
   BUDGET_MANAGER: "BudgetManager",
   GOAL_MANAGER: "GoalManager",
@@ -28,7 +28,7 @@ export const ROUTES = {
   // Chores & rideshare
   CHORE_CREATE: "ChoreCreate",
   CREATE_RIDE: "CreateRide",
-  RIDESHARE_HISTORY: "RideshareHistory",
+  RIDESHARE_HISTORY: "RideHistory",
   RIDE_LOGGER: "RideLogger",
   RIDER_MANAGER: "RiderManager",
 } as const;
