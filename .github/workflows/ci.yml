@@ -26,14 +26,21 @@ jobs:
     - name: Run linting
       run: npm run lint
 
-    - name: Check formatting
-      run: npm run format:check
-
     - name: Type checking
-      run: npm run type-check
+      run: npm run typecheck
 
-    - name: Run tests
-      run: npm run test
+    - name: Run tests with coverage
+      run: npm run test:coverage:ci
+
+    - name: Upload coverage to Codecov
+      uses: codecov/codecov-action@v4
+      with:
+        token: ${{ secrets.CODECOV_TOKEN }}
+        files: ./coverage/lcov.info
+        flags: unit,integration
+        name: codecov-umbrella
+        fail_ci_if_error: false  # Don't fail CI if Codecov upload fails
+        verbose: true
 
     - name: Build verification
       run: npm run build

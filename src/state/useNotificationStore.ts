@@ -1,19 +1,47 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import dataSyncService from '../services/dataSyncService';
+import { notificationOperations } from "../features/notifications/operations";
 
 export interface Notification {
   id: string;
   title: string;
-  message: string;
-  type: 'expense' | 'chore' | 'budget' | 'settlement' | 'reminder' | 'goal' | 'social';
+  /**
+   * Optional short message/body. Some callers use `body` instead; both are
+   * kept for backward compatibility.
+   */
+  message?: string;
+  body?: string;
+  /**
+   * High-level notification type used for routing and filtering.
+   * 
+   * - Core domains: expense/chore/budget/settlement/reminder/goal/social
+   * - Legacy/UX-focused: message/payment/community/listing/system
+   */
+  type:
+    | 'expense'
+    | 'chore'
+    | 'budget'
+    | 'settlement'
+    | 'reminder'
+    | 'goal'
+    | 'social'
+    | 'message'
+    | 'payment'
+    | 'community'
+    | 'listing'
+    | 'system';
   category: string;
   priority: 'low' | 'medium' | 'high';
   createdAt: Date;
   isRead: boolean;
   actionable?: boolean;
+  /**
+   * Structured payload for actions/navigation. Older callers may still use
+   * `data`; keep both to avoid crashes.
+   */
   actionData?: any;
+  data?: any;
   userId: string;
 }
 
@@ -24,6 +52,8 @@ export interface NotificationSettings {
     expenseUpdated: boolean;
     paymentReminder: boolean;
     weeklyReport: boolean;
+    splitRequestReceived: boolean;  // When added to a new split
+    itemAssigned: boolean;          // When items are assigned in item-based split
   };
   chores: {
     choreAssigned: boolean;
@@ -50,6 +80,12 @@ export interface NotificationSettings {
     paymentReceived: boolean;
     paymentRequest: boolean;
     settlementReminder: boolean;
+    reminderSent: boolean;          // When someone sends you a reminder
+    settlementConfirmed: boolean;   // When settlement is confirmed
+  };
+  templates: {
+    templateSaved: boolean;         // When you save a new template
+    templateSuggested: boolean;     // When system suggests a template
   };
   general: {
     sound: boolean;
@@ -59,6 +95,12 @@ export interface NotificationSettings {
       startTime: string;
       endTime: string;
     };
+  };
+  reminders: {
+    defaultReminderHours: number;  // Default hours before due date (e.g., 24)
+    defaultSnoozeHours: number;    // Default snooze duration (e.g., 24)
+    autoRemind: boolean;            // Auto-remind if not paid
+    maxReminders: number;           // Max reminders per payment (e.g., 3)
   };
 }
 
@@ -89,7 +131,9 @@ const defaultSettings: NotificationSettings = {
     newExpense: true,
     expenseUpdated: true,
     paymentReminder: true,
-    weeklyReport: false
+    weeklyReport: false,
+    splitRequestReceived: true,
+    itemAssigned: true
   },
   chores: {
     choreAssigned: true,
@@ -115,7 +159,13 @@ const defaultSettings: NotificationSettings = {
   settlements: {
     paymentReceived: true,
     paymentRequest: true,
-    settlementReminder: true
+    settlementReminder: true,
+    reminderSent: true,
+    settlementConfirmed: true
+  },
+  templates: {
+    templateSaved: false,
+    templateSuggested: true
   },
   general: {
     sound: true,
@@ -125,6 +175,12 @@ const defaultSettings: NotificationSettings = {
       startTime: '22:00',
       endTime: '08:00'
     }
+  },
+  reminders: {
+    defaultReminderHours: 24,  // Remind 24 hours before due
+    defaultSnoozeHours: 24,     // Snooze for 24 hours
+    autoRemind: true,          // Auto-remind if not paid
+    maxReminders: 3             // Max 3 reminders per payment
   }
 };
 
@@ -135,6 +191,23 @@ export const useNotificationStore = create<NotificationState>()(
       settings: defaultSettings,
       
       addNotification: async (notificationData) => {
+        // ✅ FIXED: Ensure userId is present before creating notification
+        if (!notificationData.userId) {
+          // Try to get userId from auth store if not provided
+          try {
+            const { getCurrentUserId } = await import('../utils/authUtils');
+            const userId = getCurrentUserId();
+            if (!userId) {
+              console.warn('⚠️ Cannot create notification: userId is missing');
+              return;
+            }
+            notificationData.userId = userId;
+          } catch (error) {
+            console.warn('⚠️ Cannot create notification: failed to get userId', error);
+            return;
+          }
+        }
+
         const tempNotification = {
           ...notificationData,
           id: Date.now().toString(), // Temporary ID for optimistic update
@@ -150,7 +223,7 @@ export const useNotificationStore = create<NotificationState>()(
         
         try {
           // Create notification in Firebase and get the generated ID
-          await dataSyncService.createNotification(tempNotification);
+          await notificationOperations.createNotification(tempNotification);
           
           // Note: Notifications typically don't need ID sync since they're not updated after creation
           // But we could update the ID if needed for consistency
@@ -174,9 +247,13 @@ export const useNotificationStore = create<NotificationState>()(
       
       deleteNotification: async (notificationId) => {
         const prevNotifications = get().notifications;
+        const target = prevNotifications.find(n => n.id === notificationId);
         set((state) => ({ notifications: state.notifications.filter(n => n.id !== notificationId) }));
         try {
-          await dataSyncService.deleteNotification(notificationId);
+          if (!target?.userId) {
+            throw new Error("deleteNotification requires userId");
+          }
+          await notificationOperations.deleteNotification(notificationId, target.userId);
         } catch (error) {
           set({ notifications: prevNotifications });
           console.error('Failed to delete notification:', error);
@@ -187,7 +264,7 @@ export const useNotificationStore = create<NotificationState>()(
         const prevNotifications = get().notifications;
         set((state) => ({ notifications: state.notifications.filter(n => n.userId !== userId) }));
         try {
-          await dataSyncService.clearUserNotifications(userId);
+          await notificationOperations.clearUserNotifications(userId);
         } catch (error) {
           set({ notifications: prevNotifications });
           console.error('Failed to clear notifications:', error);
@@ -201,7 +278,7 @@ export const useNotificationStore = create<NotificationState>()(
       updateCategorySettings: (category, updates) => set((state) => ({
         settings: {
           ...state.settings,
-          [category]: { ...state.settings[category], ...updates }
+          [category]: { ...((state.settings as any)[category] || {}), ...(updates as any) }
         }
       })),
       
@@ -230,6 +307,11 @@ export const useNotificationStore = create<NotificationState>()(
             return settings.goals[category as keyof typeof settings.goals] ?? true;
           case 'settlement':
             return settings.settlements[category as keyof typeof settings.settlements] ?? true;
+          case 'reminder':
+            // Reminders use a different settings structure (reminders object)
+            // For now, check if reminders are enabled in general settings
+            // Category-specific reminder settings can be added later if needed
+            return settings.reminders?.autoRemind ?? true;
           default:
             return true;
         }

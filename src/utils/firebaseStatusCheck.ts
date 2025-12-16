@@ -1,4 +1,5 @@
-import { getAuthInstance, db } from '../services/firebase';
+import { getAuth, getFirestore } from '../lib/firebase';
+import { getCurrentUserId } from './authUtils';
 import { collection, addDoc, getDocs, deleteDoc, doc } from 'firebase/firestore';
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, deleteUser } from 'firebase/auth';
 
@@ -25,6 +26,8 @@ export interface FirebaseStatus {
 export async function checkFirebaseStatus(): Promise<FirebaseStatus> {
   console.log('🔍 Running comprehensive Firebase status check...');
   
+  const auth = getAuth();
+  const db = getFirestore();
   const status: FirebaseStatus = {
     auth: {
       initialized: false,
@@ -45,9 +48,9 @@ export async function checkFirebaseStatus(): Promise<FirebaseStatus> {
 
   // Test Firebase Auth
   try {
-    const auth = getAuthInstance();
+    // auth is already imported from ../lib/firebase
     status.auth.initialized = !!auth;
-    status.auth.currentUser = auth.currentUser?.email || null;
+    status.auth.currentUser = getCurrentUserId();
     
     console.log('🔐 Testing Firebase Auth...');
     
@@ -67,8 +70,8 @@ export async function checkFirebaseStatus(): Promise<FirebaseStatus> {
       console.log('✅ Auth: Sign in works');
       
       // Cleanup test user
-      if (auth.currentUser) {
-        await deleteUser(auth.currentUser);
+      if (getCurrentUserId()) {
+        if (auth.currentUser) await deleteUser(auth.currentUser);
         console.log('🧹 Auth: Test user cleaned up');
       }
     } catch (authError: any) {
@@ -96,13 +99,13 @@ export async function checkFirebaseStatus(): Promise<FirebaseStatus> {
     }
     
     // Test write (requires auth)
-    const auth = getAuthInstance();
-    if (auth.currentUser) {
+    // auth is already imported from ../lib/firebase
+    if (getCurrentUserId()) {
       try {
         const testDoc = await addDoc(collection(db, 'test'), {
           message: 'Firebase test',
           timestamp: new Date(),
-          userId: auth.currentUser.uid
+          userId: getCurrentUserId()
         });
         status.firestore.canWrite = true;
         console.log('✅ Firestore: Write works');

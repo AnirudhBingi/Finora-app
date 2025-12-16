@@ -1,170 +1,109 @@
-import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { authService, AuthState, AuthResult } from '../services/authService';
-import { User } from '../types';
+/**
+ * ✅ REFACTORED: Modular Authentication Store
+ * 
+ * This store has been broken down into smaller, focused modules:
+ * - Core Authentication (signIn, signUp, signOut, resetPassword, completeOnboarding)
+ * - Enhanced Authentication (auto-login, credentials management)
+ * - User Management (profile updates, user data)
+ * - Biometric Authentication (6 methods)
+ * - Two-Factor Authentication (7 methods)
+ * - Utility Functions (3 simple getters)
+ */
 
-interface AuthStoreState extends AuthState {
-  // Actions
-  signIn: (email: string, password: string) => Promise<AuthResult>;
-  signUp: (email: string, password: string, name: string) => Promise<AuthResult>;
-  signOut: () => Promise<void>;
-  signInAsGuest: () => Promise<AuthResult>;
-  resetPassword: (email: string) => Promise<AuthResult>;
-  completeOnboarding: () => Promise<void>;
-  
-  // Utility methods
-  getCurrentUser: () => User | null;
-  isUserAuthenticated: () => boolean;
-  hasCompletedOnboarding: () => boolean;
+import { create } from 'zustand';
+// ✅ FIXED: Direct imports instead of barrel export
+import { profileService, type AuthState } from '../services/facade/profileService';
+import type { User } from '../types/user';
+import { createCoreAuthActions, CoreAuthActions } from './auth/coreAuth';
+import { createEnhancedAuthActions, EnhancedAuthActions } from './auth/enhancedAuth';
+import { createUserManagementActions, UserManagementActions } from './auth/userManagement';
+import { createBiometricAuthActions, BiometricAuthActions } from './auth/biometricAuth';
+import { createTwoFactorAuthActions, TwoFactorAuthActions } from './auth/twoFactorAuth';
+import { createAuthUtils, AuthUtils } from './auth/authUtils';
+
+const authService = profileService.auth;
+
+interface AuthStoreState extends AuthState, CoreAuthActions, EnhancedAuthActions, UserManagementActions, BiometricAuthActions, TwoFactorAuthActions, AuthUtils {
+  updateCurrentUser: (updates: Partial<User>) => Promise<void>;
 }
 
-export const useAuthStore = create<AuthStoreState>()(
-  persist(
-    (set, get) => ({
-      // Initial state
-      isAuthenticated: false,
-      currentUser: null,
-      isLoading: false,
-      onboardingCompleted: false,
+export const useAuthStore = create<AuthStoreState>((set, get) => ({
+  // Initial state
+  isAuthenticated: false,
+  currentUser: null,
+  isLoading: false,
+  // Tri-state: null until known to avoid onboarding flash for returning users
+  onboardingCompleted: null as unknown as boolean,
+  biometricSupported: false,
+  biometricEnabled: false,
+  rememberMeEnabled: false,
+  // Internal: first auth hydration completed
+  // Consumers can gate UI on this to avoid onboarding flash
+  // (not exported via types to keep external API clean)
+  authReady: false as unknown as boolean,
 
-      // Actions
-      signIn: async (email: string, password: string) => {
-        set({ isLoading: true });
-        try {
-          const result = await authService.signIn(email, password);
-          if (result.success && result.user) {
-            set({
-              isAuthenticated: true,
-              currentUser: result.user,
-              isLoading: false
-            });
-          }
-          return result;
-        } catch (error) {
-          set({ isLoading: false });
-          return {
-            success: false,
-            error: error instanceof Error ? error.message : 'Sign in failed'
-          };
-        }
-      },
+  // Core Authentication Actions
+  ...createCoreAuthActions(set, get),
 
-      signUp: async (email: string, password: string, name: string) => {
-        set({ isLoading: true });
-        try {
-          const result = await authService.signUp(email, password, name);
-          if (result.success && result.user) {
-            set({
-              isAuthenticated: true,
-              currentUser: result.user,
-              isLoading: false
-            });
-          }
-          return result;
-        } catch (error) {
-          set({ isLoading: false });
-          return {
-            success: false,
-            error: error instanceof Error ? error.message : 'Sign up failed'
-          };
-        }
-      },
+  // Enhanced Authentication Actions
+  ...createEnhancedAuthActions(set, get),
 
-      signOut: async () => {
-        set({ isLoading: true });
-        try {
-          await authService.signOut();
-          set({
-            isAuthenticated: false,
-            currentUser: null,
-            isLoading: false
-          });
-        } catch (error) {
-          set({ isLoading: false });
-          throw error;
-        }
-      },
+  // User Management Actions
+  ...createUserManagementActions(set, get),
 
-      signInAsGuest: async () => {
-        set({ isLoading: true });
-        try {
-          const result = await authService.signInAsGuest();
-          if (result.success && result.user) {
-            set({
-              isAuthenticated: true,
-              currentUser: result.user,
-              isLoading: false
-            });
-          }
-          return result;
-        } catch (error) {
-          set({ isLoading: false });
-          return {
-            success: false,
-            error: error instanceof Error ? error.message : 'Guest sign in failed'
-          };
-        }
-      },
+  // Biometric Authentication Actions
+  ...createBiometricAuthActions(set, get),
 
-      resetPassword: async (email: string) => {
-        set({ isLoading: true });
-        try {
-          const result = await authService.resetPassword(email);
-          set({ isLoading: false });
-          return result;
-        } catch (error) {
-          set({ isLoading: false });
-          return {
-            success: false,
-            error: error instanceof Error ? error.message : 'Password reset failed'
-          };
-        }
-      },
+  // Two-Factor Authentication Actions
+  ...createTwoFactorAuthActions(set, get),
 
-      completeOnboarding: async () => {
-        try {
-          await authService.completeOnboarding();
-          set({ onboardingCompleted: true });
-        } catch (error) {
-          console.error('Failed to complete onboarding:', error);
-          throw error;
-        }
-      },
+  // Utility Functions
+  ...createAuthUtils(get),
 
-      // Utility methods
-      getCurrentUser: () => get().currentUser,
-      isUserAuthenticated: () => get().isAuthenticated,
-      hasCompletedOnboarding: () => get().onboardingCompleted,
-    }),
-    {
-      name: 'auth-storage',
-      storage: {
-        getItem: async (name) => {
-          const value = await AsyncStorage.getItem(name);
-          return value ? JSON.parse(value) : null;
-        },
-        setItem: async (name, value) => {
-          await AsyncStorage.setItem(name, JSON.stringify(value));
-        },
-        removeItem: async (name) => {
-          await AsyncStorage.removeItem(name);
-        },
-      },
-      // Only persist non-sensitive data
-      partialize: (state) => ({
-        onboardingCompleted: state.onboardingCompleted,
-      } as Partial<AuthStoreState>),
+  updateCurrentUser: async (updates) => {
+    const current = get().currentUser;
+    if (!current) return;
+    const updatedUser = { ...current, ...updates, updatedAt: new Date() };
+    set({ currentUser: updatedUser });
+    try {
+      await profileService.auth.updateUserProfile(current.id, updates);
+    } catch (error) {
+      console.warn('⚠️ Failed to persist user update:', error);
     }
-  )
-);
+  },
+}));
 
-// Initialize auth state listener
+// Set up auth state change listener with cross-store synchronization
 authService.onAuthStateChanged((authState) => {
+  const newUser = authState.currentUser;
+  
+  // Update useAuthStore
   useAuthStore.setState({
     isAuthenticated: authState.isAuthenticated,
-    currentUser: authState.currentUser,
-    isLoading: authState.isLoading,
-    onboardingCompleted: authState.onboardingCompleted,
+    currentUser: newUser,
+    // Keep null until we have a definitive boolean from auth
+    onboardingCompleted: (authState.onboardingCompleted as any) ?? (null as any),
+    // Ensure isLoading is synced from authState (should be false after auth completes)
+    isLoading: authState.isLoading ?? false,
+    // mark first hydration complete
+    // @ts-ignore - internal flag not in public interface
+    authReady: true
   });
+
+  // ✅ MIGRATED: Only sync to useProfileStore (useUserStore removed)
+  if (newUser) {
+    // Sync to useProfileStore (lazy import to avoid circular dependencies)
+    try {
+      const { useProfileStore } = require('./stores/useProfileStore');
+      useProfileStore.getState().setCurrentUser?.(newUser);
+    } catch (e) {
+      // Store might not be available yet, continue
+    }
+  } else {
+    // Clear user from all stores on sign out
+    try {
+      const { useProfileStore } = require('./stores/useProfileStore');
+      useProfileStore.getState().setCurrentUser?.(null);
+    } catch (e) {}
+  }
 });

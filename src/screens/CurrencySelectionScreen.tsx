@@ -2,7 +2,12 @@ import React, { useState } from 'react';
 import { View, Text, ScrollView, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
-import { useUserStore } from '../state/useUserStore';
+import { useProfileStore } from '../state/stores/useProfileStore';
+import { useTheme } from '../context/ThemeContext';
+import { LinearGradient } from 'expo-linear-gradient';
+import TopBar from '../components/TopBar';
+import Animated, { FadeInUp } from 'react-native-reanimated';
+import type { CurrencySelectionScreenNavigationProp } from '../types/navigation';
 
 interface Currency {
   code: string;
@@ -36,11 +41,22 @@ const CURRENCIES: Currency[] = [
 ];
 
 export default function CurrencySelectionScreen() {
-  const navigation = useNavigation();
-  const { settings } = useUserStore();
-  const isDark = settings.theme === 'dark';
+  const navigation = useNavigation<CurrencySelectionScreenNavigationProp>();
+  const { colors } = useTheme();
+  const { settings } = useProfileStore();
   
   const [selectedMode, setSelectedMode] = useState<'local' | 'home'>('local');
+  const [expandedSections, setExpandedSections] = useState({
+    mode: true,
+    currencies: true
+  });
+
+  const toggleSection = (section: keyof typeof expandedSections) => {
+    setExpandedSections(prev => ({
+      ...prev,
+      [section]: !prev[section]
+    }));
+  };
 
   const handleCurrencySelect = (currency: Currency) => {
     // Navigate to personal finance with selected currency and mode
@@ -50,199 +66,256 @@ export default function CurrencySelectionScreen() {
     });
   };
 
-  return (
-    <View style={{ flex: 1, backgroundColor: isDark ? '#111827' : '#F3F4F6' }}>
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 20 }}>
-        
-        {/* Header */}
-        <View style={{ marginBottom: 24 }}>
-          <Text style={{ 
-            fontSize: 28, 
-            fontWeight: 'bold', 
-            color: isDark ? '#FFFFFF' : '#111827',
-            marginBottom: 8
+  const CollapsibleSectionHeader = ({
+    title,
+    subtitle,
+    icon,
+    isExpanded,
+    onToggle,
+    color = colors.primary,
+    style
+  }: {
+    title: string;
+    subtitle: string;
+    icon: keyof typeof Ionicons.glyphMap;
+    isExpanded: boolean;
+    onToggle: () => void;
+    color?: string;
+    style?: object;
+  }) => (
+    <Pressable onPress={onToggle} style={[{ marginHorizontal: 16, marginBottom: 16 }, style]}>
+      <View style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        padding: 16,
+        backgroundColor: color,
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: color,
+      }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+          <View style={{
+            width: 32,
+            height: 32,
+            borderRadius: 16,
+            backgroundColor: 'rgba(255,255,255,0.2)',
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginRight: 12,
           }}>
-            💰 Personal Finance
-          </Text>
-          <Text style={{ 
-            fontSize: 16, 
-            color: isDark ? '#9CA3AF' : '#6B7280'
-          }}>
-            Choose your location and currency
-          </Text>
-        </View>
-
-        {/* Mode Selection */}
-        <View style={{ 
-          backgroundColor: isDark ? '#1F2937' : '#FFFFFF',
-          borderRadius: 16,
-          padding: 20,
-          marginBottom: 20,
-          shadowColor: '#000',
-          shadowOffset: { width: 0, height: 2 },
-          shadowOpacity: 0.1,
-          shadowRadius: 8,
-          elevation: 3
-        }}>
-          <Text style={{ 
-            fontSize: 18, 
-            fontWeight: '600', 
-            color: isDark ? '#FFFFFF' : '#111827',
-            marginBottom: 16
-          }}>
-            Select Finance Mode
-          </Text>
-          
-          <View style={{ flexDirection: 'row', gap: 12 }}>
-            <Pressable
-              onPress={() => setSelectedMode('local')}
-              style={{
-                flex: 1,
-                padding: 20,
-                borderRadius: 12,
-                borderWidth: 2,
-                borderColor: selectedMode === 'local' ? '#3B82F6' : '#E5E7EB',
-                backgroundColor: selectedMode === 'local' ? '#EBF5FF' : 'transparent',
-                alignItems: 'center'
-              }}
-            >
-              <Ionicons 
-                name="location" 
-                size={32} 
-                color={selectedMode === 'local' ? '#3B82F6' : '#6B7280'} 
-              />
-              <Text style={{
-                marginTop: 12,
-                fontSize: 16,
-                fontWeight: '600',
-                color: selectedMode === 'local' ? '#3B82F6' : '#6B7280',
-                textAlign: 'center'
-              }}>
-                🏠 Local Expenses
-              </Text>
-              <Text style={{
-                marginTop: 4,
-                fontSize: 12,
-                color: '#6B7280',
-                textAlign: 'center'
-              }}>
-                Where you live now
-              </Text>
-            </Pressable>
-            
-            <Pressable
-              onPress={() => setSelectedMode('home')}
-              style={{
-                flex: 1,
-                padding: 20,
-                borderRadius: 12,
-                borderWidth: 2,
-                borderColor: selectedMode === 'home' ? '#10B981' : '#E5E7EB',
-                backgroundColor: selectedMode === 'home' ? '#ECFDF5' : 'transparent',
-                alignItems: 'center'
-              }}
-            >
-              <Ionicons 
-                name="home" 
-                size={32} 
-                color={selectedMode === 'home' ? '#10B981' : '#6B7280'} 
-              />
-              <Text style={{
-                marginTop: 12,
-                fontSize: 16,
-                fontWeight: '600',
-                color: selectedMode === 'home' ? '#10B981' : '#6B7280',
-                textAlign: 'center'
-              }}>
-                🏡 Home Country
-              </Text>
-              <Text style={{
-                marginTop: 4,
-                fontSize: 12,
-                color: '#6B7280',
-                textAlign: 'center'
-              }}>
-                Your original country
-              </Text>
-            </Pressable>
+            <Ionicons name={icon} size={18} color="white" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={{
+              fontWeight: '600',
+              fontSize: 16,
+              color: 'white'
+            }}>
+              {title}
+            </Text>
+            <Text style={{
+              fontSize: 14,
+              marginTop: 2,
+              color: 'rgba(255,255,255,0.8)'
+            }}>
+              {subtitle}
+            </Text>
           </View>
         </View>
+        <Ionicons
+          name={isExpanded ? "chevron-up" : "chevron-down"}
+          size={20}
+          color="white"
+        />
+      </View>
+    </Pressable>
+  );
+
+  return (
+    <View style={{ 
+      flex: 1, 
+      backgroundColor: colors.background
+    }}>
+      <TopBar
+        variant="screen"
+        title="💰 Personal Finance"
+        subtitle="Choose your location and currency"
+      />
+
+      <ScrollView 
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingBottom: 100, paddingHorizontal: 16, paddingTop: 24 }}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Mode Selection */}
+        <Animated.View entering={FadeInUp} style={{ marginTop: 0 }}>
+          <CollapsibleSectionHeader
+            title="Select Finance Mode"
+            subtitle="Choose between local or home country expenses"
+            icon="location"
+            isExpanded={expandedSections.mode}
+            onToggle={() => toggleSection('mode')}
+            color="#3B82F6"
+          />
+          
+          {expandedSections.mode && (
+            <View style={{
+              backgroundColor: colors.surface,
+              borderRadius: 16,
+              marginHorizontal: 16,
+              padding: 16,
+              marginBottom: 16,
+            }}>
+              <View style={{ flexDirection: 'row', gap: 12 }}>
+                <Pressable
+                  onPress={() => setSelectedMode('local')}
+                  style={{
+                    flex: 1,
+                    padding: 20,
+                    borderRadius: 12,
+                    borderWidth: 2,
+                    borderColor: selectedMode === 'local' ? colors.primary : colors.border,
+                    backgroundColor: selectedMode === 'local' ? colors.primary + '20' : colors.surfaceVariant,
+                    alignItems: 'center'
+                  }}
+                >
+                  <Ionicons 
+                    name="location" 
+                    size={32} 
+                    color={selectedMode === 'local' ? colors.primary : colors.textSecondary} 
+                  />
+                  <Text style={{
+                    marginTop: 12,
+                    fontSize: 16,
+                    fontWeight: '600',
+                    color: selectedMode === 'local' ? colors.primary : colors.textSecondary,
+                    textAlign: 'center'
+                  }}>
+                    🏠 Local Expenses
+                  </Text>
+                  <Text style={{
+                    marginTop: 4,
+                    fontSize: 12,
+                    color: colors.textTertiary,
+                    textAlign: 'center'
+                  }}>
+                    Where you live now
+                  </Text>
+                </Pressable>
+                
+                <Pressable
+                  onPress={() => setSelectedMode('home')}
+                  style={{
+                    flex: 1,
+                    padding: 20,
+                    borderRadius: 12,
+                    borderWidth: 2,
+                    borderColor: selectedMode === 'home' ? '#10B981' : colors.border,
+                    backgroundColor: selectedMode === 'home' ? '#10B981' + '20' : colors.surfaceVariant,
+                    alignItems: 'center'
+                  }}
+                >
+                  <Ionicons 
+                    name="home" 
+                    size={32} 
+                    color={selectedMode === 'home' ? '#10B981' : colors.textSecondary} 
+                  />
+                  <Text style={{
+                    marginTop: 12,
+                    fontSize: 16,
+                    fontWeight: '600',
+                    color: selectedMode === 'home' ? '#10B981' : colors.textSecondary,
+                    textAlign: 'center'
+                  }}>
+                    🏡 Home Country
+                  </Text>
+                  <Text style={{
+                    marginTop: 4,
+                    fontSize: 12,
+                    color: colors.textTertiary,
+                    textAlign: 'center'
+                  }}>
+                    Your original country
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          )}
+        </Animated.View>
 
         {/* Currency Selection */}
-        <View style={{ 
-          backgroundColor: isDark ? '#1F2937' : '#FFFFFF',
-          borderRadius: 16,
-          padding: 20,
-          marginBottom: 20,
-          shadowColor: '#000',
-          shadowOffset: { width: 0, height: 2 },
-          shadowOpacity: 0.1,
-          shadowRadius: 8,
-          elevation: 3
-        }}>
-          <Text style={{ 
-            fontSize: 18, 
-            fontWeight: '600', 
-            color: isDark ? '#FFFFFF' : '#111827',
-            marginBottom: 16
-          }}>
-            Choose Currency for {selectedMode === 'local' ? 'Local' : 'Home Country'} Finances
-          </Text>
+        <Animated.View entering={FadeInUp}>
+          <CollapsibleSectionHeader
+            title="Choose Currency"
+            subtitle={`${CURRENCIES.length} currencies available for ${selectedMode === 'local' ? 'local' : 'home country'} finances`}
+            icon="card"
+            isExpanded={expandedSections.currencies}
+            onToggle={() => toggleSection('currencies')}
+            color="#10B981"
+          />
           
-          {CURRENCIES.map(currency => (
-            <Pressable
-              key={currency.code}
-              onPress={() => handleCurrencySelect(currency)}
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                padding: 16,
-                borderRadius: 12,
-                marginBottom: 8,
-                backgroundColor: isDark ? '#374151' : '#F9FAFB',
-                borderWidth: 1,
-                borderColor: '#E5E7EB'
-              }}
-            >
-              <Text style={{ fontSize: 24, marginRight: 12 }}>
-                {currency.flag}
-              </Text>
-              <View style={{ flex: 1 }}>
-                <Text style={{ 
-                  fontSize: 16, 
-                  fontWeight: '600',
-                  color: isDark ? '#FFFFFF' : '#111827' 
-                }}>
-                  {currency.name}
-                </Text>
-                <Text style={{ 
-                  fontSize: 12, 
-                  color: isDark ? '#9CA3AF' : '#6B7280'
-                }}>
-                  {currency.region} • {currency.code}
-                </Text>
-              </View>
-              <View style={{ alignItems: 'flex-end' }}>
-                <Text style={{ 
-                  fontSize: 18, 
-                  fontWeight: 'bold',
-                  color: selectedMode === 'local' ? '#3B82F6' : '#10B981'
-                }}>
-                  {currency.symbol}
-                </Text>
-                <Text style={{ 
-                  fontSize: 10, 
-                  color: '#6B7280'
-                }}>
-                  {currency.code}
-                </Text>
-              </View>
-            </Pressable>
-          ))}
-        </View>
-
-        {/* Bottom spacing */}
-        <View style={{ height: 20 }} />
+          {expandedSections.currencies && (
+            <View style={{
+              backgroundColor: colors.surface,
+              borderRadius: 16,
+              marginHorizontal: 16,
+              padding: 16,
+              marginBottom: 16,
+            }}>
+              {CURRENCIES.map(currency => (
+                <Pressable
+                  key={currency.code}
+                  onPress={() => handleCurrencySelect(currency)}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    padding: 16,
+                    borderRadius: 12,
+                    marginBottom: 8,
+                    backgroundColor: colors.surfaceVariant,
+                    borderWidth: 1,
+                    borderColor: colors.border
+                  }}
+                >
+                  <Text style={{ fontSize: 24, marginRight: 12 }}>
+                    {currency.flag}
+                  </Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ 
+                      fontSize: 16, 
+                      fontWeight: '600',
+                      color: colors.textPrimary 
+                    }}>
+                      {currency.name}
+                    </Text>
+                    <Text style={{ 
+                      fontSize: 12, 
+                      color: colors.textSecondary
+                    }}>
+                      {currency.region} • {currency.code}
+                    </Text>
+                  </View>
+                  <View style={{ alignItems: 'flex-end' }}>
+                    <Text style={{ 
+                      fontSize: 18, 
+                      fontWeight: 'bold',
+                      color: selectedMode === 'local' ? colors.primary : '#10B981'
+                    }}>
+                      {currency.symbol}
+                    </Text>
+                    <Text style={{ 
+                      fontSize: 10, 
+                      color: colors.textTertiary
+                    }}>
+                      {currency.code}
+                    </Text>
+                  </View>
+                </Pressable>
+              ))}
+            </View>
+          )}
+        </Animated.View>
       </ScrollView>
     </View>
   );

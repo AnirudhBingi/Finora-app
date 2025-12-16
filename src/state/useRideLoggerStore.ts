@@ -1,7 +1,9 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import dataSyncService from '../services/dataSyncService';
+import { rideshareService } from '../services/facade/rideshareService';
+import { listenerManager } from './managers/ListenerManager';
+import { useAuthStore } from './useAuthStore';
 
 export interface FavoriteRider {
   id: string;
@@ -14,6 +16,7 @@ export interface FavoriteRider {
   totalEarnings: number;
   createdAt: Date;
   avatar?: string;
+  ownerId?: string;
 }
 
 export interface ActiveRide {
@@ -26,6 +29,7 @@ export interface ActiveRide {
   };
   rate: number;
   rateType: 'per_mile';
+  ownerId?: string;
 }
 
 export interface RideHistory {
@@ -48,6 +52,7 @@ export interface RideHistory {
   };
   date: Date;
   notes?: string;
+  ownerId?: string;
 }
 
 export interface RiderSettings {
@@ -68,12 +73,19 @@ export interface RideStats {
   thisMonthEarnings: number;
 }
 
+interface RideSyncError {
+  message: string;
+  context?: string;
+  timestamp: number;
+}
+
 interface RideLoggerState {
   favoriteRiders: FavoriteRider[];
   activeRides: ActiveRide[];
   rideHistory: RideHistory[];
   riderSettings: RiderSettings;
   loading: boolean;
+  syncError: RideSyncError | null;
   
   // Actions
   addFavoriteRider: (rider: FavoriteRider) => void;
@@ -95,7 +107,15 @@ interface RideLoggerState {
   logFixedRateRide: (riderId: string) => void;
   getMostUsedRiders: () => FavoriteRider[];
   getRecentRides: (limit?: number) => RideHistory[];
+  
+  // Real-time sync
+  subscribeToRealtimeRides: (userId: string) => () => void;
+  stopRealtimeRides: () => void;
+  clearSyncError: () => void;
 }
+
+const rideRealtimeBuckets = new Map<string, any[]>();
+let rideRealtimeUnsubscribers: Array<() => void> = [];
 
 const defaultSettings: RiderSettings = {
   defaultRate: 0.50,
@@ -107,23 +127,117 @@ const defaultSettings: RiderSettings = {
 
 export const useRideLoggerStore = create<RideLoggerState>()(
   persist(
-    (set, get) => ({
+    (set, get) => {
+      const formatUnknownError = (error: unknown): string => {
+        if (error instanceof Error) {
+          return error.message;
+        }
+        if (typeof error === 'string') {
+          return error;
+        }
+        return 'An unexpected ride sync error occurred';
+      };
+
+      const applyRideBuckets = () => {
+        const currentState = get();
+        set({
+          favoriteRiders: rideRealtimeBuckets.get('favorites') ?? currentState.favoriteRiders,
+          activeRides: rideRealtimeBuckets.get('active') ?? currentState.activeRides,
+          rideHistory: rideRealtimeBuckets.get('history') ?? currentState.rideHistory,
+          loading: false,
+        });
+      };
+
+      const reportSyncError = (context: string, error: unknown) => {
+        const message = formatUnknownError(error);
+        console.error(`[RideLogger] ${context} failed:`, error);
+        set({
+          loading: false,
+          syncError: {
+            message,
+            context,
+            timestamp: Date.now(),
+          },
+        });
+      };
+
+      const updateRideBucket = (bucketKey: string, items: any[]) => {
+        rideRealtimeBuckets.set(bucketKey, items);
+        applyRideBuckets();
+      };
+
+      const removeRideBucket = (bucketKey: string) => {
+        if (rideRealtimeBuckets.delete(bucketKey)) {
+          applyRideBuckets();
+        }
+      };
+
+      const cleanupRealtimeRides = () => {
+        rideRealtimeUnsubscribers.forEach((unsub) => unsub());
+        rideRealtimeUnsubscribers = [];
+        rideRealtimeBuckets.clear();
+      };
+
+      const subscribeWithManager = (
+        listenerKey: string,
+        bucketKey: string,
+        registerFn: () => (() => void) | void,
+        context: string = bucketKey
+      ) => {
+        let sourceUnsubscribe: (() => void) | void;
+        try {
+          sourceUnsubscribe = registerFn();
+        } catch (error) {
+          reportSyncError(`${context}:subscribe`, error);
+          return;
+        }
+        const unsubscribe = listenerManager.subscribe(
+          listenerKey,
+          (items: any[]) => {
+            updateRideBucket(bucketKey, items);
+          },
+          {
+            debounce: true,
+            debounceDelay: 250,
+            priority: 'important',
+          }
+        );
+        rideRealtimeUnsubscribers.push(() => {
+          unsubscribe();
+          if (typeof sourceUnsubscribe === 'function') {
+            sourceUnsubscribe();
+          }
+          removeRideBucket(bucketKey);
+        });
+      };
+
+      return {
       favoriteRiders: [],
       activeRides: [],
       rideHistory: [],
       riderSettings: defaultSettings,
       loading: false,
+      syncError: null,
       
       addFavoriteRider: async (rider) => {
-        set((state) => ({ favoriteRiders: [...state.favoriteRiders, rider], loading: true }));
+        const currentUser = useAuthStore.getState().getCurrentUser();
+        if (!currentUser?.id) {
+          console.warn('⚠️ Cannot add favorite rider without authenticated user');
+          return;
+        }
+        const riderWithOwner: FavoriteRider = {
+          ...rider,
+          ownerId: rider.ownerId || currentUser.id,
+        };
+        set((state) => ({ favoriteRiders: [...state.favoriteRiders, riderWithOwner], loading: true }));
         try {
           // Create rider in Firebase and get the generated ID
-          const firebaseId = await dataSyncService.createFavoriteRider(rider);
+          const firebaseId = await rideshareService.favorites.create(riderWithOwner);
           
           // Update the rider with the Firebase-generated ID
           set((state) => ({
             favoriteRiders: state.favoriteRiders.map(r => 
-              r.id === rider.id ? { ...r, id: firebaseId } : r
+              r.id === rider.id ? { ...r, id: firebaseId, ownerId: riderWithOwner.ownerId } : r
             ),
             loading: false
           }));
@@ -132,7 +246,7 @@ export const useRideLoggerStore = create<RideLoggerState>()(
             favoriteRiders: state.favoriteRiders.filter(r => r.id !== rider.id),
             loading: false 
           }));
-          console.error('Failed to add favorite rider:', error);
+          reportSyncError('addFavoriteRider', error);
         }
       },
       
@@ -143,11 +257,11 @@ export const useRideLoggerStore = create<RideLoggerState>()(
           loading: true 
         }));
         try {
-          await dataSyncService.deleteFavoriteRider(riderId);
+          await rideshareService.favorites.delete(riderId);
           set((state) => ({ loading: false }));
         } catch (error) {
           set({ favoriteRiders: prevRiders, loading: false });
-          console.error('Failed to remove favorite rider:', error);
+          reportSyncError('removeFavoriteRider', error);
         }
       },
       
@@ -160,18 +274,24 @@ export const useRideLoggerStore = create<RideLoggerState>()(
           loading: true
         }));
         try {
-          await dataSyncService.updateFavoriteRider(riderId, updates);
+          await rideshareService.favorites.update(riderId, updates);
           set((state) => ({ loading: false }));
         } catch (error) {
           set({ favoriteRiders: prevRiders, loading: false });
-          console.error('Failed to update favorite rider:', error);
+          reportSyncError('updateFavoriteRider', error);
         }
       },
       
       startRide: async (riderId, rideData) => {
+        const currentUser = useAuthStore.getState().getCurrentUser();
+        if (!currentUser?.id) {
+          console.warn('⚠️ Cannot start ride without authenticated user');
+          return;
+        }
         const tempRide: ActiveRide = {
           id: Date.now().toString(), // Temporary ID for optimistic update
           riderId,
+          ownerId: currentUser.id,
           ...rideData
         };
         
@@ -182,7 +302,7 @@ export const useRideLoggerStore = create<RideLoggerState>()(
         
         try {
           // Create ride in Firebase and get the generated ID
-          const firebaseId = await dataSyncService.createActiveRide(tempRide);
+          const firebaseId = await rideshareService.activeRides.create(tempRide);
           
           // Update the ride with the Firebase-generated ID
           set((state) => ({
@@ -196,7 +316,7 @@ export const useRideLoggerStore = create<RideLoggerState>()(
             activeRides: state.activeRides.filter(r => r.id !== tempRide.id),
             loading: false 
           }));
-          console.error('Failed to start ride:', error);
+          reportSyncError('startRide', error);
         }
       },
       
@@ -207,6 +327,7 @@ export const useRideLoggerStore = create<RideLoggerState>()(
         
         const rider = state.favoriteRiders.find(r => r.id === ride.riderId);
         if (!rider) return;
+        const currentUser = useAuthStore.getState().getCurrentUser();
         
         // Create ride history entry with temporary ID
         const tempHistoryEntry: RideHistory = {
@@ -221,7 +342,8 @@ export const useRideLoggerStore = create<RideLoggerState>()(
           rateType: 'per_mile',
           startLocation: ride.startLocation,
           endLocation: endData.endLocation,
-          date: new Date()
+          date: new Date(),
+          ownerId: currentUser?.id,
         };
         
         // Update rider stats
@@ -242,21 +364,21 @@ export const useRideLoggerStore = create<RideLoggerState>()(
         
         try {
           // Create history entry in Firebase and get the generated ID
-          const firebaseId = await dataSyncService.createRideHistory(tempHistoryEntry);
+          const firebaseId = await rideshareService.history.create(tempHistoryEntry);
           
           // Update the history entry with the Firebase-generated ID
           set((state) => ({
             rideHistory: state.rideHistory.map(h => 
-              h.id === tempHistoryEntry.id ? { ...h, id: firebaseId } : h
+              h.id === tempHistoryEntry.id ? { ...h, id: firebaseId, ownerId: tempHistoryEntry.ownerId } : h
             ),
             loading: false
           }));
           
           // Delete the active ride from Firebase
-          await dataSyncService.deleteActiveRide(rideId);
+          await rideshareService.activeRides.delete(rideId);
           
           // Update rider stats in Firebase
-          await dataSyncService.updateFavoriteRider(ride.riderId, {
+          await rideshareService.favorites.update(ride.riderId, {
             totalRides: updatedRider.totalRides,
             totalEarnings: updatedRider.totalEarnings
           });
@@ -270,7 +392,7 @@ export const useRideLoggerStore = create<RideLoggerState>()(
             ),
             loading: false
           }));
-          console.error('Failed to stop ride:', error);
+          reportSyncError('stopRide', error);
         }
       },
       
@@ -321,6 +443,7 @@ export const useRideLoggerStore = create<RideLoggerState>()(
         const state = get();
         const rider = state.favoriteRiders.find(r => r.id === riderId);
         if (!rider || rider.rateType !== 'fixed') return;
+        const currentUser = useAuthStore.getState().getCurrentUser();
         
         const tempHistoryEntry: RideHistory = {
           id: Date.now().toString(), // Temporary ID for optimistic update
@@ -332,7 +455,8 @@ export const useRideLoggerStore = create<RideLoggerState>()(
           amount: rider.rate,
           rate: rider.rate,
           rateType: 'fixed',
-          date: new Date()
+          date: new Date(),
+          ownerId: currentUser?.id,
         };
         
         const updatedRider = {
@@ -351,18 +475,18 @@ export const useRideLoggerStore = create<RideLoggerState>()(
         
         try {
           // Create history entry in Firebase and get the generated ID
-          const firebaseId = await dataSyncService.createRideHistory(tempHistoryEntry);
+          const firebaseId = await rideshareService.history.create(tempHistoryEntry);
           
           // Update the history entry with the Firebase-generated ID
           set((state) => ({
             rideHistory: state.rideHistory.map(h => 
-              h.id === tempHistoryEntry.id ? { ...h, id: firebaseId } : h
+              h.id === tempHistoryEntry.id ? { ...h, id: firebaseId, ownerId: tempHistoryEntry.ownerId } : h
             ),
             loading: false
           }));
           
           // Update rider stats in Firebase
-          await dataSyncService.updateFavoriteRider(riderId, {
+          await rideshareService.favorites.update(riderId, {
             totalRides: updatedRider.totalRides,
             totalEarnings: updatedRider.totalEarnings
           });
@@ -375,7 +499,7 @@ export const useRideLoggerStore = create<RideLoggerState>()(
             ),
             loading: false
           }));
-          console.error('Failed to log fixed rate ride:', error);
+          reportSyncError('logFixedRateRide', error);
         }
       },
       
@@ -391,8 +515,94 @@ export const useRideLoggerStore = create<RideLoggerState>()(
         return state.rideHistory
           .sort((a, b) => b.date.getTime() - a.date.getTime())
           .slice(0, limit);
-      }
-    }),
+      },
+      subscribeToRealtimeRides: (userId: string) => {
+        cleanupRealtimeRides();
+
+        if (!userId) {
+          console.warn('⚠️ Cannot subscribe to realtime rides without userId');
+          return () => {};
+        }
+
+        set({ loading: true });
+
+        const favoritesKey = `ride:favorites:${userId}`;
+        subscribeWithManager(
+          favoritesKey,
+          'favorites',
+          () =>
+            rideshareService.favorites.onChange(
+              userId,
+              (items: any[]) => {
+                listenerManager.notifySubscribers(
+                  favoritesKey,
+                  items.map((rider: any) => ({
+                    ...rider,
+                    ownerId: rider.ownerId || userId,
+                  }))
+                );
+              },
+              (error: unknown) => reportSyncError('favoriteRidersListener', error)
+            ),
+          'favoriteRidersListener'
+        );
+
+        const activeKey = `ride:active:${userId}`;
+        subscribeWithManager(
+          activeKey,
+          'active',
+          () =>
+            rideshareService.activeRides.onChange(
+              userId,
+              (items: any[]) => {
+                listenerManager.notifySubscribers(
+                  activeKey,
+                  items.map((ride: any) => ({
+                    ...ride,
+                    ownerId: ride.ownerId || userId,
+                  }))
+                );
+              },
+              (error: unknown) => reportSyncError('activeRidesListener', error)
+            ),
+          'activeRidesListener'
+        );
+
+        const historyKey = `ride:history:${userId}`;
+        subscribeWithManager(
+          historyKey,
+          'history',
+          () =>
+            rideshareService.history.onChange(
+              userId,
+              (items: any[]) => {
+                listenerManager.notifySubscribers(
+                  historyKey,
+                  items.map((ride: any) => ({
+                    ...ride,
+                    ownerId: ride.ownerId || userId,
+                  }))
+                );
+              },
+              (error: unknown) => reportSyncError('rideHistoryListener', error)
+            ),
+          'rideHistoryListener'
+        );
+
+        applyRideBuckets();
+
+        return () => {
+          cleanupRealtimeRides();
+          applyRideBuckets();
+        };
+      },
+      stopRealtimeRides: () => {
+        cleanupRealtimeRides();
+        applyRideBuckets();
+      },
+      clearSyncError: () => set({ syncError: null }),
+    };
+    },
     {
       name: 'ride-logger-storage',
       storage: {

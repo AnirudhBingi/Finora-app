@@ -1,5 +1,9 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { doc, updateDoc, getDoc, serverTimestamp } from "firebase/firestore";
+import { getFirestore } from "../lib/firebase";
+import { markActionComplete as markOnboardingActionComplete } from "../utils/onboardingState";
+const db = getFirestore();
 
 export interface UserGuideStep {
   id: string;
@@ -31,6 +35,7 @@ interface UserGuideState {
   unlockedCategories: string[];
   showHelpTooltips: boolean;
   isFirstTimeUser: boolean;
+  userId?: string; // Add Firebase user ID for synchronization
 
   // Actions
   completeStep: (stepId: string) => void;
@@ -39,6 +44,7 @@ interface UserGuideState {
   toggleHelpTooltips: () => void;
   markFirstTimeUser: () => void;
   resetProgress: () => void;
+  setUserId: (userId: string) => void; // Add method to set user ID
 
   // Computed
   getStepProgress: (categoryId: string) => number;
@@ -104,8 +110,8 @@ const defaultCategories: UserGuideCategory[] = [
         isCompleted: false,
         isLocked: true,
         requiredSteps: ["add-first-friend"],
-        screen: "SplitBill",
-        helpText: "Create expenses and split them with your friends",
+        screen: "BillchopCreate",
+        helpText: "Create billchops and split expenses with your friends",
       },
       {
         id: "split-methods",
@@ -115,7 +121,7 @@ const defaultCategories: UserGuideCategory[] = [
         isCompleted: false,
         isLocked: true,
         requiredSteps: ["create-expense"],
-        screen: "SplitBill",
+        screen: "BillchopCreate",
         helpText: "Choose how to split expenses: equally, by percentage, or custom amounts",
       },
       {
@@ -260,10 +266,11 @@ export const useUserGuideStore = create<UserGuideState>()(
       unlockedCategories: ["getting-started"],
       showHelpTooltips: true,
       isFirstTimeUser: true,
+      userId: undefined, // Initialize userId
 
       // Actions
       completeStep: (stepId: string) => {
-        const { completedSteps, unlockedCategories } = get();
+        const { completedSteps, unlockedCategories, userId } = get();
         const newCompletedSteps = [...completedSteps, stepId];
 
         // Check if we should unlock new categories
@@ -285,14 +292,31 @@ export const useUserGuideStore = create<UserGuideState>()(
           completedSteps: newCompletedSteps,
           unlockedCategories: newUnlockedCategories,
         });
+
+        // Sync to Firebase if user ID is available
+        if (userId) {
+          syncToFirebase(userId, newCompletedSteps, newUnlockedCategories);
+          // Mark onboarding action when getting-started category is completed
+          try {
+            const gettingStarted = defaultCategories.find(c => c.id === 'getting-started');
+            const allGettingStartedDone = gettingStarted ? gettingStarted.steps.every(s => newCompletedSteps.includes(s.id)) : false;
+            if (allGettingStartedDone) {
+              markOnboardingActionComplete(userId, 'view-guide').catch(() => {});
+            }
+          } catch {}
+        }
       },
 
       unlockCategory: (categoryId: string) => {
-        const { unlockedCategories } = get();
+        const { unlockedCategories, userId } = get();
         if (!unlockedCategories.includes(categoryId)) {
-          set({
-            unlockedCategories: [...unlockedCategories, categoryId],
-          });
+          const newUnlockedCategories = [...unlockedCategories, categoryId];
+          set({ unlockedCategories: newUnlockedCategories });
+
+          // Sync to Firebase if user ID is available
+          if (userId) {
+            syncToFirebase(userId, get().completedSteps, newUnlockedCategories);
+          }
         }
       },
 
@@ -301,21 +325,49 @@ export const useUserGuideStore = create<UserGuideState>()(
       },
 
       toggleHelpTooltips: () => {
-        const { showHelpTooltips } = get();
-        set({ showHelpTooltips: !showHelpTooltips });
+        const { showHelpTooltips, userId } = get();
+        const newShowHelpTooltips = !showHelpTooltips;
+        set({ showHelpTooltips: newShowHelpTooltips });
+
+        // Sync to Firebase if user ID is available
+        if (userId) {
+          syncToFirebase(userId, get().completedSteps, get().unlockedCategories, newShowHelpTooltips);
+        }
       },
 
       markFirstTimeUser: () => {
+        const { userId } = get();
         set({ isFirstTimeUser: false });
+
+        // Sync to Firebase if user ID is available
+        if (userId) {
+          syncToFirebase(userId, get().completedSteps, get().unlockedCategories, get().showHelpTooltips, false);
+        }
       },
 
       resetProgress: () => {
+        const { userId } = get();
         set({
-          currentStep: null,
           completedSteps: [],
           unlockedCategories: ["getting-started"],
-          showHelpTooltips: true,
           isFirstTimeUser: true,
+        });
+
+        // Sync to Firebase if user ID is available
+        if (userId) {
+          syncToFirebase(userId, [], ["getting-started"], true, true);
+        }
+      },
+
+      setUserId: (userId: string) => {
+        console.log('🔄 UserGuide: Setting user ID:', userId);
+        set({ userId });
+        
+        // Load user-specific data from Firebase
+        loadFromFirebase(userId).then(() => {
+          console.log('✅ UserGuide: User-specific data loaded from Firebase');
+        }).catch((error) => {
+          console.warn('⚠️ UserGuide: Failed to load user data from Firebase:', error);
         });
       },
 
@@ -382,6 +434,7 @@ export const useUserGuideStore = create<UserGuideState>()(
         unlockedCategories: state.unlockedCategories,
         showHelpTooltips: state.showHelpTooltips,
         isFirstTimeUser: state.isFirstTimeUser,
+        userId: state.userId, // Include userId in partialize
       }),
     },
   ),
@@ -397,3 +450,87 @@ export const getStepById = (stepId: string): UserGuideStep | null => {
   }
   return null;
 };
+
+// Firebase synchronization helper
+async function syncToFirebase(
+  userId: string, 
+  completedSteps: string[], 
+  unlockedCategories: string[], 
+  showHelpTooltips: boolean = true, 
+  isFirstTimeUser: boolean = true
+): Promise<void> {
+  try {
+    // Prepare data for Firebase, filtering out undefined values
+    const firebaseData: any = {
+      lastActiveAt: serverTimestamp(),
+    };
+
+    const userGuideData: any = {};
+    
+    // Only add fields that have actual values
+    if (completedSteps && completedSteps.length > 0) {
+      userGuideData.completedSteps = completedSteps;
+    }
+    
+    if (unlockedCategories && unlockedCategories.length > 0) {
+      userGuideData.unlockedCategories = unlockedCategories;
+    }
+    
+    if (showHelpTooltips !== undefined) {
+      userGuideData.showHelpTooltips = showHelpTooltips;
+    }
+    
+    if (isFirstTimeUser !== undefined) {
+      userGuideData.isFirstTimeUser = isFirstTimeUser;
+    }
+    
+    // Only add userGuideState if we have valid data
+    if (Object.keys(userGuideData).length > 0) {
+      userGuideData.updatedAt = serverTimestamp();
+      firebaseData.userGuideState = userGuideData;
+    }
+
+    const userRef = doc(db, 'users', userId);
+    await updateDoc(userRef, firebaseData);
+    console.log('✅ UserGuide state synced to Firebase');
+  } catch (error) {
+    console.warn('⚠️ Failed to sync UserGuide state to Firebase:', error);
+    // Don't throw - local state is still updated
+  }
+}
+
+// Firebase loading helper
+async function loadFromFirebase(userId: string): Promise<void> {
+  try {
+    console.log('🔄 UserGuide: Loading user data from Firebase for user:', userId);
+    
+    const userRef = doc(db, 'users', userId);
+    const userSnap = await getDoc(userRef);
+    
+    if (userSnap.exists()) {
+      const userData = userSnap.data();
+      if (userData.userGuideState) {
+        console.log('✅ UserGuide: Found user-specific data in Firebase');
+        
+        const userGuideData = userData.userGuideState;
+        
+        // Update the store with user-specific data
+        useUserGuideStore.setState({
+          completedSteps: userGuideData.completedSteps || [],
+          unlockedCategories: userGuideData.unlockedCategories || ["getting-started"],
+          showHelpTooltips: userGuideData.showHelpTooltips !== undefined ? userGuideData.showHelpTooltips : true,
+          isFirstTimeUser: userGuideData.isFirstTimeUser !== undefined ? userGuideData.isFirstTimeUser : true,
+        });
+        
+        console.log('✅ UserGuide: Store updated with user-specific data');
+      } else {
+        console.log('ℹ️ UserGuide: No user-specific data found, using defaults');
+      }
+    } else {
+      console.log('ℹ️ UserGuide: User document not found, using defaults');
+    }
+  } catch (error: any) {
+    console.warn('⚠️ UserGuide: Failed to load user data from Firebase:', error);
+    // Don't throw - local state remains unchanged
+  }
+}

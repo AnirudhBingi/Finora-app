@@ -1,167 +1,118 @@
-# VibeCode Expense Tracker
+# Finora - Social Finance App
 
-A modern, feature-rich expense tracking application built with React Native, Expo, and Firebase. Designed for seamless expense management, group bill splitting, and financial goal tracking.
+> **Split expenses, manage chores, track finances, and build community - all in one app.**
 
-## 🚀 Features
+[![CI](https://github.com/your-org/finora/actions/workflows/ci.yml/badge.svg)](https://github.com/your-org/finora/actions/workflows/ci.yml)
+[![Codecov](https://codecov.io/gh/your-org/finora/branch/main/graph/badge.svg)](https://codecov.io/gh/your-org/finora)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.9-blue.svg)](https://www.typescriptlang.org/)
+[![React Native](https://img.shields.io/badge/React%20Native-0.81-blue.svg)](https://reactnative.dev/)
 
-- **Expense Management**: Track personal and shared expenses with detailed categorization
-- **Group Bill Splitting**: Create groups and split bills among friends with multiple split methods
-- **Budget Tracking**: Set and monitor budgets with visual progress indicators
-- **Financial Goals**: Track savings and financial objectives
-- **Real-time Sync**: Firebase-powered real-time data synchronization
-- **Dark/Light Themes**: Adaptive theming with user preferences
-- **Multi-currency Support**: Handle expenses in different currencies
-- **Offline Support**: Local data persistence with sync when online
+## 🚀 Quick Start
 
-## 🏗️ Architecture
-
-### Tech Stack
-- **Frontend**: React Native with Expo
-- **State Management**: Zustand with persistence
-- **Backend**: Firebase (Firestore, Auth, Storage, Functions)
-- **Styling**: NativeWind (Tailwind CSS for React Native)
-- **Navigation**: React Navigation v6
-- **Testing**: Jest with React Native Testing Library
-
-### Project Structure
-```
-src/
-├── components/          # Reusable UI components
-├── screens/            # Screen components
-├── navigation/         # Navigation configuration
-├── state/              # Zustand stores
-├── services/           # Firebase and external services
-├── utils/              # Utility functions and helpers
-├── types/              # TypeScript type definitions
-└── context/            # React Context providers
-```
-
-## 🛠️ Development Setup
-
-### Prerequisites
-- Node.js 18+ 
-- npm or yarn
-- Expo CLI
-- iOS Simulator (for iOS development)
-- Android Studio (for Android development)
-
-### Installation
 ```bash
-# Clone the repository
-git clone <repository-url>
-cd vibecode-expense-tracker
-
 # Install dependencies
 npm install
 
 # Start development server
 npm start
+
+# Run on iOS
+npm run ios
+
+# Run on Android
+npm run android
 ```
 
-### Environment Variables
-Create a `.env` file in the root directory:
-```env
-EXPO_PUBLIC_FIREBASE_API_KEY=your_api_key
-EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=your_auth_domain
-EXPO_PUBLIC_FIREBASE_PROJECT_ID=your_project_id
-EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET=your_storage_bucket
-EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=your_sender_id
-EXPO_PUBLIC_FIREBASE_APP_ID=your_app_id
-EXPO_PUBLIC_FIREBASE_MEASUREMENT_ID=your_measurement_id
-```
+## 📱 Features
 
-## 🔧 Available Scripts
+- **Bill Splitting** - Split expenses with friends and groups
+- **Chore Management** - Assign and track household chores
+- **Personal Finance** - Track income, expenses, budgets, and goals
+- **Community** - Connect with friends, share posts, marketplace
+- **Real-time Sync** - Offline-first with automatic sync
+- **Smart Insights** - AI-powered financial insights
 
-- `npm start` - Start Expo development server
-- `npm run android` - Run on Android device/emulator
-- `npm run ios` - Run on iOS simulator
-- `npm run web` - Run in web browser
-- `npm run lint` - Run ESLint
-- `npm run lint:fix` - Fix ESLint issues
-- `npm run format` - Format code with Prettier
-- `npm run type-check` - Run TypeScript type checking
-- `npm run test` - Run test suite
-- `npm run build` - Build for production
+## 🏗️ Architecture
+
+- **Frontend:** React Native + Expo
+- **Backend:** Firebase (Firestore, Auth, Storage, Functions)
+- **State Management:** Zustand
+- **Language:** TypeScript
+
+See [docs/important-docs/ARCHITECTURE_DESIGN.md](./docs/important-docs/ARCHITECTURE_DESIGN.md) for detailed architecture.
+
+## 📚 Documentation
+
+- **[Production Roadmap](./docs/important-docs/PRODUCTION_ROADMAP.md)** - Complete roadmap to production
+- **[Architecture Design](./docs/important-docs/ARCHITECTURE_DESIGN.md)** - System architecture
+- **[Feature Analysis](./docs/features/)** - Detailed feature documentation
+- **[API Documentation](./docs/)** - Complete documentation index
 
 ## 🧪 Testing
 
-The project includes comprehensive testing setup:
-- Unit tests with Jest
-- Component testing with React Native Testing Library
-- Smoke tests for critical user flows
-- Automated CI/CD pipeline
+```bash
+# Run unit tests
+npm test
 
-## 📱 Key Components
+# Run with coverage
+npm run test:coverage
 
-### Authentication Flow
-- Firebase Authentication with email/password and phone
-- Unified login screen with proper state management
-- Automatic session persistence and cleanup
+# Run E2E tests
+npm run test:e2e
+```
 
-### Data Synchronization
-- Real-time Firestore listeners with proper cleanup
-- Optimistic updates for better UX
-- Offline-first approach with sync when online
+## 🛠️ Development
 
-### UI Components
-- Responsive design with NativeWind utilities
-- Accessible components with ARIA support
-- Theme-aware components with dark/light mode
+```bash
+# Type checking
+npm run typecheck
 
-## 🔒 Security
+# Linting
+npm run lint
 
-- Firebase Security Rules for data access control
-- Environment variable management for API keys
-- Input validation and sanitization
-- Proper authentication state management
+# Build
+npm run build
+```
 
-## 📊 Performance
+## 📦 Project Structure
 
-- Component memoization with React.memo
-- Stable callbacks with useCallback
-- Lazy loading for heavy components
-- Efficient Firestore queries and subscriptions
+```
+├── src/
+│   ├── components/    # Reusable UI components
+│   ├── screens/        # Screen components
+│   ├── services/       # Business logic (facade pattern)
+│   ├── state/         # State management (Zustand)
+│   ├── hooks/         # Custom React hooks
+│   ├── utils/         # Utilities
+│   └── types/         # TypeScript types
+├── functions/          # Firebase Cloud Functions
+├── docs/              # Documentation
+└── .github/           # CI/CD workflows
+```
 
-## 🚀 Recent Improvements
+## 🔐 Environment Setup
 
-### P0 - Critical Security & Stability
-- ✅ Firebase API key security (environment variables)
-- ✅ Firestore security rules hardening
-- ✅ Mock data removal from production
-- ✅ Theme provider conflict resolution
-- ✅ Authentication flow consolidation
+Copy `.env.example` to `.env` and configure:
 
-### P1 - Performance & Reliability
-- ✅ Component memoization and stable callbacks
-- ✅ Error boundaries and defensive programming
-- ✅ Comprehensive JSDoc documentation
-- ✅ Module documentation and READMEs
-- ✅ Quality gates and CI hardening
+```bash
+cp env.example .env
+```
 
-## 🤝 Contributing
-
-See [CONTRIBUTING.md](./CONTRIBUTING.md) for detailed development guidelines.
-
-## 📝 Migration Notes
-
-For developers upgrading from previous versions, see [MIGRATION_NOTES.md](./MIGRATION_NOTES.md).
-
-## ✅ Verification
-
-For testing and verification steps, see [VERIFY.md](./VERIFY.md).
+Required environment variables:
+- Firebase configuration
+- API keys (if needed)
 
 ## 📄 License
 
-This project is proprietary software developed for VibeCode.
+[Add your license here]
 
-## 🆘 Support
+## 🤝 Contributing
 
-For issues and questions:
-- Check the [documentation](./docs/)
-- Review [MIGRATION_NOTES.md](./MIGRATION_NOTES.md)
-- Open GitHub issues for bugs
-- Contact the development team
+[Add contributing guidelines]
 
 ---
 
-**Built with ❤️ for VibeCode**
+**Status:** 🚧 In Development - Phase 0 (Foundation & Performance)
+
+For detailed progress, see [Production Roadmap](./docs/important-docs/PRODUCTION_ROADMAP.md).
+

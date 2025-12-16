@@ -1,7 +1,8 @@
-import React from 'react';
-import { View, Text, Dimensions } from 'react-native';
+import React, { useCallback } from 'react';
+import { View, Text, Pressable, Share, StyleProp, ViewStyle, Dimensions } from 'react-native';
 import Animated, { FadeInRight } from 'react-native-reanimated';
 import Svg, { Path, Circle, Line, Text as SvgText } from 'react-native-svg';
+import { Ionicons } from '@expo/vector-icons';
 
 const { width: screenWidth } = Dimensions.get('window');
 
@@ -16,11 +17,87 @@ interface PieChartData {
   color: string;
 }
 
+interface AccessibleChartContainerProps {
+  title: string;
+  titleColor?: string;
+  description: string;
+  summary: string;
+  containerStyle?: StyleProp<ViewStyle>;
+  enableShare?: boolean;
+  shareIconColor?: string;
+  onShareRequest?: () => void;
+  children: React.ReactNode;
+}
+
+const AccessibleChartContainer: React.FC<AccessibleChartContainerProps> = ({
+  title,
+  titleColor = '#111827',
+  description,
+  summary,
+  containerStyle,
+  enableShare = true,
+  shareIconColor,
+  onShareRequest,
+  children,
+}) => {
+  const handleShare = useCallback(async () => {
+    try {
+      if (onShareRequest) {
+        onShareRequest();
+        return;
+      }
+      await Share.share({ message: summary });
+    } catch (error) {
+      console.warn('[AccessibleChartContainer] Share failed:', error);
+    }
+  }, [onShareRequest, summary]);
+
+  return (
+    <View
+      accessible
+      focusable
+      accessibilityRole="image"
+      accessibilityLabel={title}
+      accessibilityHint={description}
+      accessibilityValue={{ text: summary }}
+      style={[
+        {
+          borderRadius: 12,
+          padding: 16,
+          marginVertical: 8,
+        },
+        containerStyle,
+      ]}
+    >
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+        <Text style={{ fontSize: 14, fontWeight: '600', color: titleColor }}>{title}</Text>
+        {enableShare && (
+          <Pressable
+            onPress={handleShare}
+            accessibilityRole="button"
+            accessibilityLabel={`Share ${title}`}
+            hitSlop={10}
+            style={{ padding: 4 }}
+          >
+            <Ionicons name="share-outline" size={18} color={shareIconColor ?? '#6B7280'} />
+          </Pressable>
+        )}
+      </View>
+      <View importantForAccessibility="no-hide-descendants">{children}</View>
+      <Text accessible={false} style={{ position: 'absolute', height: 0, width: 0, opacity: 0 }}>
+        {summary}
+      </Text>
+    </View>
+  );
+};
+
 interface LineChartProps {
   data: LineChartData;
   width: number;
   height: number;
   isDark?: boolean;
+  title?: string;
+  description?: string;
 }
 
 interface PieChartProps {
@@ -28,13 +105,33 @@ interface PieChartProps {
   width: number;
   height: number;
   isDark?: boolean;
+  title?: string;
+  description?: string;
 }
 
-export const CustomLineChart: React.FC<LineChartProps> = ({ 
-  data, 
-  width, 
-  height, 
-  isDark = false 
+interface BarChartSegment {
+  label: string;
+  value: number;
+  color?: string;
+}
+
+interface BarChartProps {
+  data: BarChartSegment[];
+  width: number;
+  height: number;
+  isDark?: boolean;
+  title?: string;
+  description?: string;
+}
+
+// Legacy implementation - kept for fallback
+export const CustomLineChart: React.FC<LineChartProps> = ({
+  data,
+  width,
+  height,
+  isDark = false,
+  title = 'Trend Overview',
+  description = 'Line chart visualising values over time.',
 }) => {
   const padding = 40;
   const chartWidth = width - padding * 2;
@@ -58,13 +155,25 @@ export const CustomLineChart: React.FC<LineChartProps> = ({
     return `${acc} L ${point.x} ${point.y}`;
   }, '');
 
+  const lastValue = data.data[data.data.length - 1];
+  const summary = data.labels.length
+    ? `Values range between $${minValue.toFixed(0)} and $${maxValue.toFixed(0)} across ${data.labels.length} periods. Latest value ${lastValue?.toFixed(0) ?? '0'} dollars.`
+    : 'No time-series data available.';
+
   return (
-    <View style={{ 
-      backgroundColor: isDark ? '#1F2937' : '#FFFFFF',
-      borderRadius: 12,
-      padding: 16,
-      marginVertical: 8
-    }}>
+    <AccessibleChartContainer
+      title={title}
+      titleColor={isDark ? '#F9FAFB' : '#111827'}
+      description={description}
+      summary={summary}
+      containerStyle={{
+        backgroundColor: isDark ? '#1F2937' : '#FFFFFF',
+        borderRadius: 12,
+        padding: 16,
+        marginVertical: 8,
+      }}
+      shareIconColor={isDark ? '#E5E7EB' : '#6B7280'}
+    >
       <Svg width={width} height={height}>
         {/* Grid lines */}
         {[0, 0.25, 0.5, 0.75, 1].map((ratio, index) => {
@@ -146,19 +255,25 @@ export const CustomLineChart: React.FC<LineChartProps> = ({
           </Text>
         ))}
       </View>
-    </View>
+    </AccessibleChartContainer>
   );
 };
 
-export const CustomPieChart: React.FC<PieChartProps> = ({ 
-  data, 
-  width, 
-  height, 
-  isDark = false 
+// Legacy implementation - kept for fallback
+export const CustomPieChart: React.FC<PieChartProps> = ({
+  data,
+  width,
+  height,
+  isDark = false,
+  title = 'Category Breakdown',
+  description = 'Pie chart summarising category distribution.',
 }) => {
-  const centerX = width / 2;
-  const centerY = height / 2;
-  const radius = Math.min(width, height) / 3;
+  // Calculate safe dimensions - make chart much larger
+  const safeWidth = Math.min(width - 32, screenWidth - 80); // Use most of available width
+  const safeHeight = Math.min(height, 280); // Increased height
+  const centerX = safeWidth / 2;
+  const centerY = safeHeight / 2;
+  const radius = Math.min(safeWidth, safeHeight) / 2.5; // Larger radius for bigger chart
   
   const total = data.reduce((sum, item) => sum + item.amount, 0);
   
@@ -199,31 +314,55 @@ export const CustomPieChart: React.FC<PieChartProps> = ({
     };
   });
 
+  const summary = total > 0
+    ? slices
+        .map((slice) => `${slice.name}: ${slice.percentage.toFixed(1)}%`)
+        .join(', ')
+    : 'No category spending recorded.';
+
   return (
-    <View style={{ 
-      backgroundColor: isDark ? '#1F2937' : '#FFFFFF',
-      borderRadius: 12,
-      padding: 16,
-      marginVertical: 8
-    }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-        {/* Pie Chart */}
-        <View style={{ flex: 1 }}>
-          <Svg width={width * 0.6} height={height}>
+    <AccessibleChartContainer
+      title={title}
+      titleColor={isDark ? '#F9FAFB' : '#111827'}
+      description={description}
+      summary={summary}
+      containerStyle={{
+        backgroundColor: isDark ? '#1F2937' : '#FFFFFF',
+        borderRadius: 12,
+        padding: 16,
+        marginVertical: 8,
+      }}
+      shareIconColor={isDark ? '#E5E7EB' : '#6B7280'}
+    >
+      <View>
+        {/* Pie Chart - Large and centered */}
+        <View style={{ 
+          width: safeWidth, 
+          height: safeHeight, 
+          alignItems: 'center', 
+          justifyContent: 'center',
+          marginBottom: 20,
+        }}>
+          <Svg width={safeWidth} height={safeHeight} viewBox={`0 0 ${safeWidth} ${safeHeight}`}>
             {slices.map((slice, index) => (
               <Path
                 key={index}
                 d={slice.pathData}
                 fill={slice.color}
                 stroke="#FFFFFF"
-                strokeWidth={2}
+                strokeWidth={3}
               />
             ))}
           </Svg>
         </View>
         
-        {/* Legend */}
-        <View style={{ flex: 1, paddingLeft: 16 }}>
+        {/* Legend - Below chart, in a grid layout to prevent text overlay */}
+        <View style={{ 
+          flexDirection: 'row', 
+          flexWrap: 'wrap',
+          justifyContent: 'space-between',
+          gap: 12,
+        }}>
           {data.map((item, index) => (
             <Animated.View
               key={index}
@@ -231,60 +370,87 @@ export const CustomPieChart: React.FC<PieChartProps> = ({
               style={{
                 flexDirection: 'row',
                 alignItems: 'center',
-                marginBottom: 8
+                width: '48%', // Two columns
+                marginBottom: 12,
+                paddingVertical: 4,
               }}
             >
               <View
                 style={{
-                  width: 12,
-                  height: 12,
-                  borderRadius: 6,
+                  width: 16,
+                  height: 16,
+                  borderRadius: 8,
                   backgroundColor: item.color,
-                  marginRight: 8
+                  marginRight: 10,
+                  flexShrink: 0,
                 }}
               />
-              <View style={{ flex: 1 }}>
-                <Text style={{
-                  fontSize: 12,
-                  fontWeight: '600',
-                  color: isDark ? '#FFFFFF' : '#111827'
-                }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text 
+                  style={{
+                    fontSize: 13,
+                    fontWeight: '700',
+                    color: isDark ? '#FFFFFF' : '#111827',
+                    marginBottom: 2,
+                  }}
+                  numberOfLines={1}
+                  ellipsizeMode="tail"
+                >
                   {item.name}
                 </Text>
-                <Text style={{
-                  fontSize: 10,
-                  color: isDark ? '#9CA3AF' : '#6B7280'
-                }}>
-                  ${item.amount} • {((item.amount / total) * 100).toFixed(1)}%
+                <Text 
+                  style={{
+                    fontSize: 11,
+                    color: isDark ? '#9CA3AF' : '#6B7280',
+                    fontWeight: '500',
+                  }}
+                  numberOfLines={1}
+                >
+                  ${item.amount.toLocaleString()} • {((item.amount / total) * 100).toFixed(1)}%
                 </Text>
               </View>
             </Animated.View>
           ))}
         </View>
       </View>
-    </View>
+    </AccessibleChartContainer>
   );
 };
 
-export const CustomBarChart: React.FC<{
-  data: { label: string; value: number; color?: string }[];
-  width: number;
-  height: number;
-  isDark?: boolean;
-}> = ({ data, width, height, isDark = false }) => {
+// Legacy implementation - kept for fallback
+export const CustomBarChart: React.FC<BarChartProps> = ({
+  data,
+  width,
+  height,
+  isDark = false,
+  title = 'Spending Comparison',
+  description = 'Bar chart comparing category totals.',
+}) => {
   const padding = 40;
   const chartWidth = width - padding * 2;
   const chartHeight = height - padding * 2;
   const barWidth = chartWidth / data.length * 0.7;
-  const maxValue = Math.max(...data.map(d => d.value), 1);
+
+  const highestValue = data.length ? Math.max(...data.map((segment) => segment.value)) : 0;
+  const maxValue = Math.max(highestValue, 1);
+  const summary = data.length
+    ? `Bar chart with ${data.length} categories. Highest value ${highestValue.toFixed(0)}.`
+    : 'No bar data available.';
   
   return (
-    <View style={{ 
-      backgroundColor: isDark ? '#1F2937' : '#FFFFFF',
-      borderRadius: 12,
-      padding: 16,
-      marginVertical: 8
-    }}>
+    <AccessibleChartContainer
+      title={title}
+      titleColor={isDark ? '#F9FAFB' : '#111827'}
+      description={description}
+      summary={summary}
+      containerStyle={{
+        backgroundColor: isDark ? '#1F2937' : '#FFFFFF',
+        borderRadius: 12,
+        padding: 16,
+        marginVertical: 8,
+      }}
+      shareIconColor={isDark ? '#E5E7EB' : '#6B7280'}
+    >
       <Svg width={width} height={height}>
         {data.map((item, index) => {
           const barHeight = (item.value / maxValue) * chartHeight;
@@ -326,6 +492,69 @@ export const CustomBarChart: React.FC<{
           );
         })}
       </Svg>
+    </AccessibleChartContainer>
+  );
+};
+
+// Minimal donut chart for compact KPI visuals
+export const MiniDonutChart: React.FC<{
+  size: number;
+  value: number; // 0..1
+  label: string; // center label (e.g., $1.2k)
+  color: string;
+  sublabel?: string; // bottom tiny label (e.g., Inflow)
+  textColor?: string; // Theme-aware text color
+  subtextColor?: string; // Theme-aware subtext color
+}> = ({ size, value, label, color, sublabel, textColor = '#111827', subtextColor = '#6B7280' }) => {
+  // Defensive defaults to avoid RN text crashes
+  const safeSize = typeof size === 'number' && isFinite(size) ? size : 100;
+  const labelStr = typeof label === 'string' ? label : String(label ?? '--');
+  const subLabelStr = typeof sublabel === 'string' ? sublabel : undefined;
+	const radius = safeSize / 2;
+  const ringRadius = radius * 0.8;
+  const circumference = 2 * Math.PI * ringRadius;
+  const normalizedValue = Math.max(0, Math.min(1, isNaN(value) ? 0 : value));
+  const strokeDashoffset = circumference * (1 - normalizedValue);
+  
+  // Responsive font sizing based on chart size and label length
+  const labelLength = labelStr.length || 1;
+  const baseLabelFont = Math.max(9, radius * 0.38);
+  const lengthScale = labelLength <= 4 ? 0.95 : Math.max(0.55, 3.6 / labelLength);
+  const labelFontSize = baseLabelFont * lengthScale;
+  const subLabelFontSize = Math.max(7, radius * 0.24);
+
+  return (
+    <View style={{ width: safeSize, height: safeSize, alignItems: 'center', justifyContent: 'center' }}>
+      <Svg width={safeSize} height={safeSize}>
+        <Circle
+          cx={radius}
+          cy={radius}
+          r={ringRadius}
+          stroke={'#E5E7EB'}
+          strokeWidth={radius * 0.2}
+          fill="none"
+        />
+        <Circle
+          cx={radius}
+          cy={radius}
+          r={ringRadius}
+          stroke={color}
+          strokeWidth={radius * 0.2}
+          strokeDasharray={`${circumference} ${circumference}`}
+          strokeDashoffset={strokeDashoffset}
+          strokeLinecap="round"
+          fill="none"
+          transform={`rotate(-90 ${radius} ${radius})`}
+        />
+      </Svg>
+      <View style={{ position: 'absolute', alignItems: 'center' }}>
+        <Text style={{ fontSize: labelFontSize, fontWeight: '700', color: textColor }}>
+          {labelStr}
+        </Text>
+        {subLabelStr ? (
+          <Text style={{ fontSize: subLabelFontSize, color: subtextColor }}>{subLabelStr}</Text>
+        ) : null}
+      </View>
     </View>
   );
 };

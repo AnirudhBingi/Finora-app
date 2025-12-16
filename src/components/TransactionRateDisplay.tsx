@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text } from 'react-native';
-import CurrencyConverter from '../utils/currencyConverter';
+import { useEnhancedCurrencyService } from '../hooks/useEnhancedCurrencyService';
 
 type Props = {
   amount: number;
@@ -9,14 +9,32 @@ type Props = {
   date: Date;
 };
 
-const converter = new CurrencyConverter('your_api_key');
+// Use the consolidated currency service for conversion
 
 const TransactionRateDisplay = ({ amount, from, to, date }: Props) => {
   const [converted, setConverted] = useState<number | null>(null);
+  const enhancedCurrencyService = useEnhancedCurrencyService();
 
   useEffect(() => {
-    converter.convertAmount(amount, from, to, date).then(setConverted);
-  }, [amount, from, to, date]);
+    // Historical conversion support is handled via locked rates in EnhancedCurrencyService when needed
+    if (!enhancedCurrencyService) {
+      setConverted(null);
+      return;
+    }
+    let isMounted = true;
+    enhancedCurrencyService.convertAmount(amount, from, to).then((value) => {
+      if (isMounted) {
+        setConverted(value);
+      }
+    }).catch(() => {
+      if (isMounted) {
+        setConverted(null);
+      }
+    });
+    return () => {
+      isMounted = false;
+    };
+  }, [amount, from, to, date, enhancedCurrencyService]);
 
   return (
     <View>

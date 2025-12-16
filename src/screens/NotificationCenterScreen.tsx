@@ -1,46 +1,92 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
   ScrollView,
-  TouchableOpacity,
-  StyleSheet,
+  Pressable,
   Alert,
   RefreshControl
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import AppIcon from '../components/AppIcon';
 import { useTheme } from '../context/ThemeContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
-import { useUserStore } from '../state/useUserStore';
-import { NotificationService, NotificationData } from '../services/notificationService';
+import { useProfileStore } from '../state/stores/useProfileStore';
+import { useNotificationStore, type Notification as NotificationData } from '../state/useNotificationStore';
+import { LinearGradient } from 'expo-linear-gradient';
+import TopBar from '../components/TopBar';
+import { BoldCard, BoldActionButton, BoldMetricCard } from '../components/UIComponents';
+import { RootStackParamList } from '../types';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import Animated, { FadeInUp } from 'react-native-reanimated';
+
+type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
 export default function NotificationCenterScreen() {
-  const navigation = useNavigation();
+  const navigation = useNavigation<NavigationProp>();
   const insets = useSafeAreaInsets();
-  const { currentUser, settings } = useUserStore();
-  const { colors } = useTheme();
+  const { currentUser, settings } = useProfileStore();
+  const { colors, isDark } = useTheme();
+  const {
+    notifications,
+    markAsRead: markNotificationAsRead,
+    markAllAsRead: markAllNotificationsAsRead,
+    deleteNotification: deleteNotificationFromStore,
+  } = useNotificationStore();
   
-  const [notifications, setNotifications] = useState<NotificationData[]>([]);
   const [refreshing, setRefreshing] = useState(false);
-  const [selectedFilter, setSelectedFilter] = useState<'all' | 'unread' | 'messages' | 'payments' | 'community'>('all');
+  type FilterType = 'all' | 'unread' | 'messages' | 'payments' | 'community';
   
-  const isDark = settings.theme === 'dark';
+  const [selectedFilter, setSelectedFilter] = useState<FilterType>('all');
+  
+  // Collapsible sections state
+  const [expandedSections, setExpandedSections] = useState({
+    filters: true,
+    notifications: true
+  });
+
+  const toggleSection = (section: keyof typeof expandedSections) => {
+    setExpandedSections(prev => ({
+      ...prev,
+      [section]: !prev[section]
+    }));
+  };
+
+  const loadNotifications = useCallback(async () => {
+    // Notifications are driven by the local notification store which already
+    // syncs with Firebase when events occur. For now we only refresh the UI
+    // state (no remote fetch needed here).
+    if (!currentUser?.id) return;
+    // No-op: hook exists to support pull-to-refresh UX.
+  }, [currentUser?.id]);
 
   useEffect(() => {
     loadNotifications();
-  }, []);
+  }, [currentUser?.id, loadNotifications]);
 
-  const loadNotifications = async () => {
+  // Sync badge count with unread notifications
+  useEffect(() => {
     if (!currentUser?.id) return;
-    
-    try {
-      const notificationHistory = await NotificationService.getNotificationHistory(currentUser.id);
-      setNotifications(notificationHistory);
-    } catch (error) {
-      console.error('Failed to load notifications:', error);
-    }
-  };
+
+    const updateBadgeCount = async () => {
+      try {
+        const { pushNotificationService } = await import('../services/pushNotifications');
+        const unreadCount = useNotificationStore.getState().getUnreadCount(currentUser.id);
+        await pushNotificationService.setBadgeCount(unreadCount);
+      } catch (error) {
+        console.error('Failed to update badge count:', error);
+      }
+    };
+
+    updateBadgeCount();
+
+    // Subscribe to notification changes
+    const unsubscribe = useNotificationStore.subscribe(() => {
+      updateBadgeCount();
+    });
+
+    return unsubscribe;
+  }, [currentUser?.id]);
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -50,12 +96,13 @@ export default function NotificationCenterScreen() {
 
   const handleMarkAsRead = async (notificationId: string) => {
     try {
-      await NotificationService.markAsRead(notificationId);
-      setNotifications(prev => 
-        prev.map(n => 
-          n.id === notificationId ? { ...n, isRead: true } : n
-        )
-      );
+      markNotificationAsRead(notificationId);
+      // Update badge count
+      if (currentUser?.id) {
+        const { pushNotificationService } = await import('../services/pushNotifications');
+        const unreadCount = useNotificationStore.getState().getUnreadCount(currentUser.id);
+        await pushNotificationService.setBadgeCount(unreadCount);
+      }
     } catch (error) {
       console.error('Failed to mark notification as read:', error);
     }
@@ -65,8 +112,10 @@ export default function NotificationCenterScreen() {
     if (!currentUser?.id) return;
     
     try {
-      await NotificationService.markAllAsRead(currentUser.id);
-      setNotifications(prev => prev.map(n => ({ ...n, isRead: true })));
+      markAllNotificationsAsRead(currentUser.id);
+      // Update badge count
+      const { pushNotificationService } = await import('../services/pushNotifications');
+      await pushNotificationService.setBadgeCount(0);
     } catch (error) {
       console.error('Failed to mark all notifications as read:', error);
     }
@@ -83,10 +132,51 @@ export default function NotificationCenterScreen() {
           style: 'destructive',
           onPress: async () => {
             try {
-              await NotificationService.deleteNotification(notificationId);
-              setNotifications(prev => prev.filter(n => n.id !== notificationId));
+              await deleteNotificationFromStore(notificationId);
             } catch (error) {
               console.error('Failed to delete notification:', error);
+            }
+          }
+        }
+      ]
+    );
+  };
+
+  const handleSnoozeReminder = async (notification: NotificationData) => {
+    const notifData = notification.data || {};
+    const reminderId = notifData.reminderId;
+    
+    if (!reminderId) {
+      Alert.alert('Error', 'Reminder ID not found');
+      return;
+    }
+
+    const { useNotificationStore } = await import('../state/useNotificationStore');
+    const { settings } = useNotificationStore.getState();
+    const snoozeHours = settings.reminders?.defaultSnoozeHours || 24;
+
+    Alert.alert(
+      'Snooze Reminder',
+      `Snooze this reminder for ${snoozeHours} hours?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Snooze',
+          onPress: async () => {
+            try {
+              const { billchopService } = await import('../services/facade/billchopService');
+              const success = await billchopService.reminders.snooze(reminderId, snoozeHours);
+              
+              if (success) {
+                Alert.alert('Success', `Reminder snoozed for ${snoozeHours} hours`);
+                // Mark notification as read
+                handleMarkAsRead(notification.id);
+              } else {
+                Alert.alert('Error', 'Failed to snooze reminder');
+              }
+            } catch (error) {
+              console.error('Failed to snooze reminder:', error);
+              Alert.alert('Error', 'Failed to snooze reminder');
             }
           }
         }
@@ -100,41 +190,87 @@ export default function NotificationCenterScreen() {
       handleMarkAsRead(notification.id);
     }
 
-    // Navigate based on notification type
+    // Navigate based on notification type and data
+    const notifData = notification.data || {};
+    
     switch (notification.type) {
       case 'message':
-        if (notification.data?.chatId) {
-          (navigation as any).navigate('Chat', { 
-            chatId: notification.data.chatId,
-            otherUserId: notification.data.senderId 
+        if (notifData.chatId) {
+          navigation.navigate('Chat', { 
+            chatId: notifData.chatId,
+            otherUserId: notifData.senderId 
           });
         }
         break;
-      case 'listing':
-        if (notification.data?.listingId) {
-          // Navigate to listing detail
-          Alert.alert('Coming Soon', 'This will open the listing details.');
-        }
-        break;
+        
       case 'payment':
-        if (notification.data?.transactionId) {
-          // Navigate to payment details
-          Alert.alert('Coming Soon', 'This will open the payment details.');
+        // Navigate to relevant expense or settlement screen
+        if (notifData.expenseId) {
+          navigation.navigate('ExpenseDetail', { expenseId: notifData.expenseId });
+        } else if (notifData.type === 'settlement_confirmed') {
+          // Show settlement success
+          Alert.alert('Settlement Confirmed', notification.body);
+        } else {
+          // Generic payment view - go to billchop
+          navigation.navigate('Billchop');
         }
         break;
+        
+      case 'system':
+        // Handle various system notifications
+        if (notifData.type === 'split_request' && notifData.expenseId) {
+          navigation.navigate('ExpenseDetail', { expenseId: notifData.expenseId });
+        } else if (notifData.type === 'chore' && notifData.choreId) {
+          navigation.navigate('EditChore', { choreId: notifData.choreId });
+        } else if (notifData.type === 'budget') {
+          navigation.navigate('PersonalFinance', { selectedMode: 'local' });
+        } else if (notifData.type === 'goal') {
+          navigation.navigate('PersonalFinance', { selectedMode: 'local' });
+        } else {
+          // Generic system notification - show detail
+          Alert.alert(notification.title, notification.body);
+        }
+        break;
+        
       case 'community':
-        if (notification.data?.communityType === 'badge') {
-          // Navigate to user profile to see new badge
-          (navigation as any).navigate('UserProfile', { userId: currentUser?.id });
-        } else if (notification.data?.communityType === 'friend_request') {
-          // Navigate to friend requests
-          (navigation as any).navigate('FriendRequests');
+        // ✅ ENHANCED: Handle community message notifications
+        if (notifData.communityType === 'message' && notifData.senderId) {
+          navigation.navigate('Chat', {
+            otherUserId: notifData.senderId,
+            chatType: 'community',
+            communityContext: notifData.listingContext ? {
+              listingId: notifData.listingContext.listingId,
+              listingType: notifData.listingContext.listingType,
+              listingTitle: notifData.listingContext.listingTitle,
+              listingPrice: notifData.listingContext.listingPrice,
+              listingImage: notifData.listingContext.listingImage,
+            } : undefined,
+          });
+        } else if (notifData.communityType === 'badge') {
+          navigation.navigate('MySpace', { userId: currentUser?.id });
+        } else if (notifData.communityType === 'friend_request') {
+          navigation.navigate('FriendRequests');
+        } else if (notifData.postId) {
+          navigation.navigate('UnifiedCommunityDetail', { contentId: notifData.postId, contentType: 'post' });
+        } else {
+          navigation.navigate('Community');
         }
         break;
+        
+      case 'listing':
+        if (notifData.listingId) {
+          // Navigate to marketplace
+          navigation.navigate('Community');
+        }
+        break;
+        
+      default:
+        // Show notification detail
+        Alert.alert(notification.title, notification.body);
     }
   };
 
-  const getNotificationIcon = (type: NotificationData['type']) => {
+  const getNotificationIcon = (type: NotificationData['type']): string => {
     switch (type) {
       case 'message':
         return 'chatbubble';
@@ -191,275 +327,460 @@ export default function NotificationCenterScreen() {
   });
 
   const unreadCount = notifications.filter(n => !n.isRead).length;
+  
+  // ✅ NEW: Community inbox metrics
+  const communityNotifications = notifications.filter(n => n.type === 'community');
+  const communityUnreadCount = communityNotifications.filter(n => !n.isRead).length;
+  const communityMessageCount = communityNotifications.filter(
+    (n) => (n as any).communityType === 'message',
+  ).length;
 
-  const renderNotification = (notification: NotificationData) => (
-    <TouchableOpacity
-      key={notification.id}
-      style={[
-        styles.notificationCard,
+  const CollapsibleSectionHeader = ({
+    title,
+    subtitle,
+    icon,
+    isExpanded,
+    onToggle,
+    color = colors.primary,
+    style
+  }: {
+    title: string;
+    subtitle: string;
+    icon: string;
+    isExpanded: boolean;
+    onToggle: () => void;
+    color?: string;
+    style?: object;
+  }) => (
+    <Pressable 
+      onPress={onToggle} 
+      style={({ pressed }) => [
         { 
-          backgroundColor: isDark ? '#1F2937' : '#FFFFFF',
-          borderColor: isDark ? '#374151' : '#E5E7EB',
-          opacity: notification.isRead ? 0.7 : 1
-        }
+          marginHorizontal: 16, 
+          marginBottom: 16,
+          opacity: pressed ? 0.95 : 1,
+          transform: [{ scale: pressed ? 0.98 : 1 }]
+        }, 
+        style
       ]}
-      onPress={() => handleNotificationPress(notification)}
     >
-      <View style={styles.notificationHeader}>
-        <View style={styles.notificationIcon}>
-          <Ionicons 
-            name={getNotificationIcon(notification.type) as any} 
-            size={20} 
-            color={getNotificationColor(notification.type)} 
+      <View style={{ 
+        flexDirection: 'row', 
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        padding: 20,
+        backgroundColor: color,
+        borderRadius: 16,
+        shadowColor: '#000',
+        shadowOffset: {
+          width: 0,
+          height: 4,
+        },
+        shadowOpacity: 0.15,
+        shadowRadius: 8,
+        elevation: 6,
+        borderWidth: 0,
+      }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+          <View style={{ 
+            width: 40,
+            height: 40,
+            borderRadius: 20,
+            backgroundColor: 'rgba(255,255,255,0.25)',
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginRight: 16,
+            shadowColor: '#000',
+            shadowOffset: {
+              width: 0,
+              height: 2,
+            },
+            shadowOpacity: 0.1,
+            shadowRadius: 4,
+            elevation: 2,
+          }}>
+            <AppIcon name={icon as any} size={20} color="white" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={{
+              fontWeight: '700',
+              fontSize: 17,
+              color: 'white',
+              letterSpacing: 0.2,
+            }}>
+              {title}
+            </Text>
+            <Text style={{
+              fontSize: 14,
+              marginTop: 4,
+              color: 'rgba(255,255,255,0.85)',
+              fontWeight: '500',
+            }}>
+              {subtitle}
+            </Text>
+          </View>
+        </View>
+        <View style={{
+          width: 32,
+          height: 32,
+          borderRadius: 16,
+          backgroundColor: 'rgba(255,255,255,0.2)',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}>
+          <AppIcon
+            name={(isExpanded ? 'chevron-down' : 'chevron-forward') as any}
+            size={18}
+            color="white"
           />
         </View>
-        <View style={styles.notificationContent}>
-          <Text style={[
-            styles.notificationTitle,
-            { color: isDark ? '#F9FAFB' : '#111827' },
-            !notification.isRead && { fontWeight: '600' }
-          ]}>
-            {notification.title}
-          </Text>
-          <Text style={[
-            styles.notificationBody,
-            { color: isDark ? '#9CA3AF' : '#6B7280' }
-          ]}>
-            {notification.body}
-          </Text>
-          <Text style={[
-            styles.notificationTime,
-            { color: isDark ? '#6B7280' : '#9CA3AF' }
-          ]}>
-            {formatTime(notification.createdAt)}
-          </Text>
-        </View>
-        <View style={styles.notificationActions}>
-          {!notification.isRead && (
-            <View style={[styles.unreadDot, { backgroundColor: getNotificationColor(notification.type) }]} />
-          )}
-          <TouchableOpacity
-            style={styles.deleteButton}
-            onPress={() => handleDeleteNotification(notification.id)}
-          >
-            <Ionicons 
-              name="close" 
-              size={16} 
-              color={isDark ? '#9CA3AF' : '#6B7280'} 
-            />
-          </TouchableOpacity>
-        </View>
       </View>
-    </TouchableOpacity>
+    </Pressable>
   );
 
-  const filters = [
-    { key: 'all', label: 'All' },
-    { key: 'unread', label: 'Unread' },
-    { key: 'messages', label: 'Messages' },
-    { key: 'payments', label: 'Payments' },
-    { key: 'community', label: 'Community' },
+  const filters: Array<{
+    key: FilterType;
+    label: string;
+    count?: number;
+  }> = [
+    { key: 'all', label: 'All', count: notifications.length },
+    { key: 'unread', label: 'Unread', count: unreadCount },
+    { key: 'messages', label: 'Messages', count: notifications.filter(n => n.type === 'message').length },
+    { key: 'payments', label: 'Payments', count: notifications.filter(n => n.type === 'payment').length },
+    { key: 'community', label: 'Community', count: communityMessageCount }, // ✅ Show community message count
   ];
 
   return (
-    <View style={[styles.container, { paddingTop: insets.top, backgroundColor: colors.background }]}>
-      {/* Header */}
-      <View style={[styles.header, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
-        <TouchableOpacity
-          style={styles.backButton}
-          onPress={() => navigation.goBack()}
-        >
-          <Ionicons
-            name="arrow-back"
-            size={24}
-            color={colors.textPrimary}
-          />
-        </TouchableOpacity>
-        <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>
-          Notifications
-        </Text>
-        <View style={styles.headerActions}>
-          {unreadCount > 0 && (
-            <TouchableOpacity
-              style={styles.markAllButton}
-              onPress={handleMarkAllAsRead}
-            >
-              <Text style={[styles.markAllText, { color: colors.primary }]}>
-                Mark All Read
-              </Text>
-            </TouchableOpacity>
-          )}
-        </View>
-      </View>
+    <View style={{ flex: 1, backgroundColor: isDark ? "#111827" : "#F3F4F6" }}>
+      {/* Unified TopBar */}
+      <TopBar
+        variant="screen"
+        title="Notifications"
+        subtitle={unreadCount > 0 ? `${unreadCount} unread` : undefined}
+        rightIcon={unreadCount > 0 ? "checkmark-done" : undefined}
+        onRightPress={unreadCount > 0 ? handleMarkAllAsRead : undefined}
+      />
 
-      {/* Filter Segmented Control */}
-      <View style={{ flexDirection: 'row', marginHorizontal: 16, marginVertical: 8, padding: 4, borderWidth: 1, borderColor: colors.border, borderRadius: 9999, backgroundColor: colors.surface }}>
-        {filters.map(filter => (
-          <TouchableOpacity key={filter.key} onPress={() => setSelectedFilter(filter.key as any)} style={{ flex: 1, paddingVertical: 10, borderRadius: 9999, alignItems: 'center', backgroundColor: selectedFilter === filter.key ? colors.primary : 'transparent' }}>
-            <Text style={{ color: selectedFilter === filter.key ? colors.textInverse : colors.textSecondary, fontWeight: '700', fontSize: 12 }}>{filter.label}</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
+      {/* Removed redundant unread summary card - information already shown in header */}
 
-      {/* Notifications List */}
       <ScrollView 
-        style={[styles.content, { backgroundColor: colors.background }]}
+        style={{ flex: 1 }}
+        contentContainerStyle={{ 
+          paddingBottom: Math.max(140, (insets?.bottom || 0) + 120),
+          paddingHorizontal: 16,
+          paddingTop: 24
+        }}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={handleRefresh}
-            tintColor={colors.textPrimary}
+            tintColor={colors.primary}
           />
         }
+        showsVerticalScrollIndicator={false}
       >
+      {/* Modern Filter Tabs */}
+        <Animated.View entering={FadeInUp}>
+          <View style={{
+            backgroundColor: colors.surface,
+            borderRadius: 16,
+            padding: 16,
+            shadowColor: '#000',
+            shadowOffset: { width: 0, height: 2 },
+            shadowOpacity: 0.08,
+            shadowRadius: 8,
+            elevation: 3,
+            borderWidth: 1,
+            borderColor: colors.border + '20',
+          }}>
+
+            {/* Modern Tab Pills */}
+            <ScrollView 
+              horizontal 
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ paddingHorizontal: 4 }}
+            >
+              <View style={{ 
+                flexDirection: 'row', 
+                gap: 8,
+              }}>
+                {filters.map(filter => (
+                  <Pressable 
+                    key={filter.key} 
+                    onPress={() => setSelectedFilter(filter.key)} 
+                    style={({ pressed }) => [
+                      {
+                        paddingVertical: 10,
+                        paddingHorizontal: 16,
+                        borderRadius: 20,
+                        backgroundColor: selectedFilter === filter.key 
+                          ? colors.primary 
+                          : colors.surfaceVariant,
+                        borderWidth: 1,
+                        borderColor: selectedFilter === filter.key 
+                          ? colors.primary 
+                          : colors.border + '40',
+                        shadowColor: selectedFilter === filter.key ? colors.primary : 'transparent',
+                        shadowOffset: { width: 0, height: 2 },
+                        shadowOpacity: selectedFilter === filter.key ? 0.15 : 0,
+                        shadowRadius: 4,
+                        elevation: selectedFilter === filter.key ? 2 : 0,
+                        transform: [{ scale: pressed ? 0.95 : 1 }],
+                        minWidth: 70,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }
+                    ]}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <Text style={{ 
+                        color: selectedFilter === filter.key ? 'white' : colors.textSecondary, 
+                        fontWeight: selectedFilter === filter.key ? '600' : '500', 
+                        fontSize: 14,
+                        letterSpacing: 0.2,
+                      }}>
+                        {filter.label}
+                      </Text>
+                      {/* ✅ NEW: Show count badge */}
+                      {filter.count !== undefined && filter.count > 0 && (
+                        <View style={{
+                          backgroundColor: selectedFilter === filter.key ? 'rgba(255,255,255,0.3)' : colors.primary + '20',
+                          paddingHorizontal: 6,
+                          paddingVertical: 2,
+                          borderRadius: 10,
+                          minWidth: 20,
+                          alignItems: 'center',
+                        }}>
+                          <Text style={{
+                            color: selectedFilter === filter.key ? 'white' : colors.primary,
+                            fontSize: 11,
+                            fontWeight: '700',
+                          }}>
+                            {filter.count}
+                          </Text>
+                        </View>
+                      )}
+                    </View>
+                  </Pressable>
+                ))}
+              </View>
+            </ScrollView>
+          </View>
+        </Animated.View>
+
+      {/* Notifications List */}
+        <Animated.View entering={FadeInUp} style={{ marginTop: 16 }}>
+          {expandedSections.notifications && (
+            <View style={{
+              backgroundColor: colors.surface,
+              borderRadius: 16,
+              marginHorizontal: 16,
+              padding: 16,
+              shadowColor: '#000',
+              shadowOffset: {
+                width: 0,
+                height: 2,
+              },
+              shadowOpacity: 0.08,
+              shadowRadius: 8,
+              elevation: 3,
+              borderWidth: 1,
+              borderColor: colors.border + '20',
+            }}>
         {filteredNotifications.length === 0 ? (
-          <View style={styles.emptyContainer}>
-            <Ionicons 
-              name="notifications-off" 
-              size={64} 
-              color={colors.textTertiary} 
-            />
-            <Text style={[styles.emptyTitle, { color: colors.textPrimary }]}>
+                <View style={{ 
+              alignItems: 'center', 
+              paddingVertical: 32,
+                }}>
+                  <View style={{
+                    width: 60,
+                    height: 60,
+                    borderRadius: 30,
+                    backgroundColor: colors.surfaceVariant,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginBottom: 16,
+                    shadowColor: '#000',
+                    shadowOffset: {
+                      width: 0,
+                      height: 2,
+                    },
+                    shadowOpacity: 0.1,
+                    shadowRadius: 4,
+                    elevation: 2,
+                  }}>
+                      <AppIcon 
+                        name={'notifications-off' as any} 
+                        size={28} 
+                        color={colors.textTertiary} 
+                      />
+                  </View>
+            <Text style={{
+              fontSize: 18,
+              fontWeight: '600',
+              marginBottom: 6,
+              color: colors.textPrimary,
+              textAlign: 'center',
+              letterSpacing: 0.2,
+            }}>
               No notifications
             </Text>
-            <Text style={[styles.emptySubtitle, { color: colors.textSecondary }]}>
+            <Text style={{
+              fontSize: 14,
+              color: colors.textSecondary,
+              textAlign: 'center',
+              fontWeight: '500',
+              lineHeight: 20,
+            }}>
               {selectedFilter === 'all' 
                 ? 'You\'re all caught up!' 
                 : `No ${selectedFilter} notifications`
               }
             </Text>
-          </View>
-        ) : (
-          <View style={styles.notificationsContainer}>
-            {filteredNotifications.map(renderNotification)}
+                </View>
+              ) : (
+                <View>
+                  {filteredNotifications.map((notification, index) => (
+                    <Pressable
+                      key={notification.id}
+                      style={({ pressed }) => [
+                        {
+                          flexDirection: 'row',
+                          alignItems: 'flex-start',
+                          paddingVertical: 12,
+                          paddingHorizontal: 4,
+                          backgroundColor: pressed ? colors.ripple + '30' : 'transparent',
+                          borderRadius: 12,
+                          marginBottom: index < filteredNotifications.length - 1 ? 8 : 0,
+                          opacity: notification.isRead ? 0.75 : 1,
+                          transform: [{ scale: pressed ? 0.98 : 1 }],
+                        },
+                      ]}
+                      onPress={() => handleNotificationPress(notification)}
+                    >
+                      <View style={{
+                        width: 40,
+                        height: 40,
+                        borderRadius: 20,
+                        backgroundColor: colors.surfaceVariant,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        marginRight: 12,
+                        shadowColor: getNotificationColor(notification.type),
+                        shadowOffset: {
+                          width: 0,
+                          height: 2,
+                        },
+                        shadowOpacity: 0.15,
+                        shadowRadius: 4,
+                        elevation: 3,
+                      }}>
+                        <AppIcon 
+                          name={getNotificationIcon(notification.type) as any} 
+                          size={18} 
+                          color={getNotificationColor(notification.type)} 
+                        />
+                      </View>
+                      <View style={{ flex: 1, marginRight: 8 }}>
+                        <Text style={{
+                          fontSize: 14,
+                          fontWeight: !notification.isRead ? '700' : '600',
+                          color: colors.textPrimary,
+                          marginBottom: 4,
+                          letterSpacing: 0.2,
+                          lineHeight: 18,
+                        }}>
+                          {notification.title}
+                        </Text>
+                        <Text style={{
+                          fontSize: 12,
+                          lineHeight: 16,
+                          color: colors.textSecondary,
+                          marginBottom: 4,
+                          fontWeight: '500',
+                        }}>
+                          {notification.body}
+                        </Text>
+                        <Text style={{
+                          fontSize: 10,
+                          color: colors.textTertiary,
+                          fontWeight: '600',
+                          letterSpacing: 0.3,
+                        }}>
+                          {formatTime(notification.createdAt)}
+                        </Text>
+                      </View>
+                      <View style={{ alignItems: 'flex-end', justifyContent: 'space-between', minHeight: 48 }}>
+                        {!notification.isRead && (
+                          <View style={{
+                            width: 12,
+                            height: 12,
+                            borderRadius: 6,
+                            backgroundColor: '#EF4444',
+                            shadowColor: '#EF4444',
+                            shadowOffset: {
+                              width: 0,
+                              height: 2,
+                            },
+                            shadowOpacity: 0.4,
+                            shadowRadius: 4,
+                            elevation: 4,
+                            borderWidth: 2,
+                            borderColor: 'white',
+                          }} />
+                        )}
+                        {/* Snooze button for payment reminders */}
+                        {notification.type === 'payment' && notification.data?.reminderId && (
+                          <Pressable
+                            onPress={(e) => {
+                              e.stopPropagation();
+                              handleSnoozeReminder(notification);
+                            }}
+                            style={({ pressed }) => [
+                              {
+                                padding: 6,
+                                borderRadius: 12,
+                                backgroundColor: pressed ? colors.ripple + '50' : colors.surfaceVariant,
+                                marginBottom: 4,
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              }
+                            ]}
+                          >
+                            <AppIcon 
+                              name="time-outline" as any
+                              size={16}
+                              color={colors.primary}
+                            />
+                          </Pressable>
+                        )}
+                        <Pressable
+                          style={({ pressed }) => [
+                            { 
+                              padding: 8,
+                              borderRadius: 16,
+                              backgroundColor: pressed ? colors.ripple + '50' : 'transparent',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }
+                          ]}
+                          onPress={() => handleDeleteNotification(notification.id)}
+                        >
+                          <AppIcon 
+                            name={'close' as any} 
+                            size={16} 
+                            color={colors.textSecondary} 
+                          />
+                        </Pressable>
+                      </View>
+                    </Pressable>
+                  ))}
+                </View>
+              )}
           </View>
         )}
+        </Animated.View>
       </ScrollView>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#F9FAFB',
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#E5E7EB',
-  },
-  backButton: {
-    padding: 8,
-  },
-  headerTitle: {
-    fontSize: 20,
-    fontWeight: 'bold',
-  },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  markAllButton: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-  },
-  markAllText: {
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  filterContainer: {
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#E5E7EB',
-  },
-  filterTab: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: 'transparent',
-    marginRight: 12,
-    gap: 6,
-  },
-  filterText: {
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  content: {
-    flex: 1,
-  },
-  emptyContainer: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 60,
-  },
-  emptyTitle: {
-    fontSize: 18,
-    fontWeight: '600',
-    marginTop: 16,
-    marginBottom: 8,
-  },
-  emptySubtitle: {
-    fontSize: 16,
-    textAlign: 'center',
-  },
-  notificationsContainer: {
-    padding: 16,
-  },
-  notificationCard: {
-    padding: 16,
-    borderRadius: 12,
-    borderWidth: 1,
-    marginBottom: 12,
-  },
-  notificationHeader: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-  },
-  notificationIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: '#F3F4F6',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
-  },
-  notificationContent: {
-    flex: 1,
-    marginRight: 12,
-  },
-  notificationTitle: {
-    fontSize: 16,
-    marginBottom: 4,
-  },
-  notificationBody: {
-    fontSize: 14,
-    lineHeight: 20,
-    marginBottom: 8,
-  },
-  notificationTime: {
-    fontSize: 12,
-  },
-  notificationActions: {
-    alignItems: 'flex-end',
-    gap: 8,
-  },
-  unreadDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  deleteButton: {
-    padding: 4,
-  },
-}); 

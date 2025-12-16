@@ -1,17 +1,25 @@
 import React from 'react';
 import { View, Text, FlatList, TouchableOpacity } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../context/ThemeContext';
-import { useUserStore } from '../state/useUserStore';
-import { ScreenTopBar } from '../components/TopBar';
+import { useProfileStore } from '../state/stores/useProfileStore';
+import { useCommunityPostsStore } from '../state/stores/useCommunityPostsStore';
+import TopBar from '../components/TopBar';
 
 export default function MyPostsScreen() {
   const { colors } = useTheme();
-  const { currentUser, communityPosts } = useUserStore();
+  const { currentUser } = useProfileStore();
+  const communityPosts = useCommunityPostsStore((state) => state.posts);
+  const insets = useSafeAreaInsets();
   const minePosts = communityPosts.filter(p => p.userId === currentUser?.id);
+  const bottomPadding = Math.max((insets?.bottom || 0) + 120, 160);
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
-      <ScreenTopBar title="My Posts" subtitle="Your community posts" />
+      <TopBar
+        variant="screen"
+        title="My Posts"
+      />
       <FlatList
         data={minePosts}
         keyExtractor={(p) => p.id}
@@ -21,7 +29,16 @@ export default function MyPostsScreen() {
             <Text style={{ color: colors.textSecondary }} numberOfLines={2}>{item.content}</Text>
           </TouchableOpacity>
         )}
-        ListEmptyComponent={<Text style={{ color: colors.textSecondary, padding: 16 }}>No posts yet</Text>}
+        contentContainerStyle={{
+          paddingHorizontal: 16,
+          paddingTop: 24,
+          paddingBottom: bottomPadding,
+        }}
+        ListEmptyComponent={
+          <View style={{ alignItems: 'center', marginTop: 80 }}>
+            <Text style={{ color: colors.textSecondary }}>No posts yet</Text>
+          </View>
+        }
       />
     </View>
   );

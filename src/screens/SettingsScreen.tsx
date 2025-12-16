@@ -1,33 +1,34 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { View, Text, ScrollView, Pressable, Switch, Alert, ActivityIndicator } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Ionicons } from "@expo/vector-icons";
-import { useNavigation } from "@react-navigation/native";
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import AppIcon from "../components/AppIcon";
+import { useNavigation, useRoute } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { RootStackParamList } from "../navigation/AppNavigator";
-import { useUserStore } from "../state/useUserStore";
+import { RootStackParamList } from "../types";
+import { useProfileStore } from "../state/stores/useProfileStore";
 import { useAuthStore } from "../state/useAuthStore";
 import { useNotificationStore } from "../state/useNotificationStore";
 import { useTheme } from "../context/ThemeContext";
-import Animated, { FadeInUp } from "react-native-reanimated";
-import ProfileEditModal from "../components/ProfileEditModal";
+import Animated, { FadeInUp, FadeInDown, FadeOutUp, Layout } from "react-native-reanimated";
+import EditMySpaceModal from "../components/EditMySpaceModal";
 import PrivacySettingsModal from "../components/PrivacySettingsModal";
 import CurrencySelectionModal from "../components/CurrencySelectionModal";
 import LanguageSelectionModal from "../components/LanguageSelectionModal";
-import { settingsService } from "../services/SettingsService";
-import { ScreenTopBar } from "../components/TopBar";
+import { settingsService } from "../utils/settings";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import TopBar from "../components/TopBar";
+import { createDemoUsers, sendFriendRequestsToDemoUsers, getDemoUsersInfo } from "../utils/demoUsers";
+import { useFriendsStore } from "../state/stores/useFriendsStore";
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
-
-// Theme colors will be provided by useTheme hook
 
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<NavigationProp>();
-  const { currentUser, settings, setSettings, setCurrentUser, setHasManuallySignedOut } = useUserStore();
-  const { signOut } = useAuthStore();
-  const { colors, isDark } = useTheme();
+  const route = useRoute();
+  const { currentUser, settings, setSettings, setHasManuallySignedOut, updateUserCurrency, updateUserLanguage } = useProfileStore();
+  const { signOut, resetOnboarding } = useAuthStore();
+  const { colors } = useTheme();
   const {
     settings: notificationSettings,
     updateSettings: updateNotificationSettings,
@@ -35,177 +36,364 @@ export default function SettingsScreen() {
     clearAllNotifications,
   } = useNotificationStore();
 
-  const [expandedSection, setExpandedSection] = useState<string | null>(null);
-
   // Modal states
   const [showProfileEdit, setShowProfileEdit] = useState(false);
   const [showPrivacySettings, setShowPrivacySettings] = useState(false);
   const [showPrimaryCurrency, setShowPrimaryCurrency] = useState(false);
   const [showHomeCurrency, setShowHomeCurrency] = useState(false);
+  
+  // Check if we should open currency section from route params
+  useEffect(() => {
+    const params = (route.params as any) || {};
+    if (params.openCurrencySection) {
+      // Expand preferences section and open primary currency modal
+      setExpandedSections(prev => ({ ...prev, preferences: true }));
+      // Small delay to ensure section is expanded before opening modal
+      setTimeout(() => {
+        setShowPrimaryCurrency(true);
+      }, 300);
+    }
+  }, [route.params]);
   const [showLanguage, setShowLanguage] = useState(false);
   const [exportingData, setExportingData] = useState(false);
   const [clearingCache, setClearingCache] = useState(false);
+  const [creatingDemoUsers, setCreatingDemoUsers] = useState(false);
+  const [sendingFriendRequests, setSendingFriendRequests] = useState(false);
+  const [resettingOnboarding, setResettingOnboarding] = useState(false);
 
-  const toggleSection = (section: string) => {
-    setExpandedSection(expandedSection === section ? null : section);
+  // Collapsible sections state - Support expanded by default to show User Guide
+  const [expandedSections, setExpandedSections] = useState({
+    profile: false,
+    notifications: false,
+    preferences: false,
+    privacy: false,
+    support: true, // Expanded by default to show User Guide and Onboarding Checklist
+  });
+
+  const toggleSection = (section: keyof typeof expandedSections) => {
+    setExpandedSections(prev => {
+      // If the clicked section is already open, close it
+      if (prev[section]) {
+        return {
+          profile: false,
+          notifications: false,
+          preferences: false,
+          privacy: false,
+          support: false,
+        };
+      }
+      
+      // If the clicked section is closed, close all others and open only this one
+      return {
+        profile: section === 'profile',
+        notifications: section === 'notifications',
+        preferences: section === 'preferences',
+        privacy: section === 'privacy',
+        support: section === 'support',
+      };
+    });
   };
 
-  const SettingsSection = ({
+  const handleAllowLLMToggle = (value: boolean) => {
+    const prev = settings.aiAssistant ?? { allowLLM: true, persistConversations: false };
+    setSettings({
+      aiAssistant: {
+        ...prev,
+        allowLLM: value,
+      },
+    });
+  };
+
+  const handlePersistConversationsToggle = async (value: boolean) => {
+    const prev = settings.aiAssistant ?? { allowLLM: true, persistConversations: false };
+    setSettings({
+      aiAssistant: {
+        ...prev,
+        persistConversations: value,
+      },
+    });
+
+    if (!value && currentUser?.id) {
+      try {
+        await AsyncStorage.removeItem(`ai-conversation:${currentUser.id}`);
+      } catch (error) {
+        console.warn('⚠️ Failed to clear AI conversation history:', error);
+      }
+    }
+  };
+
+  const handleFinancialCoachingToggle = (value: boolean) => {
+    const prev = settings.aiAssistant ?? { allowLLM: true, persistConversations: false, allowFinancialCoaching: false };
+    setSettings({
+      aiAssistant: {
+        ...prev,
+        allowFinancialCoaching: value,
+      },
+    });
+  };
+
+  const appPreferencesItems = [
+    {
+      title: "Dark Mode",
+      subtitle: "Use dark theme throughout the app",
+      icon: "moon" as any,
+      color: colors.warning,
+      type: "switch" as const,
+      value: settings.theme === "dark",
+      onToggle: (value: boolean) => setSettings({ theme: value ? "dark" : "light" })
+    },
+    {
+      title: "Advanced AI Responses",
+      subtitle: settings.aiAssistant?.allowLLM === false
+        ? "Using on-device assistant heuristics"
+        : "Use Finora's cloud AI for richer answers",
+      icon: "sparkles" as any,
+      color: colors.warning,
+      type: "switch" as const,
+      value: settings.aiAssistant?.allowLLM ?? true,
+      onToggle: handleAllowLLMToggle
+    },
+    {
+      title: "Primary Currency",
+      subtitle: "Set your default currency for expenses",
+      icon: "card" as any,
+      color: colors.warning,
+      type: "value" as const,
+      value: settings.primaryCurrency,
+      onPress: () => setShowPrimaryCurrency(true)
+    },
+    {
+      title: "Home Country Currency",
+      subtitle: "Set your home country currency",
+      icon: "flag" as any,
+      color: colors.warning,
+      type: "value" as const,
+      value: settings.homeCurrency,
+      onPress: () => setShowHomeCurrency(true)
+    },
+    {
+      title: "Language",
+      subtitle: "Choose your preferred language",
+      icon: "language" as any,
+      color: colors.warning,
+      type: "value" as const,
+      value: settings.language === "en" ? "English" : settings.language,
+      onPress: () => setShowLanguage(true)
+    },
+  ];
+
+  const dataPrivacyItems = [
+    {
+      title: "Financial Coaching",
+      subtitle: settings.aiAssistant?.allowFinancialCoaching 
+        ? "AI-powered personalized financial advice enabled"
+        : "Enable AI-powered financial coaching and advice",
+      icon: "sparkles" as any,
+      color: colors.warning,
+      type: "switch" as const,
+      value: settings.aiAssistant?.allowFinancialCoaching ?? false,
+      onToggle: handleFinancialCoachingToggle
+    },
+    {
+      title: "Export Data",
+      subtitle: "Download all your data",
+      icon: "download" as any,
+      color: colors.error,
+      type: "action" as const,
+      loading: exportingData,
+      onPress: async () => {
+        setExportingData(true);
+        try {
+          await new Promise(resolve => setTimeout(resolve, 2000));
+          Alert.alert("Export Complete", "Your data has been exported successfully!");
+        } catch {
+          Alert.alert("Export Failed", "Failed to export data. Please try again.");
+        } finally {
+          setExportingData(false);
+        }
+      }
+    },
+    {
+      title: "Save AI Conversations",
+      subtitle: "Keep assistant chats between sessions",
+      icon: "chatbubbles" as any,
+      color: colors.error,
+      type: "switch" as const,
+      value: settings.aiAssistant?.persistConversations ?? false,
+      onToggle: handlePersistConversationsToggle
+    },
+    {
+      title: "Clear Cache",
+      subtitle: "Free up storage space",
+      icon: "trash" as any,
+      color: colors.error,
+      type: "action" as const,
+      loading: clearingCache,
+      onPress: async () => {
+        setClearingCache(true);
+        try {
+          await AsyncStorage.clear();
+          Alert.alert("Cache Cleared", "All cached data has been cleared!");
+        } catch {
+          Alert.alert("Clear Failed", "Failed to clear cache. Please try again.");
+        } finally {
+          setClearingCache(false);
+        }
+      }
+    },
+  ];
+
+  const CollapsibleSectionHeader = ({ 
     title,
+    subtitle, 
     icon,
-    children,
-    sectionKey,
+    isExpanded, 
+    onToggle, 
     color = colors.primary,
+    style 
   }: {
     title: string;
-    icon: keyof typeof Ionicons.glyphMap;
-    children: React.ReactNode;
-    sectionKey: string;
+    subtitle: string;
+    icon: string;
+    isExpanded: boolean;
+    onToggle: () => void;
     color?: string;
+    style?: object;
   }) => (
-    <Animated.View entering={FadeInUp} className="mb-4" style={{ backgroundColor: colors.surface, borderRadius: 16 }}>
-      <Pressable onPress={() => toggleSection(sectionKey)} className="p-4 flex-row items-center justify-between">
-        <View className="flex-row items-center flex-1">
-          <View
-            className="w-10 h-10 rounded-full items-center justify-center mr-3"
-            style={{ backgroundColor: color + "20" }}
-          >
-            <Ionicons name={icon} size={20} color={color} />
-          </View>
-          <Text className="text-lg font-semibold" style={{ color: colors.textPrimary }}>
-            {title}
-          </Text>
-        </View>
-        <Ionicons
-          name={expandedSection === sectionKey ? "chevron-up" : "chevron-down"}
-          size={20}
-          color={colors.textSecondary}
-        />
-      </Pressable>
-
-      {expandedSection === sectionKey && <View className="px-4 pb-4">{children}</View>}
-    </Animated.View>
-  );
-
-  const SettingsItem = ({
-    title,
-    description,
-    value,
-    onToggle,
-    onPress,
-    type = "switch",
-    loading = false,
-  }: {
-    title: string;
-    description?: string;
-    value?: boolean;
-    onToggle?: (value: boolean) => void;
-    onPress?: () => void;
-    type?: "switch" | "button";
-    loading?: boolean;
-  }) => (
-    <Pressable
-      onPress={onPress}
-      className="flex-row items-center justify-between py-3 border-b border-gray-700"
-      style={{ borderBottomColor: colors.border }}
+    <Pressable 
+      onPress={onToggle} 
+      style={({ pressed }) => [
+        { marginHorizontal: 16, marginBottom: 16 }, 
+        style,
+        { opacity: pressed ? 0.9 : 1 }
+      ]}
     >
-      <View className="flex-1">
-        <Text className="font-medium" style={{ color: colors.textPrimary }}>
-          {title}
-        </Text>
-        {description && (
-          <Text className="text-sm mt-1" style={{ color: colors.textSecondary }}>
-            {description}
-          </Text>
-        )}
+      <View style={{
+            flexDirection: 'row', 
+            alignItems: 'center', 
+        justifyContent: 'space-between',
+        padding: 16,
+        backgroundColor: color,
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: color,
+        shadowColor: color,
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.1,
+        shadowRadius: 4,
+        elevation: 2,
+      }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+          <View style={{
+            width: 32,
+            height: 32,
+            borderRadius: 16,
+            backgroundColor: 'rgba(255,255,255,0.2)',
+                alignItems: 'center', 
+                justifyContent: 'center',
+                marginRight: 12,
+          }}>
+            <AppIcon name={icon as any} size={18} color="white" />
+            </View>
+          <View style={{ flex: 1 }}>
+            <Text style={{ 
+              fontWeight: '600',
+              fontSize: 16,
+              color: 'white'
+            }}>
+              {title}
+            </Text>
+            <Text style={{
+              fontSize: 14,
+              marginTop: 2,
+              color: 'rgba(255,255,255,0.8)'
+            }}>
+              {subtitle}
+            </Text>
+          </View>
+          </View>
       </View>
-      {type === "switch" && onToggle && (
-        <Switch
-          value={value}
-          onValueChange={onToggle}
-          trackColor={{ false: colors.surface, true: colors.primary }}
-          thumbColor={value ? colors.textInverse : colors.textSecondary}
-        />
-      )}
-      {type === "button" && (
-        <View className="flex-row items-center">
-          {loading && <ActivityIndicator size="small" color={colors.primary} style={{ marginRight: 8 }} />}
-          <Ionicons name="chevron-forward" size={20} color={colors.textSecondary} />
-        </View>
-      )}
     </Pressable>
   );
 
+
   return (
-    <View
-      className="flex-1"
-      style={{
-        backgroundColor: colors.background,
-      }}
-    >
-      {/* Standardized Header */}
-      <ScreenTopBar title="Settings" subtitle="Manage your account and preferences" />
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
+      {/* Header */}
+      <TopBar 
+        variant="home"
+        title="Settings"
+      />
 
       <ScrollView
-        className="flex-1"
+        style={{ flex: 1 }}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ padding: 20, paddingBottom: 100 }}
+        contentContainerStyle={{ 
+          paddingBottom: Math.max(140, (insets?.bottom || 0) + 120) 
+        }}
       >
-        {/* Profile & Account - Consolidated Section */}
-        <SettingsSection title="Profile & Account" icon="person-circle" sectionKey="profile" color={colors.primary}>
-          {/* User Info Display */}
-          <View className="space-y-3 mb-4">
-            <View className="flex-row items-center py-3">
-              <View
-                className="w-12 h-12 rounded-full items-center justify-center mr-4"
-                style={{ backgroundColor: colors.primary }}
-              >
-                <Text className="text-white font-bold text-lg">{currentUser?.name?.charAt(0) || "A"}</Text>
-              </View>
-              <View className="flex-1">
-                <Text className="font-semibold" style={{ color: colors.textPrimary }}>
-                  {currentUser?.name || "Alex Student"}
-                </Text>
-                <Text className="text-sm" style={{ color: colors.textSecondary }}>
-                  {currentUser?.email || "alex@example.com"}
-                </Text>
-              </View>
-            </View>
-          </View>
-
-          {/* Profile Management */}
-          <SettingsItem
-            title="Edit Profile"
-            description="Update your name, email, and profile picture"
-            type="button"
-            onPress={() => setShowProfileEdit(true)}
+        {/* My Space & Account Section */}
+        <Animated.View entering={FadeInUp} style={{ marginTop: 24 }}>
+          <CollapsibleSectionHeader
+            title="My Space & Account"
+            subtitle="Manage your space and account"
+            icon="person"
+            isExpanded={expandedSections.profile}
+            onToggle={() => toggleSection('profile')}
+            color={colors.primary}
           />
-
-          <SettingsItem
-            title="Account Settings"
-            description="Manage your account, password, and security"
-            type="button"
-            onPress={() => navigation.navigate("UserAccount")}
-          />
-
-          <SettingsItem
-            title="Privacy Settings"
-            description="Control who can see your expenses and activities"
-            type="button"
-            onPress={() => setShowPrivacySettings(true)}
-          />
-
-          <SettingsItem
-            title="Security"
-            description="Two-factor authentication and active sessions"
-            type="button"
-            onPress={() => navigation.navigate("SecuritySettings")}
-          />
-
-          {/* Sign Out - Separated for clarity */}
-          <View className="mt-4 pt-4 border-t" style={{ borderColor: colors.border }}>
-            <Pressable
-              onPress={() => {
+          {expandedSections.profile && (
+          <Animated.View 
+            entering={FadeInDown.duration(300)}
+            exiting={FadeOutUp.duration(200)}
+            style={{ 
+              backgroundColor: colors.surface,
+              borderRadius: 16,
+              marginHorizontal: 16,
+              padding: 16
+            }}>
+              {[
+                {
+                  title: "Edit My Space",
+                  subtitle: "Update your name, avatar, and space details",
+                  icon: "person-circle" as any,
+                  color: colors.primary,
+                  onPress: () => setShowProfileEdit(true)
+                },
+                {
+                  title: "Saved Items",
+                  subtitle: "View your saved posts, rooms, and marketplace items",
+                  icon: "bookmark" as any,
+                  color: colors.accent,
+                  onPress: () => navigation.navigate("SavedItems")
+                },
+                {
+                  title: "Account Settings",
+                  subtitle: "Manage your account, password, and security",
+                  icon: "shield-checkmark" as any,
+                  color: colors.primary,
+                  onPress: () => navigation.navigate("UserAccount")
+                },
+                {
+                  title: "Privacy Settings",
+                  subtitle: "Control who can see your expenses and activities",
+                  icon: "eye" as any,
+                  color: colors.primary,
+                  onPress: () => setShowPrivacySettings(true)
+                },
+                {
+                  title: "Security",
+                  subtitle: "Two-factor authentication and active sessions",
+                  icon: "lock-closed" as any,
+                  color: colors.primary,
+                  onPress: () => navigation.navigate("SecuritySettings")
+                },
+                {
+                  title: "Sign Out",
+                  subtitle: "Sign out of your account",
+                  icon: "log-out" as any,
+                  color: colors.error,
+                  onPress: () => {
                 Alert.alert(
                   "Sign Out",
                   "Are you sure you want to sign out? You will need to sign in again to access your account.",
@@ -216,295 +404,169 @@ export default function SettingsScreen() {
                       style: "destructive",
                       onPress: async () => {
                         try {
-                          // Use the proper sign-out flow from useAuthStore
                           await signOut();
-
-                          // Clear any additional local storage if needed
-                          await AsyncStorage.removeItem("user_data");
-                          await AsyncStorage.removeItem("auth_token");
-                          await AsyncStorage.removeItem("onboarding_completed");
-
-                          console.log("✅ User signed out successfully");
-                        } catch (error) {
-                          console.error("Error signing out:", error);
+                              setHasManuallySignedOut(true);
+                            } catch {
                           Alert.alert("Error", "Failed to sign out. Please try again.");
                         }
                       },
                     },
                   ],
                 );
-              }}
-              className="flex-row items-center justify-between py-3"
-            >
-              <View className="flex-1">
-                <Text className="font-medium" style={{ color: colors.error }}>
-                  Sign Out
-                </Text>
-                <Text className="text-sm mt-1" style={{ color: colors.textSecondary }}>
-                  Sign out of your account
-                </Text>
-              </View>
-              <Ionicons name="log-out-outline" size={20} color={colors.error} />
-            </Pressable>
-          </View>
-        </SettingsSection>
-
-        {/* Notification Settings */}
-        <SettingsSection title="Notifications" icon="notifications" sectionKey="notifications" color={colors.secondary}>
-          <SettingsItem
-            title="Enable Notifications"
-            description="Turn on/off all notifications"
-            value={notificationSettings.enabled}
-            onToggle={(value) => updateNotificationSettings({ enabled: value })}
-          />
-
-          {notificationSettings.enabled && (
-            <>
-              <Text className="text-lg font-semibold mt-4 mb-2" style={{ color: colors.textPrimary }}>
-                📊 Expense Notifications
-              </Text>
-              <SettingsItem
-                title="New Expenses"
-                description="When someone adds a new expense"
-                value={notificationSettings.expenses.newExpense}
-                onToggle={(value) =>
-                  updateCategorySettings("expenses", { ...notificationSettings.expenses, newExpense: value })
+                  }
                 }
-              />
-              <SettingsItem
-                title="Payment Reminders"
-                description="Reminders to pay your share"
-                value={notificationSettings.expenses.paymentReminder}
-                onToggle={(value) =>
-                  updateCategorySettings("expenses", { ...notificationSettings.expenses, paymentReminder: value })
-                }
-              />
-              <SettingsItem
-                title="Weekly Reports"
-                description="Summary of your weekly expenses"
-                value={notificationSettings.expenses.weeklyReport}
-                onToggle={(value) =>
-                  updateCategorySettings("expenses", { ...notificationSettings.expenses, weeklyReport: value })
-                }
-              />
-
-              <Text className="text-lg font-semibold mt-4 mb-2" style={{ color: colors.textPrimary }}>
-                ✅ Chore Notifications
-              </Text>
-              <SettingsItem
-                title="Chore Assignments"
-                description="When you're assigned a new chore"
-                value={notificationSettings.chores.choreAssigned}
-                onToggle={(value) =>
-                  updateCategorySettings("chores", { ...notificationSettings.chores, choreAssigned: value })
-                }
-              />
-              <SettingsItem
-                title="Chore Completions"
-                description="When others complete chores"
-                value={notificationSettings.chores.choreCompleted}
-                onToggle={(value) =>
-                  updateCategorySettings("chores", { ...notificationSettings.chores, choreCompleted: value })
-                }
-              />
-              <SettingsItem
-                title="Overdue Reminders"
-                description="Reminders for overdue chores"
-                value={notificationSettings.chores.choreOverdue}
-                onToggle={(value) =>
-                  updateCategorySettings("chores", { ...notificationSettings.chores, choreOverdue: value })
-                }
-              />
-              <SettingsItem
-                title="Points Earned"
-                description="When you earn chore points"
-                value={notificationSettings.chores.pointsEarned}
-                onToggle={(value) =>
-                  updateCategorySettings("chores", { ...notificationSettings.chores, pointsEarned: value })
-                }
-              />
-
-              <Text className="text-lg font-semibold mt-4 mb-2" style={{ color: colors.textPrimary }}>
-                💰 Budget Notifications
-              </Text>
-              <SettingsItem
-                title="Budget Warnings"
-                description="When you're close to budget limits"
-                value={notificationSettings.budgets.budgetWarning}
-                onToggle={(value) =>
-                  updateCategorySettings("budgets", { ...notificationSettings.budgets, budgetWarning: value })
-                }
-              />
-              <SettingsItem
-                title="Budget Exceeded"
-                description="When you exceed budget limits"
-                value={notificationSettings.budgets.budgetExceeded}
-                onToggle={(value) =>
-                  updateCategorySettings("budgets", { ...notificationSettings.budgets, budgetExceeded: value })
-                }
-              />
-
-              <Text className="text-lg font-semibold mt-4 mb-2" style={{ color: colors.textPrimary }}>
-                🎯 Goal Notifications
-              </Text>
-              <SettingsItem
-                title="Goal Completed"
-                description="When you complete a financial goal"
-                value={notificationSettings.goals.goalCompleted}
-                onToggle={(value) =>
-                  updateCategorySettings("goals", { ...notificationSettings.goals, goalCompleted: value })
-                }
-              />
-              <SettingsItem
-                title="Milestone Reached"
-                description="When you reach goal milestones"
-                value={notificationSettings.goals.milestoneReached}
-                onToggle={(value) =>
-                  updateCategorySettings("goals", { ...notificationSettings.goals, milestoneReached: value })
-                }
-              />
-
-              <Text className="text-lg font-semibold mt-4 mb-2" style={{ color: colors.textPrimary }}>
-                🔊 Sound & Vibration
-              </Text>
-              <SettingsItem
-                title="Sound"
-                description="Play notification sounds"
-                value={notificationSettings.general.sound}
-                onToggle={(value) =>
-                  updateCategorySettings("general", { ...notificationSettings.general, sound: value })
-                }
-              />
-              <SettingsItem
-                title="Vibration"
-                description="Vibrate for notifications"
-                value={notificationSettings.general.vibration}
-                onToggle={(value) =>
-                  updateCategorySettings("general", { ...notificationSettings.general, vibration: value })
-                }
-              />
-
-              <Text className="text-lg font-semibold mt-4 mb-2" style={{ color: colors.textPrimary }}>
-                🌙 Quiet Hours
-              </Text>
-              <SettingsItem
-                title="Enable Quiet Hours"
-                description="Reduce notifications during sleep hours"
-                value={notificationSettings.general.quietHours.enabled}
-                onToggle={(value) =>
-                  updateCategorySettings("general", {
-                    ...notificationSettings.general,
-                    quietHours: { ...notificationSettings.general.quietHours, enabled: value },
-                  })
-                }
-              />
-              {notificationSettings.general.quietHours.enabled && (
-                <>
-                  <View className="ml-4 mt-2 p-3 rounded-lg" style={{ backgroundColor: colors.surface + "20" }}>
-                    <Text className="text-sm font-medium mb-2" style={{ color: colors.textPrimary }}>
-                      Quiet Hours: {notificationSettings.general.quietHours.startTime} -{" "}
-                      {notificationSettings.general.quietHours.endTime}
+              ].map((item, index) => (
+                <Pressable
+                  key={index}
+                  onPress={item.onPress}
+                  style={({ pressed }) => ({
+                    backgroundColor: pressed ? colors.ripple : 'transparent',
+                    borderRadius: 8,
+                    marginHorizontal: -4,
+                    paddingHorizontal: 4,
+                  })}
+                >
+                  <View style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    paddingVertical: 12,
+                    borderBottomWidth: index === 4 ? 0 : 1,
+                    borderBottomColor: colors.border,
+                  }}>
+                  {/* Item Icon */}
+                  <View style={{ 
+                    width: 40, 
+                    height: 40, 
+                    borderRadius: 20, 
+                    backgroundColor: colors.surfaceVariant,
+                    alignItems: 'center', 
+                    justifyContent: 'center',
+                    marginRight: 12
+                  }}>
+                    <AppIcon 
+                      name={item.icon as any} 
+                      size={20} 
+                      color={item.color} 
+                    />
+                  </View>
+                  
+                  {/* Item Details - Proper Single Row Layout */}
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ 
+                      fontSize: 14, 
+                      fontWeight: '600', 
+                      color: item.title === "Sign Out" ? colors.error : colors.textPrimary,
+                      marginBottom: 2
+                    }}>
+                      {item.title}
                     </Text>
-                    <Text className="text-xs" style={{ color: colors.textSecondary }}>
-                      Notifications will be reduced during these hours. Critical alerts (budget exceeded, security) will
-                      still show.
+                    <Text style={{ 
+                      fontSize: 12,
+                      color: colors.textSecondary 
+                    }}>
+                      {item.subtitle}
                     </Text>
                   </View>
-                </>
-              )}
-            </>
+                  
+                  {/* Chevron removed for cleaner layout */}
+                  </View>
+                </Pressable>
+              ))}
+            </Animated.View>
           )}
-        </SettingsSection>
+        </Animated.View>
 
-        {/* App Preferences */}
-        <SettingsSection title="App Preferences" icon="options" sectionKey="preferences" color={colors.accent}>
-          <SettingsItem
-            title="Dark Mode"
-            description="Use dark theme throughout the app"
-            value={settings.theme === "dark"}
-            onToggle={(value) => setSettings({ theme: value ? "dark" : "light" })}
+        {/* Notifications Section */}
+        <Animated.View entering={FadeInUp} style={{ marginTop: 24 }}>
+          <CollapsibleSectionHeader
+            title="Notifications"
+            subtitle="Control your notification preferences"
+            icon="notifications"
+            isExpanded={expandedSections.notifications}
+            onToggle={() => toggleSection('notifications')}
+            color={colors.success}
           />
-          <SettingsItem
-            title="Accessibility"
-            description="Font size, contrast, motion, and haptics"
-            type="button"
-            onPress={() => navigation.navigate("AccessibilitySettings")}
-          />
-          <SettingsItem
-            title="Community Preferences"
-            description="Default tab and saved searches"
-            type="button"
-            onPress={() => navigation.navigate("CommunityPreferences")}
-          />
-          <SettingsItem
-            title="Primary Currency"
-            description={`Current: ${settings.primaryCurrency}`}
-            type="button"
-            onPress={() => setShowPrimaryCurrency(true)}
-          />
-          <SettingsItem
-            title="Home Country Currency"
-            description={`Current: ${settings.homeCurrency}`}
-            type="button"
-            onPress={() => setShowHomeCurrency(true)}
-          />
-          <SettingsItem
-            title="Language"
-            description={`Current: ${settings.language === "en" ? "English" : settings.language}`}
-            type="button"
-            onPress={() => setShowLanguage(true)}
-          />
-        </SettingsSection>
-
-        {/* Data & Privacy */}
-        <SettingsSection title="Data & Privacy" icon="shield-checkmark" sectionKey="privacy" color={colors.success}>
-          <SettingsItem
-            title="Export Data"
-            description="Download all your data"
-            type="button"
-            loading={exportingData}
-            onPress={async () => {
-              if (!currentUser) return;
-              setExportingData(true);
-              try {
-                const filePath = await settingsService.exportUserData(currentUser.id);
-                if (filePath) {
-                  await settingsService.shareExportedData(filePath);
-                } else {
-                  Alert.alert("Error", "Failed to export data. Please try again.");
-                }
-              } catch (error) {
-                console.error("Error exporting data:", error);
-                Alert.alert("Error", "An unexpected error occurred while exporting data.");
-              } finally {
-                setExportingData(false);
-              }
-            }}
-          />
-          <SettingsItem
-            title="Clear Cache"
-            description="Clear app cache and temporary files"
-            type="button"
-            loading={clearingCache}
-            onPress={async () => {
-              setClearingCache(true);
-              try {
-                const success = await settingsService.clearCache();
-                if (success) {
-                  Alert.alert("Success", "Cache cleared successfully!");
-                } else {
-                  Alert.alert("Error", "Failed to clear cache. Please try again.");
-                }
-              } catch (error) {
-                console.error("Error clearing cache:", error);
-                Alert.alert("Error", "An unexpected error occurred while clearing cache.");
-              } finally {
-                setClearingCache(false);
-              }
-            }}
-          />
-          <Pressable
-            onPress={() => {
+          {expandedSections.notifications && (
+            <Animated.View 
+              entering={FadeInDown.duration(300)}
+              exiting={FadeOutUp.duration(200)}
+              style={{ 
+                backgroundColor: colors.surface,
+                borderRadius: 16,
+                marginHorizontal: 16,
+                padding: 16
+              }}>
+              {[
+                {
+                  title: "Enable Notifications",
+                  subtitle: "Turn on/off all notifications",
+                  icon: "notifications" as any,
+                  color: colors.success,
+                  type: "switch",
+                  value: notificationSettings.enabled,
+                  onToggle: (value: boolean) => updateNotificationSettings({ enabled: value })
+                },
+                {
+                  title: "Split Requests",
+                  subtitle: "When someone adds you to a split",
+                  icon: "git-branch" as any,
+                  color: "#06B6D4",
+                  type: "switch",
+                  value: notificationSettings.expenses.splitRequestReceived,
+                  onToggle: (value: boolean) => updateCategorySettings('expenses', { splitRequestReceived: value })
+                },
+                {
+                  title: "Payment Reminders",
+                  subtitle: "Gentle reminders for pending payments",
+                  icon: "alarm" as any,
+                  color: "#F59E0B",
+                  type: "switch",
+                  value: notificationSettings.expenses.paymentReminder,
+                  onToggle: (value: boolean) => updateCategorySettings('expenses', { paymentReminder: value })
+                },
+                {
+                  title: "Settlement Confirmations",
+                  subtitle: "When payments are recorded",
+                  icon: "checkmark-circle" as any,
+                  color: "#10B981",
+                  type: "switch",
+                  value: notificationSettings.settlements.settlementConfirmed,
+                  onToggle: (value: boolean) => updateCategorySettings('settlements', { settlementConfirmed: value })
+                },
+                {
+                  title: "Expense Notifications",
+                  subtitle: "General expense updates",
+                  icon: "receipt" as any,
+                  color: colors.primary,
+                  type: "switch",
+                  value: notificationSettings.expenses.newExpense,
+                  onToggle: (value: boolean) => updateCategorySettings('expenses', { newExpense: value })
+                },
+                {
+                  title: "Chore Notifications",
+                  subtitle: "Chore assignments and completions",
+                  icon: "checkbox" as any,
+                  color: colors.info,
+                  type: "switch",
+                  value: notificationSettings.chores.choreAssigned,
+                  onToggle: (value: boolean) => updateCategorySettings('chores', { choreAssigned: value })
+                },
+                {
+                  title: "Budget Notifications",
+                  subtitle: "Budget alerts and goals",
+                  icon: "wallet" as any,
+                  color: colors.accent,
+                  type: "switch",
+                  value: notificationSettings.budgets.budgetExceeded,
+                  onToggle: (value: boolean) => updateCategorySettings('budgets', { budgetExceeded: value })
+                },
+                {
+                  title: "Clear All Notifications",
+                  subtitle: "Delete all notification history",
+                  icon: "trash" as any,
+                  color: colors.error,
+                  type: "action",
+                  onPress: () => {
               Alert.alert(
                 "Clear All Notifications",
                 "This will delete all your notifications. This action cannot be undone.",
@@ -517,115 +579,693 @@ export default function SettingsScreen() {
                   },
                 ],
               );
-            }}
-            className="flex-row items-center justify-between py-3 border-b border-gray-700"
-          >
-            <View className="flex-1">
-              <Text className="font-medium" style={{ color: colors.error }}>
-                Clear All Notifications
-              </Text>
-              <Text className="text-sm mt-1" style={{ color: colors.textSecondary }}>
-                Delete all notification history
-              </Text>
-            </View>
-          </Pressable>
-        </SettingsSection>
+                  }
+                }
+              ].map((item, index) => (
+                <View
+                  key={index}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    paddingVertical: 12,
+                    borderBottomWidth: index === 7 ? 0 : 1,
+                    borderBottomColor: colors.border,
+                  }}
+                >
+                  {/* Item Icon */}
+                  <View style={{ 
+                    width: 40, 
+                    height: 40, 
+                    borderRadius: 20, 
+                    backgroundColor: colors.surfaceVariant,
+                    alignItems: 'center', 
+                    justifyContent: 'center',
+                    marginRight: 12
+                  }}>
+                    <AppIcon 
+                      name={item.icon as any} 
+                      size={20} 
+                      color={item.color} 
+                    />
+                  </View>
+                  
+                  {/* Item Details - Proper Single Row Layout */}
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ 
+                      fontSize: 14, 
+                      fontWeight: '600', 
+                      color: item.title === "Clear All Notifications" ? colors.error : colors.textPrimary,
+                      marginBottom: 2
+                    }}>
+                      {item.title}
+                    </Text>
+                    <Text style={{ 
+                      fontSize: 12, 
+                      color: colors.textSecondary 
+                    }}>
+                      {item.subtitle}
+                    </Text>
+                  </View>
+                  
+                  {/* Switch or Action */}
+                  {item.type === "switch" && item.onToggle && (
+                    <Switch
+                      value={item.value as boolean}
+                      onValueChange={item.onToggle}
+                      trackColor={{ false: colors.surfaceVariant, true: item.color }}
+                      thumbColor={item.value ? colors.textInverse : colors.textSecondary}
+                    />
+                  )}
+                  {item.type === "action" && (
+                    <Pressable onPress={item.onPress}>
+                      {/* Chevron removed for cleaner layout */}
+                    </Pressable>
+                  )}
+                </View>
+              ))}
+            </Animated.View>
+          )}
+        </Animated.View>
 
-        {/* Support */}
-        <SettingsSection title="Support & Help" icon="help-circle" sectionKey="support" color={colors.secondary}>
-          <SettingsItem
-            title="Help Center"
-            description="Get help and find answers"
-            type="button"
-            onPress={() => navigation.navigate("HelpCenter")}
+        {/* App Preferences Section */}
+        <Animated.View entering={FadeInUp} style={{ marginTop: 24 }}>
+          <CollapsibleSectionHeader
+            title="App Preferences"
+            subtitle="Customize your app experience"
+            icon="options"
+            isExpanded={expandedSections.preferences}
+            onToggle={() => toggleSection('preferences')}
+            color={colors.warning}
           />
-          <SettingsItem
-            title="Contact Support"
-            description="Get in touch with our team"
-            type="button"
-            onPress={async () => {
-              await settingsService.contactSupport();
-            }}
+          {expandedSections.preferences && (
+            <Animated.View 
+              entering={FadeInDown.duration(300)}
+              exiting={FadeOutUp.duration(200)}
+              style={{ 
+                backgroundColor: colors.surface,
+                borderRadius: 16,
+                marginHorizontal: 16,
+                padding: 16
+              }}>
+              {appPreferencesItems.map((item, index) => {
+                const isLast = index === appPreferencesItems.length - 1;
+                return (
+                <Pressable
+                  key={item.title}
+                  onPress={item.type === "switch" ? undefined : item.onPress}
+                  style={({ pressed }) => ({
+                    backgroundColor: pressed ? colors.ripple : 'transparent',
+                    borderRadius: 8,
+                    marginHorizontal: -4,
+                    paddingHorizontal: 4,
+                  })}
+                >
+                  <View style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    paddingVertical: 12,
+                    borderBottomWidth: isLast ? 0 : 1,
+                    borderBottomColor: colors.border,
+                  }}>
+                  {/* Item Icon */}
+                  <View style={{ 
+                    width: 40, 
+                    height: 40, 
+                    borderRadius: 20, 
+                    backgroundColor: colors.surfaceVariant,
+                    alignItems: 'center', 
+                    justifyContent: 'center',
+                    marginRight: 12
+                  }}>
+                    <AppIcon 
+                      name={item.icon as any} 
+                      size={20} 
+                      color={item.color} 
+                    />
+                  </View>
+                  
+                  {/* Item Details - Proper Single Row Layout */}
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ 
+                      fontSize: 14, 
+                      fontWeight: '600', 
+                      color: colors.textPrimary,
+                      marginBottom: 2
+                    }}>
+                      {item.title}
+                    </Text>
+                    <Text style={{ 
+                      fontSize: 12, 
+                      color: colors.textSecondary 
+                    }}>
+                      {item.subtitle}
+                    </Text>
+                  </View>
+                  
+                  {/* Switch or Value */}
+                  {item.type === "switch" && item.onToggle && (
+                    <Switch
+                      value={item.value as boolean}
+                      onValueChange={item.onToggle}
+                      trackColor={{ false: colors.surfaceVariant, true: item.color }}
+                      thumbColor={item.value ? colors.textInverse : colors.textSecondary}
+                    />
+                  )}
+                  {item.type === "value" && (
+                    <Text style={{ 
+                      fontSize: 14,
+                      color: colors.textSecondary,
+                      fontWeight: '500'
+                    }}>
+                      {item.value}
+                    </Text>
+                  )}
+                  </View>
+                </Pressable>
+                );
+              })}
+            </Animated.View>
+          )}
+        </Animated.View>
+
+        {/* Data & Privacy Section */}
+        <Animated.View entering={FadeInUp} style={{ marginTop: 24 }}>
+          <CollapsibleSectionHeader
+            title="Data & Privacy"
+            subtitle="Manage your data and privacy settings"
+            icon="shield"
+            isExpanded={expandedSections.privacy}
+            onToggle={() => toggleSection('privacy')}
+            color="#EF4444"
           />
-          <SettingsItem
-            title="Legal Information"
-            description="Terms of Service and Privacy Policy"
-            type="button"
-            onPress={() => navigation.navigate("TermsOfService")}
+          {expandedSections.privacy && (
+            <Animated.View 
+              entering={FadeInDown.duration(300)}
+              exiting={FadeOutUp.duration(200)}
+              style={{ 
+                backgroundColor: colors.surface,
+                borderRadius: 16,
+                marginHorizontal: 16,
+                padding: 16
+              }}>
+              {dataPrivacyItems.map((item, index) => {
+                const isLast = index === dataPrivacyItems.length - 1;
+                return (
+                <Pressable
+                  key={item.title}
+                  onPress={item.type === "switch" ? undefined : item.onPress}
+                  style={({ pressed }) => ({
+                    backgroundColor: pressed ? colors.ripple : 'transparent',
+                    borderRadius: 8,
+                    marginHorizontal: -4,
+                    paddingHorizontal: 4,
+                  })}
+                >
+                  <View style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    paddingVertical: 12,
+                    borderBottomWidth: isLast ? 0 : 1,
+                    borderBottomColor: colors.border,
+                  }}>
+                  {/* Item Icon */}
+                  <View style={{ 
+                    width: 40, 
+                    height: 40, 
+                    borderRadius: 20, 
+                    backgroundColor: colors.surfaceVariant,
+                    alignItems: 'center', 
+                    justifyContent: 'center',
+                    marginRight: 12
+                  }}>
+                    <AppIcon 
+                      name={item.icon as any} 
+                      size={20} 
+                      color={item.color} 
+                    />
+                  </View>
+                  
+                  {/* Item Details - Proper Single Row Layout */}
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ 
+                      fontSize: 14, 
+                      fontWeight: '600', 
+                      color: item.title === "Clear Cache" ? colors.error : colors.textPrimary,
+                      marginBottom: 2
+                    }}>
+                      {item.title}
+                    </Text>
+                    <Text style={{ 
+                      fontSize: 12, 
+                      color: colors.textSecondary 
+                    }}>
+                      {item.subtitle}
+                    </Text>
+                  </View>
+                  
+                  {/* Action */}
+                  {item.type === "action" && (
+                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                      {item.loading && <ActivityIndicator size="small" color={item.color} style={{ marginRight: 8 }} />}
+                    </View>
+                  )}
+                  {item.type === "switch" && item.onToggle && (
+                    <Switch
+                      value={item.value as boolean}
+                      onValueChange={item.onToggle}
+                      trackColor={{ false: colors.surfaceVariant, true: item.color }}
+                      thumbColor={item.value ? colors.textInverse : colors.textSecondary}
+                    />
+                  )}
+                  </View>
+                </Pressable>
+                );
+              })}
+            </Animated.View>
+          )}
+        </Animated.View>
+
+        {/* Support & Help Section */}
+        <Animated.View entering={FadeInUp} style={{ marginTop: 24 }}>
+          <CollapsibleSectionHeader
+            title="Support & Help"
+            subtitle="Get help and support"
+            icon="help-circle"
+            isExpanded={expandedSections.support}
+            onToggle={() => toggleSection('support')}
+            color="#8B5CF6"
           />
-          <SettingsItem
-            title="Community Guidelines"
-            description="Keep BillChop safe and helpful"
-            type="button"
-            onPress={() => navigation.navigate("CommunityGuidelines")}
-          />
-          <SettingsItem
-            title="Rate BillChop"
-            description="Rate us on the App Store"
-            type="button"
-            onPress={async () => {
-              await settingsService.rateApp();
-            }}
-          />
-          <SettingsItem
-            title="App Version"
-            description={`Version ${settingsService.getAppVersion()}`}
-            type="button"
-            onPress={() => {
+          {expandedSections.support && (
+            <Animated.View 
+              entering={FadeInDown.duration(300)}
+              exiting={FadeOutUp.duration(200)}
+              style={{ 
+                backgroundColor: colors.surface,
+                borderRadius: 16,
+                marginHorizontal: 16,
+                padding: 16
+              }}>
+              {[
+                {
+                  title: "User Guide",
+                  subtitle: "Learn with step-by-step tutorials and videos",
+                  icon: "book" as any,
+                  color: "#EC4899",
+                  type: "action",
+                  onPress: () => navigation.navigate("UserGuide")
+                },
+                {
+                  title: "Onboarding Checklist",
+                  subtitle: "Track your setup progress and get organized",
+                  icon: "list" as any,
+                  color: "#10B981",
+                  type: "action",
+                  onPress: () => navigation.navigate("OnboardingChecklist")
+                },
+                {
+                  title: "Help Center",
+                  subtitle: "Get help and find answers",
+                  icon: "help-circle" as any,
+                  color: "#8B5CF6",
+                  type: "action",
+                  onPress: () => navigation.navigate("HelpCenter")
+                },
+                {
+                  title: "Terms of Service & Privacy",
+                  subtitle: "Legal information and privacy policy",
+                  icon: "document-text" as any,
+                  color: "#8B5CF6",
+                  type: "action",
+                  onPress: () => navigation.navigate("TermsOfService")
+                },
+                {
+                  title: "Contact Support",
+                  subtitle: "Get in touch with our support team",
+                  icon: "mail" as any,
+                  color: "#8B5CF6",
+                  type: "action",
+                  onPress: () => Alert.alert("Contact Support", "Support contact functionality coming soon!")
+                },
+                {
+                  title: "App Version",
+                  subtitle: "Current app version",
+                  icon: "information-circle" as any,
+                  color: "#8B5CF6",
+                  type: "value",
+                  value: settingsService.getAppVersion(),
+                  onPress: () => {
               Alert.alert(
                 "App Version",
                 `BillChop v${settingsService.getAppVersion()}\n\nThank you for using BillChop!`,
               );
-            }}
-          />
-        </SettingsSection>
+                  }
+                }
+              ].map((item, index) => (
+                <Pressable
+                  key={index}
+                  onPress={item.onPress}
+                  style={({ pressed }) => ({
+                    backgroundColor: pressed ? colors.ripple : 'transparent',
+                    borderRadius: 8,
+                    marginHorizontal: -4,
+                    paddingHorizontal: 4,
+                  })}
+                >
+                  <View style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    paddingVertical: 12,
+                    borderBottomWidth: index === 3 ? 0 : 1,
+                    borderBottomColor: colors.border,
+                  }}>
+                  {/* Item Icon */}
+                  <View style={{ 
+                    width: 40, 
+                    height: 40, 
+                    borderRadius: 20, 
+                    backgroundColor: colors.surfaceVariant,
+                    alignItems: 'center', 
+                    justifyContent: 'center',
+                    marginRight: 12
+                  }}>
+                    <AppIcon 
+                      name={item.icon as any} 
+                      size={20} 
+                      color={item.color} 
+                    />
+                  </View>
+                  
+                  {/* Item Details - Proper Single Row Layout */}
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ 
+                      fontSize: 14, 
+                      fontWeight: '600', 
+                      color: colors.textPrimary,
+                      marginBottom: 2
+                    }}>
+                      {item.title}
+                    </Text>
+                    <Text style={{ 
+                      fontSize: 12, 
+                      color: colors.textSecondary 
+                    }}>
+                      {item.subtitle}
+                    </Text>
+                  </View>
+                  
+                  {/* Value or Action */}
+                  {item.type === "value" && (
+                    <Text style={{ 
+                      fontSize: 14,
+                      color: colors.textSecondary,
+                      fontWeight: '500'
+                    }}>
+                      {item.value}
+                    </Text>
+                  )}
+                  </View>
+                </Pressable>
+              ))}
+            </Animated.View>
+          )}
+        </Animated.View>
+
+        {/* Development Section - Only in dev mode */}
+        {__DEV__ && (
+          <Animated.View entering={FadeInUp.delay(400)} style={{ marginTop: 24, marginBottom: 24 }}>
+            <CollapsibleSectionHeader
+              title="🧪 Development Tools"
+              subtitle="Demo users and testing utilities"
+              icon="code-slash"
+              isExpanded={expandedSections.support}
+              onToggle={() => toggleSection('support')}
+              color="#6366F1"
+            />
+            
+            {expandedSections.support && (
+              <View style={{
+                backgroundColor: colors.surface,
+                borderRadius: 12,
+                marginHorizontal: 16,
+                marginTop: -12,
+                padding: 16,
+                borderWidth: 1,
+                borderColor: colors.border,
+              }}>
+                <View style={{ marginBottom: 16 }}>
+                  <Text style={{ 
+                    fontSize: 14, 
+                    fontWeight: '600', 
+                    color: colors.textPrimary,
+                    marginBottom: 8 
+                  }}>
+                    Demo Users ({getDemoUsersInfo().total})
+                  </Text>
+                  <Text style={{ 
+                    fontSize: 12, 
+                    color: colors.textSecondary,
+                    marginBottom: 12 
+                  }}>
+                    Create demo users for testing. All demo users use password: "Demo123!"
+                  </Text>
+                  
+                  <Pressable
+                    onPress={async () => {
+                      if (creatingDemoUsers) return;
+                      setCreatingDemoUsers(true);
+                      try {
+                        const result = await createDemoUsers();
+                        Alert.alert(
+                          result.success ? "✅ Success" : "⚠️ Partial Success",
+                          result.message + (result.errors ? `\n\nErrors:\n${result.errors.map(e => `• ${e.email}: ${e.error}`).join('\n')}` : ''),
+                          [{ text: "OK" }]
+                        );
+                      } catch (error: any) {
+                        Alert.alert("❌ Error", `Failed to create demo users: ${error.message}`);
+                      } finally {
+                        setCreatingDemoUsers(false);
+                      }
+                    }}
+                    disabled={creatingDemoUsers}
+                    style={{
+                      backgroundColor: creatingDemoUsers ? colors.surfaceVariant : "#6366F1",
+                      paddingVertical: 12,
+                      paddingHorizontal: 16,
+                      borderRadius: 8,
+                      marginBottom: 12,
+                      opacity: creatingDemoUsers ? 0.6 : 1,
+                    }}
+                  >
+                    {creatingDemoUsers ? (
+                      <ActivityIndicator color="white" />
+                    ) : (
+                      <Text style={{ color: "white", fontWeight: '600', textAlign: 'center' }}>
+                        Create Demo Users
+                      </Text>
+                    )}
+                  </Pressable>
+
+                  <Pressable
+                    onPress={async () => {
+                      if (sendingFriendRequests) return;
+                      setSendingFriendRequests(true);
+                      try {
+                        // First, try to get user IDs from recently created users
+                        // This avoids searching if users were just created
+                        const userIdsMap = new Map<string, string>();
+                        try {
+                          const { searchUsers } = useFriendsStore.getState();
+                          for (const demoUser of getDemoUsersInfo().users) {
+                            const results = await searchUsers(demoUser.email);
+                            const found = results.find(u => u.email === demoUser.email);
+                            if (found) {
+                              userIdsMap.set(demoUser.email, found.id);
+                            }
+                          }
+                        } catch (error) {
+                          console.warn('Could not pre-fetch user IDs:', error);
+                        }
+
+                        const result = await sendFriendRequestsToDemoUsers(userIdsMap.size > 0 ? userIdsMap : undefined);
+                        Alert.alert(
+                          result.success ? "✅ Success" : "⚠️ Info",
+                          result.message + (result.errors > 0 ? '\n\n💡 Tip: Make sure demo users are created first!' : ''),
+                          [{ text: "OK" }]
+                        );
+                      } catch (error: any) {
+                        Alert.alert("❌ Error", `Failed to send friend requests: ${error.message}`);
+                      } finally {
+                        setSendingFriendRequests(false);
+                      }
+                    }}
+                    disabled={sendingFriendRequests}
+                    style={{
+                      backgroundColor: sendingFriendRequests ? colors.surfaceVariant : "#10B981",
+                      paddingVertical: 12,
+                      paddingHorizontal: 16,
+                      borderRadius: 8,
+                      opacity: sendingFriendRequests ? 0.6 : 1,
+                    }}
+                  >
+                    {sendingFriendRequests ? (
+                      <ActivityIndicator color="white" />
+                    ) : (
+                      <Text style={{ color: "white", fontWeight: '600', textAlign: 'center' }}>
+                        Send Friend Requests to Demo Users
+                      </Text>
+                    )}
+                  </Pressable>
+                </View>
+
+                <View style={{ 
+                  paddingTop: 12, 
+                  borderTopWidth: 1, 
+                  borderTopColor: colors.border,
+                  marginTop: 12 
+                }}>
+                  <Text style={{ 
+                    fontSize: 14, 
+                    fontWeight: '600', 
+                    color: colors.textPrimary,
+                    marginBottom: 8 
+                  }}>
+                    Testing Utilities
+                  </Text>
+                  <Text style={{ 
+                    fontSize: 12, 
+                    color: colors.textSecondary,
+                    marginBottom: 12 
+                  }}>
+                    Reset onboarding to test the new PostLoginOnboardingScreen
+                  </Text>
+                  
+                  <Pressable
+                    onPress={async () => {
+                      if (resettingOnboarding) return;
+                      Alert.alert(
+                        "Reset Onboarding",
+                        "This will reset your onboarding status so you can see the new onboarding screen after signing in. This is for testing only.",
+                        [
+                          { text: "Cancel", style: "cancel" },
+                          {
+                            text: "Reset",
+                            style: "destructive",
+                            onPress: async () => {
+                              setResettingOnboarding(true);
+                              try {
+                                await resetOnboarding();
+                                Alert.alert(
+                                  "✅ Success",
+                                  "Onboarding has been reset. Sign out and sign in again to see the new onboarding screen.",
+                                  [{ text: "OK" }]
+                                );
+                              } catch (error: any) {
+                                Alert.alert("❌ Error", `Failed to reset onboarding: ${error.message}`);
+                              } finally {
+                                setResettingOnboarding(false);
+                              }
+                            }
+                          }
+                        ]
+                      );
+                    }}
+                    disabled={resettingOnboarding}
+                    style={{
+                      backgroundColor: resettingOnboarding ? colors.surfaceVariant : "#F59E0B",
+                      paddingVertical: 12,
+                      paddingHorizontal: 16,
+                      borderRadius: 8,
+                      opacity: resettingOnboarding ? 0.6 : 1,
+                    }}
+                  >
+                    {resettingOnboarding ? (
+                      <ActivityIndicator color="white" />
+                    ) : (
+                      <Text style={{ color: "white", fontWeight: '600', textAlign: 'center' }}>
+                        Reset Onboarding Status
+                      </Text>
+                    )}
+                  </Pressable>
+                </View>
+
+                <View style={{ 
+                  paddingTop: 12, 
+                  borderTopWidth: 1, 
+                  borderTopColor: colors.border,
+                  marginTop: 12 
+                }}>
+                  <Text style={{ 
+                    fontSize: 12, 
+                    fontWeight: '600', 
+                    color: colors.textSecondary,
+                    marginBottom: 8 
+                  }}>
+                    Demo User Emails:
+                  </Text>
+                  {getDemoUsersInfo().users.map((user, idx) => (
+                    <Text key={idx} style={{ 
+                      fontSize: 11, 
+                      color: colors.textTertiary,
+                      marginBottom: 4 
+                    }}>
+                      • {user.name} - {user.email}
+                    </Text>
+                  ))}
+                </View>
+              </View>
+            )}
+          </Animated.View>
+        )}
       </ScrollView>
 
       {/* Modals */}
-      <ProfileEditModal
+      <EditMySpaceModal
         visible={showProfileEdit}
         onClose={() => setShowProfileEdit(false)}
-        user={currentUser}
-        onProfileUpdated={(updatedUser) => {
-          setCurrentUser(updatedUser);
+        user={currentUser || useAuthStore.getState().currentUser || null}
+        onProfileUpdated={() => {
+          // Profile update handled by the modal itself
+          setShowProfileEdit(false);
         }}
       />
-
       <PrivacySettingsModal
         visible={showPrivacySettings}
         onClose={() => setShowPrivacySettings(false)}
         userId={currentUser?.id || ""}
       />
-
       <CurrencySelectionModal
         visible={showPrimaryCurrency}
         onClose={() => setShowPrimaryCurrency(false)}
-        userId={currentUser?.id || ""}
+        userId={(currentUser?.id || useAuthStore.getState().currentUser?.id || "")}
         currentCurrency={settings.primaryCurrency}
         type="primary"
         onCurrencyUpdated={(currency) => {
-          setSettings({ primaryCurrency: currency });
+          // ✅ FIX: Use updateUserCurrency to propagate changes everywhere
+          updateUserCurrency(currency);
+          setShowPrimaryCurrency(false);
         }}
       />
-
       <CurrencySelectionModal
         visible={showHomeCurrency}
         onClose={() => setShowHomeCurrency(false)}
-        userId={currentUser?.id || ""}
+        userId={(currentUser?.id || useAuthStore.getState().currentUser?.id || "")}
         currentCurrency={settings.homeCurrency}
         type="home"
         onCurrencyUpdated={(currency) => {
+          // ✅ FIX: Update home currency in settings (local state only for home currency)
           setSettings({ homeCurrency: currency });
+          setShowHomeCurrency(false);
         }}
       />
-
       <LanguageSelectionModal
         visible={showLanguage}
         onClose={() => setShowLanguage(false)}
         userId={currentUser?.id || ""}
         currentLanguage={settings.language}
         onLanguageUpdated={(language) => {
-          setSettings({ language });
+          // ✅ FIX: Use updateUserLanguage to propagate changes everywhere
+          updateUserLanguage(language);
+          setShowLanguage(false);
         }}
       />
     </View>

@@ -1,0 +1,17 @@
+
+---------- Result ------------
+
+            Physical :  214537
+              Source :  183399
+             Comment :  14562
+ Single-line comment :  6731
+       Block comment :  7831
+               Mixed :  2701
+ Empty block comment :  91
+               Empty :  19368
+               To Do :  11
+
+Number of files read :  570
+
+----------------------------
+

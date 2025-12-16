@@ -1,11 +1,12 @@
-import { getAuthInstance } from '../services/firebase';
+import { getAuth } from '../lib/firebase';
+import { getCurrentUserId, requireCurrentUserId } from './authUtils';
 
 /**
  * Get the current Firebase authentication state
  * @returns Firebase auth instance
  */
 export const getFirebaseAuthState = () => {
-  return getAuthInstance();
+  return getAuth();
 };
 
 /**
@@ -15,14 +16,8 @@ export const getFirebaseAuthState = () => {
  * @throws Error if user is not authenticated
  */
 export const validateFirebaseAuth = (operation: string): string => {
-  const auth = getAuthInstance();
-  const currentUser = auth.currentUser;
-  
-  if (!currentUser) {
-    throw new Error(`User not authenticated with Firebase for ${operation}`);
-  }
-  
-  return currentUser.uid;
+  // Use canonical source of truth
+  return requireCurrentUserId(operation);
 };
 
 /**
@@ -30,11 +25,7 @@ export const validateFirebaseAuth = (operation: string): string => {
  * @returns Firebase UID string or null if not authenticated
  */
 export const getFirebaseUIDSafe = (): string | null => {
-  try {
-    return validateFirebaseAuth('operation');
-  } catch {
-    return null;
-  }
+  return getCurrentUserId();
 };
 
 /**
@@ -42,6 +33,6 @@ export const getFirebaseUIDSafe = (): string | null => {
  * @returns true if authenticated, false otherwise
  */
 export const isFirebaseAuthenticated = (): boolean => {
-  const auth = getAuthInstance();
-  return auth.currentUser !== null;
+  // Prefer canonical user id source
+  return !!getCurrentUserId();
 };

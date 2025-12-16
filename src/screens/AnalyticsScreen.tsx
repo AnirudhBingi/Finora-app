@@ -1,58 +1,230 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, Pressable, Dimensions } from 'react-native';
+/**
+ * Analytics Screen - Complete Redesign
+ * User-friendly name: "Spending Insights" or "Your Financial Analytics"
+ * 
+ * Features:
+ * - Unified Financial Health Score
+ * - Spending Alerts (Unusual Spending) - Now considers budgets
+ * - Spending Habits
+ * - Money Flow Diagram
+ * - Spending Forecast with Trend Analysis
+ * - What If Scenarios
+ * - Group Spending Analytics
+ */
+
+import React, { useState, useMemo } from 'react';
+import { View, Text, ScrollView, Pressable, Dimensions, Modal, TouchableOpacity, TextInput } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
-import { useUserStore } from '../state/useUserStore';
-import { useExpenseStore } from '../state/useExpenseStore';
-import { ExpenseCategory } from '../types';
-import Animated, { 
-  useSharedValue, 
-  useAnimatedStyle, 
-  withSpring,
-  FadeInUp,
-  FadeInDown
-} from 'react-native-reanimated';
-import { CustomLineChart, CustomPieChart, CustomBarChart } from '../components/CustomCharts';
+import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
+import { useProfileStore } from '../state/stores/useProfileStore';
+import { useFriendsStore } from '../state/stores/useFriendsStore';
+import { usePersonalFinanceStore } from '../state/stores/usePersonalFinanceStore';
+import { useSharedExpenseStore } from '../state/stores/useSharedExpenseStore';
+import { useGroupStore } from '../state/stores/useGroupStore';
+import { useAuthStore } from '../state/useAuthStore';
+import { useTheme } from '../context/ThemeContext';
+import Animated, { FadeInUp } from 'react-native-reanimated';
+import { CustomLineChart, CustomBarChart } from '../components/charts';
+import TopBar from '../components/TopBar';
+import { BoldCard, BoldMetricCard, SectionHeader } from '../components/UIComponents';
+import { RootStackParamList } from '../types/navigation';
+import { useCurrencyManager } from '../components/forms/useCurrencyManager';
+import ErrorBoundary from '../components/ErrorBoundary';
+import { useEnhancedCurrencyService } from '../hooks/useEnhancedCurrencyService';
+
+// New hooks - using user-friendly names
+import { useUnusualSpendingDetection } from '../hooks/useUnusualSpendingDetection';
+import { useSpendingHabits } from '../hooks/useSpendingHabits';
+import { useUnifiedHealthScore } from '../hooks/useUnifiedHealthScore';
+import { useSpendingForecast } from '../hooks/useSpendingForecast';
+import { useMoneyFlowDiagram } from '../hooks/useMoneyFlowDiagram';
+import { useGroupSpendingAnalytics } from '../hooks/useGroupSpendingAnalytics';
+import { useWhatIfScenarios } from '../hooks/useWhatIfScenarios';
+
+// New components - Professional designs
+import { UnusualSpendingCard } from '../components/analytics/UnusualSpendingCard';
+import { SpendingHabitsCard } from '../components/analytics/SpendingHabitsCard';
+import { UnifiedHealthScoreCard } from '../components/analytics/UnifiedHealthScoreCard';
+import { VerticalFlowDiagram } from '../components/analytics/VerticalFlowDiagram';
+import { ModernDonutChart } from '../components/analytics/ModernDonutChart';
 
 const { width: screenWidth } = Dimensions.get('window');
 
-interface SpendingInsight {
-  id: string;
-  title: string;
-  description: string;
-  type: 'warning' | 'info' | 'success' | 'tip';
-  icon: string;
-  amount?: number;
-  trend?: 'up' | 'down' | 'stable';
-}
-
-interface CategorySpending {
-  name: string;
-  amount: number;
-  color: string;
-}
+type AnalyticsRouteProp = RouteProp<RootStackParamList, "Analytics">;
 
 export default function AnalyticsScreen() {
+  const insets = useSafeAreaInsets();
   const navigation = useNavigation();
-  const { currentUser, settings, friends } = useUserStore();
-  const { expenses, balances } = useExpenseStore();
+  const route = useRoute<AnalyticsRouteProp>();
+  const { colors, isDark } = useTheme();
+  const { currentUser } = useProfileStore();
+  const { friends } = useFriendsStore();
+  const personalExpenses = usePersonalFinanceStore((state) => state.personalExpenses);
+  const budgets = usePersonalFinanceStore((state) => state.budgets);
+  const goals = usePersonalFinanceStore((state) => state.financialGoals);
+  const expenses = useSharedExpenseStore((state) => state.expenses);
+  const groups = useGroupStore((state) => state.groups);
+  const getTotalOwed = useSharedExpenseStore((state) => state.getTotalOwed);
+  const getTotalOwing = useSharedExpenseStore((state) => state.getTotalOwing);
   
-  const isDark = settings.theme === 'dark';
+  // Currency management
+  const routeParams = route.params;
+  const selectedMode = routeParams?.selectedMode || 'local';
+  const currencyManager = useCurrencyManager();
+  const enhancedCurrencyService = useEnhancedCurrencyService();
+  
+  const userId = currentUser?.id || '';
+  
+  // State
+  const [selectedContext, setSelectedContext] = useState<'local' | 'home'>('local');
   const [selectedPeriod, setSelectedPeriod] = useState<'week' | 'month' | 'quarter'>('month');
   const [selectedTab, setSelectedTab] = useState<'overview' | 'insights' | 'predictions'>('overview');
-
-  // Animation values
-  const scaleValue = useSharedValue(1);
+  const [showPeriodModal, setShowPeriodModal] = useState(false);
+  const [showWhatIfModal, setShowWhatIfModal] = useState(false);
+  const [whatIfScenario, setWhatIfScenario] = useState<{
+    income?: number;
+    expenses?: Record<string, number>;
+    billchop?: number;
+  }>({});
   
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scaleValue.value }]
-  }));
-
-  // Calculate date ranges
+  const currencySymbol = enhancedCurrencyService?.getCurrencySymbol(
+    selectedContext === 'home' ? 'INR' : 'USD'
+  ) || '$';
+  
+  // Calculate balances
+  const owesYou = useMemo(() => getTotalOwed(userId, friends), [userId, friends, getTotalOwed]);
+  const youOwe = useMemo(() => getTotalOwing(userId, friends), [userId, friends, getTotalOwing]);
+  
+  // Filter expenses by isHomeCountry to match selected context
+  const isHomeCountry = selectedContext === 'home';
+  const contextPersonalExpenses = useMemo(() => {
+    return personalExpenses.filter(exp => {
+      if (exp.userId !== userId) return false;
+      if (exp.isHomeCountry === undefined || exp.isHomeCountry === null) {
+        return true;
+      }
+      return exp.isHomeCountry === isHomeCountry;
+    });
+  }, [personalExpenses, userId, isHomeCountry]);
+  
+  const contextSharedExpenses = useMemo(() => {
+    return expenses.filter(exp => {
+      if (!exp.splitBetween?.includes(userId) || exp.isDraft) return false;
+      if (exp.isHomeCountry === undefined || exp.isHomeCountry === null) {
+        return true;
+      }
+      return exp.isHomeCountry === isHomeCountry;
+    });
+  }, [expenses, userId, isHomeCountry]);
+  
+  const contextBudgets = useMemo(() => {
+    return budgets.filter(b => {
+      if (b.userId !== userId) return false;
+      if (b.isHomeCountry === undefined || b.isHomeCountry === null) {
+        return true;
+      }
+      return b.isHomeCountry === isHomeCountry;
+    });
+  }, [budgets, userId, isHomeCountry]);
+  
+  const contextGoals = useMemo(() => {
+    return goals.filter(g => {
+      if (g.userId !== userId) return false;
+      if (g.isHomeCountry === undefined || g.isHomeCountry === null) {
+        return true;
+      }
+      return g.isHomeCountry === isHomeCountry;
+    });
+  }, [goals, userId, isHomeCountry]);
+  
+  // New analytics hooks - using context-filtered data
+  const { unusualSpending, spendingAlerts } = useUnusualSpendingDetection(
+    contextPersonalExpenses,
+    contextSharedExpenses,
+    userId,
+    contextBudgets // Pass budgets to consider in unusual spending detection
+  );
+  
+  const { habits, insights: habitInsights } = useSpendingHabits(
+    contextPersonalExpenses,
+    contextSharedExpenses,
+    userId
+  );
+  
+  const { healthScore } = useUnifiedHealthScore({
+    personalExpenses: contextPersonalExpenses,
+    budgets: contextBudgets,
+    goals: contextGoals,
+    sharedExpenses: contextSharedExpenses,
+    userId,
+    owesYou,
+    youOwe,
+  });
+  
+  const { forecasts } = useSpendingForecast(
+    contextPersonalExpenses,
+    contextSharedExpenses,
+    userId,
+    selectedPeriod,
+    contextGoals
+  );
+  
+  const { diagramData } = useMoneyFlowDiagram(
+    contextPersonalExpenses,
+    contextSharedExpenses,
+    contextGoals,
+    userId,
+    currencyManager.isHomeCountry ? 'INR' : 'USD'
+  );
+  
+  const { analytics: groupAnalytics } = useGroupSpendingAnalytics(
+    contextSharedExpenses,
+    groups,
+    userId
+  );
+  
+  // Calculate current financial metrics for What If scenarios
+  const currentIncome = useMemo(() => {
+    return contextPersonalExpenses
+      .filter(e => e.type === 'income')
+      .reduce((sum, e) => sum + e.amount, 0);
+  }, [contextPersonalExpenses]);
+  
+  const currentExpenses = useMemo(() => {
+    return contextPersonalExpenses
+      .filter(e => e.type === 'expense')
+      .reduce((sum, e) => sum + e.amount, 0);
+  }, [contextPersonalExpenses]);
+  
+  const currentBillchopSpending = useMemo(() => {
+    return contextSharedExpenses
+      .filter(e => !e.isDraft)
+      .reduce((sum, e) => sum + (e.amount / (e.splitBetween?.length || 1)), 0);
+  }, [contextSharedExpenses]);
+  
+  const currentSavings = currentIncome - currentExpenses;
+  const currentCashFlow = currentIncome - currentExpenses - currentBillchopSpending;
+  
+  // What If Scenarios
+  const { scenarios } = useWhatIfScenarios(
+    {
+      personalExpenses: contextPersonalExpenses,
+      budgets: contextBudgets,
+      goals: contextGoals,
+      sharedExpenses: contextSharedExpenses,
+      userId,
+      currentHealthScore: healthScore?.overall || 50,
+      currentSavings,
+      currentCashFlow,
+    },
+    whatIfScenario
+  );
+  
+  // Filter expenses by period (using context-filtered expenses)
   const getDateRange = (period: 'week' | 'month' | 'quarter') => {
     const now = new Date();
     const start = new Date();
-    
     switch (period) {
       case 'week':
         start.setDate(now.getDate() - 7);
@@ -64,39 +236,56 @@ export default function AnalyticsScreen() {
         start.setMonth(now.getMonth() - 3);
         break;
     }
-    
     return { start, end: now };
   };
-
-  // Filter expenses by period
-  const getFilteredExpenses = () => {
+  
+  const filteredExpenses = useMemo(() => {
     const { start, end } = getDateRange(selectedPeriod);
-    return expenses.filter(expense => {
-      const expenseDate = new Date(expense.date);
-      return expenseDate >= start && expenseDate <= end;
+    return contextSharedExpenses.filter(exp => {
+      const expDate = new Date(exp.date);
+      return expDate >= start && expDate <= end;
     });
-  };
-
-  // Calculate category spending
-  const getCategorySpending = (): CategorySpending[] => {
-    const filteredExpenses = getFilteredExpenses();
-    const categoryTotals: Record<ExpenseCategory, number> = {
-      food: 0, transportation: 0, utilities: 0, entertainment: 0,
-      shopping: 0, healthcare: 0, education: 0, rent: 0, groceries: 0, other: 0
-    };
-
-    filteredExpenses.forEach(expense => {
-      if (expense.splitBetween.includes(currentUser?.id || '')) {
-        const userShare = expense.amount / expense.splitBetween.length;
-        categoryTotals[expense.category] += userShare;
+  }, [contextSharedExpenses, selectedPeriod]);
+  
+  const filteredPersonalExpenses = useMemo(() => {
+    const { start, end } = getDateRange(selectedPeriod);
+    return contextPersonalExpenses.filter(exp => {
+      if (exp.type !== 'expense') return false;
+      const expDate = new Date(exp.date);
+      return expDate >= start && expDate <= end;
+    });
+  }, [contextPersonalExpenses, selectedPeriod]);
+  
+  // Calculate totals
+  const totalSpent = useMemo(() => {
+    const sharedTotal = filteredExpenses.reduce((sum, exp) => {
+      return sum + (exp.amount / (exp.splitBetween?.length || 1));
+    }, 0);
+    const personalTotal = filteredPersonalExpenses.reduce((sum, exp) => sum + exp.amount, 0);
+    return sharedTotal + personalTotal;
+  }, [filteredExpenses, filteredPersonalExpenses]);
+  
+  // Category breakdown
+  const categorySpending = useMemo(() => {
+    const categoryTotals: Record<string, number> = {};
+    
+    [...filteredExpenses, ...filteredPersonalExpenses.map(exp => ({
+      ...exp,
+      splitBetween: [userId],
+      paidBy: userId,
+    }))].forEach(exp => {
+      if (exp.splitBetween?.includes(userId)) {
+        const userShare = exp.amount / (exp.splitBetween.length || 1);
+        const category = exp.category || 'Other';
+        categoryTotals[category] = (categoryTotals[category] || 0) + userShare;
       }
     });
-
+    
     const colors = [
       '#FF6B6B', '#4ECDC4', '#45B7D1', '#96CEB4', '#FECA57',
       '#FF9FF3', '#54A0FF', '#5F27CD', '#00D2D3', '#FF9F43'
     ];
-
+    
     return Object.entries(categoryTotals)
       .filter(([_, amount]) => amount > 0)
       .map(([category, amount], index) => ({
@@ -105,548 +294,907 @@ export default function AnalyticsScreen() {
         color: colors[index % colors.length]
       }))
       .sort((a, b) => b.amount - a.amount);
-  };
-
-  // Get spending timeline data
-  const getSpendingTimeline = () => {
-    const filteredExpenses = getFilteredExpenses();
-    const { start } = getDateRange(selectedPeriod);
-    
-    // Group by days/weeks based on period
-    const timePoints = selectedPeriod === 'week' ? 7 : selectedPeriod === 'month' ? 30 : 90;
-    const intervals = selectedPeriod === 'week' ? 1 : selectedPeriod === 'month' ? 1 : 3; // days per interval
-    
-    const timeline: number[] = new Array(Math.ceil(timePoints / intervals)).fill(0);
-    const labels: string[] = [];
-    
-    filteredExpenses.forEach(expense => {
-      if (expense.splitBetween.includes(currentUser?.id || '')) {
-        const expenseDate = new Date(expense.date);
-        const daysSinceStart = Math.floor((expenseDate.getTime() - start.getTime()) / (1000 * 60 * 60 * 24));
-        const timeIndex = Math.floor(daysSinceStart / intervals);
-        
-        if (timeIndex >= 0 && timeIndex < timeline.length) {
-          const userShare = expense.amount / expense.splitBetween.length;
-          timeline[timeIndex] += userShare;
-        }
-      }
-    });
-
-    // Generate labels
-    for (let i = 0; i < timeline.length; i++) {
-      const date = new Date(start);
-      date.setDate(start.getDate() + i * intervals);
-      
-      if (selectedPeriod === 'week') {
-        labels.push(date.toLocaleDateString('en-US', { weekday: 'short' }));
-      } else if (selectedPeriod === 'month') {
-        labels.push(date.getDate().toString());
-      } else {
-        labels.push(date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }));
-      }
-    }
-
-    return { data: timeline.map(amount => Math.round(amount)), labels };
-  };
-
-  // Generate AI-powered insights
-  const generateInsights = (): SpendingInsight[] => {
-    const filteredExpenses = getFilteredExpenses();
-    const totalSpent = filteredExpenses.reduce((sum, exp) => {
-      if (exp.splitBetween.includes(currentUser?.id || '')) {
-        return sum + (exp.amount / exp.splitBetween.length);
-      }
-      return sum;
-    }, 0);
-
-    const categorySpending = getCategorySpending();
-    const insights: SpendingInsight[] = [];
-
-    // High spending category
-    if (categorySpending.length > 0) {
-      const topCategory = categorySpending[0];
-      if (topCategory.amount > totalSpent * 0.4) {
-        insights.push({
-          id: 'high_category',
-          title: `High ${topCategory.name} Spending`,
-          description: `${topCategory.name} represents ${Math.round((topCategory.amount / totalSpent) * 100)}% of your spending this ${selectedPeriod}`,
-          type: 'warning',
-          icon: '⚠️',
-          amount: topCategory.amount,
-          trend: 'up'
-        });
-      }
-    }
-
-    // Compare to previous period
-    const previousPeriodStart = new Date(getDateRange(selectedPeriod).start);
-    if (selectedPeriod === 'week') {
-      previousPeriodStart.setDate(previousPeriodStart.getDate() - 7);
-    } else if (selectedPeriod === 'month') {
-      previousPeriodStart.setMonth(previousPeriodStart.getMonth() - 1);
-    } else {
-      previousPeriodStart.setMonth(previousPeriodStart.getMonth() - 3);
-    }
-
-    const previousExpenses = expenses.filter(exp => {
-      const expDate = new Date(exp.date);
-      return expDate >= previousPeriodStart && expDate < getDateRange(selectedPeriod).start;
-    });
-
-    const previousTotal = previousExpenses.reduce((sum, exp) => {
-      if (exp.splitBetween.includes(currentUser?.id || '')) {
-        return sum + (exp.amount / exp.splitBetween.length);
-      }
-      return sum;
-    }, 0);
-
-    if (previousTotal > 0) {
-      const change = ((totalSpent - previousTotal) / previousTotal) * 100;
-      if (Math.abs(change) > 10) {
-        insights.push({
-          id: 'period_change',
-          title: change > 0 ? 'Spending Increased' : 'Spending Decreased',
-          description: `You spent ${Math.abs(change).toFixed(1)}% ${change > 0 ? 'more' : 'less'} compared to the previous ${selectedPeriod}`,
-          type: change > 0 ? 'warning' : 'success',
-          icon: change > 0 ? '📈' : '📉',
-          amount: Math.abs(totalSpent - previousTotal),
-          trend: change > 0 ? 'up' : 'down'
-        });
-      }
-    }
-
-    // Receipt scanning tip
-    const receiptExpenses = filteredExpenses.filter(exp => exp.title.includes('📸'));
-    if (receiptExpenses.length === 0) {
-      insights.push({
-        id: 'receipt_tip',
-        title: 'Try Receipt Scanning',
-        description: 'Use our AI-powered receipt scanner to automatically split detailed purchases and track items better',
-        type: 'tip',
-        icon: '📸'
-      });
-    }
-
-    // Balance insights
-    const userBalance = balances[currentUser?.id || ''] || 0;
-    if (userBalance < -50) {
-      insights.push({
-        id: 'negative_balance',
-        title: 'Outstanding Debts',
-        description: `You owe $${Math.abs(userBalance).toFixed(2)} to friends. Consider settling up soon`,
-        type: 'warning',
-        icon: '💳',
-        amount: Math.abs(userBalance)
-      });
-    } else if (userBalance > 50) {
-      insights.push({
-        id: 'positive_balance',
-        title: 'Money Owed to You',
-        description: `Friends owe you $${userBalance.toFixed(2)}. You can send reminders from the Split tab`,
-        type: 'info',
-        icon: '💰',
-        amount: userBalance
-      });
-    }
-
-    return insights;
-  };
-
-  // Generate predictions
-  const generatePredictions = () => {
-    const currentSpending = getFilteredExpenses().reduce((sum, exp) => {
-      if (exp.splitBetween.includes(currentUser?.id || '')) {
-        return sum + (exp.amount / exp.splitBetween.length);
-      }
-      return sum;
-    }, 0);
-
-    const daysInPeriod = selectedPeriod === 'week' ? 7 : selectedPeriod === 'month' ? 30 : 90;
-    const dailyAverage = currentSpending / daysInPeriod;
-    
-    const predictions = [
-      {
-        period: 'Next Week',
-        amount: dailyAverage * 7,
-        confidence: 85
-      },
-      {
-        period: 'Next Month',
-        amount: dailyAverage * 30,
-        confidence: 70
-      },
-      {
-        period: 'Rest of Year',
-        amount: dailyAverage * 365,
-        confidence: 60
-      }
-    ];
-
-    return predictions;
-  };
-
-  const categoryData = getCategorySpending();
-  const timelineData = getSpendingTimeline();
-  const insights = generateInsights();
-  const predictions = generatePredictions();
-
-  const totalSpent = getFilteredExpenses().reduce((sum, exp) => {
-    if (exp.splitBetween.includes(currentUser?.id || '')) {
-      return sum + (exp.amount / exp.splitBetween.length);
-    }
-    return sum;
-  }, 0);
+  }, [filteredExpenses, filteredPersonalExpenses, userId]);
+  
+  // Calculate chart dimensions - larger for better visibility
+  const chartWidth = Math.min(screenWidth - 48, screenWidth - 48);
+  const chartHeight = 300; // Increased height for larger pie chart
 
   return (
-    <View style={{ flex: 1, backgroundColor: isDark ? '#111827' : '#F3F4F6' }}>
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 20 }}>
+    <ErrorBoundary
+      resetOnPropsChange={true}
+      resetKeys={[userId, selectedContext, selectedPeriod, selectedTab]}
+    >
+      <View style={{ flex: 1, backgroundColor: colors.background }}>
+        <TopBar
+          variant="screen"
+          title="Spending Insights"
+          subtitle={`${selectedContext === 'local' ? 'Local' : 'Home Country'} Analytics`}
+        />
         
-        {/* Header */}
-        <Animated.View 
-          entering={FadeInUp}
-          style={{ marginBottom: 24 }}
-        >
-          <Text style={{ 
-            fontSize: 28, 
-            fontWeight: 'bold', 
-            color: isDark ? '#FFFFFF' : '#111827',
-            marginBottom: 8
-          }}>
-            🧠 Smart Analytics
-          </Text>
-          <Text style={{ 
-            fontSize: 16, 
-            color: isDark ? '#9CA3AF' : '#6B7280'
-          }}>
-            AI-powered insights into your spending patterns
-          </Text>
-        </Animated.View>
-
-        {/* Period Selection */}
-        <Animated.View 
-          entering={FadeInUp.delay(100)}
-          style={{ 
-            flexDirection: 'row', 
-            backgroundColor: isDark ? '#1F2937' : '#FFFFFF',
-            borderRadius: 12,
-            padding: 4,
-            marginBottom: 20,
-            shadowColor: '#000',
-            shadowOffset: { width: 0, height: 2 },
-            shadowOpacity: 0.1,
-            shadowRadius: 8,
-            elevation: 3
-          }}
-        >
-          {(['week', 'month', 'quarter'] as const).map(period => (
-            <Pressable
-              key={period}
-              onPress={() => setSelectedPeriod(period)}
-              style={{
-                flex: 1,
-                padding: 12,
-                borderRadius: 8,
-                backgroundColor: selectedPeriod === period ? '#3B82F6' : 'transparent',
-                alignItems: 'center'
-              }}
-            >
-              <Text style={{
-                fontWeight: '600',
-                color: selectedPeriod === period ? 'white' : (isDark ? '#9CA3AF' : '#6B7280')
-              }}>
-                {period === 'week' ? 'Last 7 Days' : period === 'month' ? 'Last Month' : 'Last Quarter'}
-              </Text>
-            </Pressable>
-          ))}
-        </Animated.View>
-
         {/* Tab Selection */}
-        <Animated.View 
-          entering={FadeInUp.delay(200)}
-          style={{ 
-            flexDirection: 'row', 
-            backgroundColor: isDark ? '#1F2937' : '#FFFFFF',
-            borderRadius: 12,
-            padding: 4,
-            marginBottom: 20,
-            shadowColor: '#000',
-            shadowOffset: { width: 0, height: 2 },
-            shadowOpacity: 0.1,
-            shadowRadius: 8,
-            elevation: 3
-          }}
-        >
+        <View style={{
+          flexDirection: 'row',
+          paddingHorizontal: 16,
+          paddingVertical: 12,
+          backgroundColor: colors.surface,
+          borderBottomWidth: 1,
+          borderBottomColor: colors.border,
+          gap: 8,
+        }}>
           {(['overview', 'insights', 'predictions'] as const).map(tab => (
             <Pressable
               key={tab}
               onPress={() => setSelectedTab(tab)}
               style={{
                 flex: 1,
-                padding: 12,
-                borderRadius: 8,
-                backgroundColor: selectedTab === tab ? '#3B82F6' : 'transparent',
-                alignItems: 'center'
+                paddingVertical: 10,
+                paddingHorizontal: 12,
+                borderRadius: 10,
+                backgroundColor: selectedTab === tab ? colors.primary : 'transparent',
+                alignItems: 'center',
+                borderWidth: selectedTab === tab ? 0 : 1,
+                borderColor: selectedTab === tab ? 'transparent' : colors.border,
               }}
             >
               <Text style={{
-                fontWeight: '600',
-                color: selectedTab === tab ? 'white' : (isDark ? '#9CA3AF' : '#6B7280')
+                fontSize: 14,
+                fontWeight: '700',
+                color: selectedTab === tab ? 'white' : colors.textPrimary
               }}>
-                {tab.charAt(0).toUpperCase() + tab.slice(1)}
+                {tab === 'overview' ? 'Overview' : tab === 'insights' ? 'Insights' : 'Forecast'}
               </Text>
             </Pressable>
           ))}
-        </Animated.View>
-
-        {/* Overview Tab */}
-        {selectedTab === 'overview' && (
-          <>
-            {/* Total Spending Card */}
-            <Animated.View 
-              entering={FadeInUp.delay(300)}
-              style={{ 
-                backgroundColor: isDark ? '#1F2937' : '#FFFFFF',
-                borderRadius: 16,
-                padding: 20,
-                marginBottom: 20,
-                shadowColor: '#000',
-                shadowOffset: { width: 0, height: 2 },
-                shadowOpacity: 0.1,
-                shadowRadius: 8,
-                elevation: 3
+        </View>
+        
+        {/* Context & Period Filter */}
+        <View style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          paddingHorizontal: 16,
+          paddingVertical: 10,
+          backgroundColor: colors.background,
+          borderBottomWidth: 1,
+          borderBottomColor: colors.border,
+        }}>
+          {/* Context Switcher */}
+          <View style={{ flexDirection: 'row', gap: 6, flex: 1 }}>
+            <Pressable
+              onPress={() => setSelectedContext('local')}
+              style={{
+                flex: 1,
+                paddingVertical: 8,
+                paddingHorizontal: 12,
+                borderRadius: 8,
+                backgroundColor: selectedContext === 'local' ? colors.primary : colors.surfaceVariant,
+                alignItems: 'center',
+                flexDirection: 'row',
+                justifyContent: 'center',
+                gap: 6,
               }}
             >
-              <Text style={{ 
-                fontSize: 18, 
-                fontWeight: '600', 
-                color: isDark ? '#FFFFFF' : '#111827',
-                marginBottom: 8
+              <Text style={{ fontSize: 16 }}>🌎</Text>
+              <Text style={{
+                fontSize: 12,
+                fontWeight: '600',
+                color: selectedContext === 'local' ? 'white' : colors.textPrimary
               }}>
-                💰 Total Spending
+                Local
               </Text>
-              <Text style={{ 
-                fontSize: 32, 
-                fontWeight: 'bold', 
-                color: '#3B82F6',
-                marginBottom: 8
+            </Pressable>
+
+            <Pressable
+              onPress={() => setSelectedContext('home')}
+              style={{
+                flex: 1,
+                paddingVertical: 8,
+                paddingHorizontal: 12,
+                borderRadius: 8,
+                backgroundColor: selectedContext === 'home' ? colors.primary : colors.surfaceVariant,
+                alignItems: 'center',
+                flexDirection: 'row',
+                justifyContent: 'center',
+                gap: 6,
+              }}
+            >
+              <Text style={{ fontSize: 16 }}>🏠</Text>
+              <Text style={{
+                fontSize: 12,
+                fontWeight: '600',
+                color: selectedContext === 'home' ? 'white' : colors.textPrimary
               }}>
-                ${totalSpent.toFixed(2)}
+                Home
               </Text>
-              <Text style={{ 
-                fontSize: 14, 
-                color: isDark ? '#9CA3AF' : '#6B7280'
-              }}>
-                Your share for the selected {selectedPeriod}
-              </Text>
-            </Animated.View>
+            </Pressable>
+          </View>
 
-            {/* Spending Timeline */}
-            {timelineData.data.length > 0 && (
-              <Animated.View 
-                entering={FadeInUp.delay(400)}
-              >
-                <CustomLineChart
-                  data={{
-                    labels: timelineData.labels,
-                    data: timelineData.data
-                  }}
-                  width={screenWidth - 40}
-                  height={220}
-                  isDark={isDark}
-                />
-              </Animated.View>
-            )}
-
-            {/* Category Breakdown */}
-            {categoryData.length > 0 && (
-              <Animated.View 
-                entering={FadeInUp.delay(500)}
-              >
-                <CustomPieChart
-                  data={categoryData}
-                  width={screenWidth - 40}
-                  height={240}
-                  isDark={isDark}
-                />
-              </Animated.View>
-            )}
-          </>
-        )}
-
-        {/* Insights Tab */}
-        {selectedTab === 'insights' && (
-          <Animated.View entering={FadeInUp.delay(300)}>
-            {insights.map((insight, index) => (
-              <Animated.View 
-                key={insight.id}
-                entering={FadeInUp.delay(300 + index * 100)}
-                style={{ 
-                  backgroundColor: isDark ? '#1F2937' : '#FFFFFF',
-                  borderRadius: 16,
-                  padding: 20,
-                  marginBottom: 16,
-                  shadowColor: '#000',
-                  shadowOffset: { width: 0, height: 2 },
-                  shadowOpacity: 0.1,
-                  shadowRadius: 8,
-                  elevation: 3,
-                  borderLeftWidth: 4,
-                  borderLeftColor: 
-                    insight.type === 'warning' ? '#EF4444' :
-                    insight.type === 'success' ? '#10B981' :
-                    insight.type === 'info' ? '#3B82F6' : '#F59E0B'
-                }}
-              >
-                <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
-                  <Text style={{ fontSize: 24, marginRight: 12 }}>
-                    {insight.icon}
-                  </Text>
-                  <View style={{ flex: 1 }}>
-                    <Text style={{ 
-                      fontSize: 16, 
-                      fontWeight: '600', 
-                      color: isDark ? '#FFFFFF' : '#111827',
-                      marginBottom: 4
-                    }}>
-                      {insight.title}
-                    </Text>
-                    <Text style={{ 
-                      fontSize: 14, 
-                      color: isDark ? '#9CA3AF' : '#6B7280',
-                      lineHeight: 20
-                    }}>
-                      {insight.description}
-                    </Text>
-                    {insight.amount && (
-                      <Text style={{ 
-                        fontSize: 18, 
-                        fontWeight: 'bold', 
-                        color: 
-                          insight.type === 'warning' ? '#EF4444' :
-                          insight.type === 'success' ? '#10B981' : '#3B82F6',
-                        marginTop: 8
-                      }}>
-                        ${insight.amount.toFixed(2)}
-                      </Text>
-                    )}
-                  </View>
-                  {insight.trend && (
-                    <Ionicons 
-                      name={insight.trend === 'up' ? 'trending-up' : 'trending-down'} 
-                      size={20} 
-                      color={insight.trend === 'up' ? '#EF4444' : '#10B981'} 
-                    />
-                  )}
-                </View>
-              </Animated.View>
-            ))}
-          </Animated.View>
-        )}
-
-        {/* Predictions Tab */}
-        {selectedTab === 'predictions' && (
-          <Animated.View entering={FadeInUp.delay(300)}>
-            <Text style={{ 
-              fontSize: 18, 
-              fontWeight: '600', 
-              color: isDark ? '#FFFFFF' : '#111827',
-              marginBottom: 16,
-              textAlign: 'center'
+          {/* Period Filter */}
+          <Pressable
+            onPress={() => setShowPeriodModal(true)}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              paddingVertical: 8,
+              paddingHorizontal: 12,
+              borderRadius: 8,
+              backgroundColor: colors.surface,
+              borderWidth: 1,
+              borderColor: colors.border,
+              gap: 6,
+              marginLeft: 8,
+            }}
+          >
+            <Ionicons name="calendar-outline" size={16} color={colors.textPrimary} />
+            <Text style={{
+              fontSize: 13,
+              fontWeight: '600',
+              color: colors.textPrimary
             }}>
-              🔮 AI Spending Predictions
+              {selectedPeriod === 'week' ? '7 Days' : selectedPeriod === 'month' ? '30 Days' : '90 Days'}
             </Text>
-            
-            {predictions.map((prediction, index) => (
-              <Animated.View 
-                key={prediction.period}
-                entering={FadeInUp.delay(300 + index * 100)}
-                style={{ 
-                  backgroundColor: isDark ? '#1F2937' : '#FFFFFF',
-                  borderRadius: 16,
-                  padding: 20,
-                  marginBottom: 16,
-                  shadowColor: '#000',
-                  shadowOffset: { width: 0, height: 2 },
-                  shadowOpacity: 0.1,
-                  shadowRadius: 8,
-                  elevation: 3
-                }}
-              >
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <View>
-                    <Text style={{ 
-                      fontSize: 16, 
-                      fontWeight: '600', 
-                      color: isDark ? '#FFFFFF' : '#111827',
-                      marginBottom: 4
-                    }}>
-                      {prediction.period}
-                    </Text>
-                    <Text style={{ 
-                      fontSize: 24, 
-                      fontWeight: 'bold', 
-                      color: '#3B82F6'
-                    }}>
-                      ${prediction.amount.toFixed(2)}
-                    </Text>
-                  </View>
-                  <View style={{ alignItems: 'center' }}>
-                    <Text style={{ 
-                      fontSize: 12, 
-                      color: isDark ? '#9CA3AF' : '#6B7280',
-                      marginBottom: 4
-                    }}>
-                      Confidence
-                    </Text>
+            <Ionicons name="chevron-down" size={14} color={colors.textSecondary} />
+          </Pressable>
+        </View>
+        
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={{
+            paddingHorizontal: 16,
+            paddingTop: 20,
+            paddingBottom: Math.max(140, (insets?.bottom || 0) + 120)
+          }}
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Overview Tab */}
+          {selectedTab === 'overview' && (
+            <>
+              {/* Unified Health Score */}
+              {healthScore && (
+                <Animated.View entering={FadeInUp}>
+                  <UnifiedHealthScoreCard
+                    healthScore={healthScore}
+                    showDetails={true}
+                  />
+                </Animated.View>
+              )}
+              
+              {/* Key Metrics - Direct on Layout */}
+              <Animated.View entering={FadeInUp.delay(100)}>
+                <SectionHeader
+                  title="Key Metrics"
+                  subtitle="Your financial summary"
+                  icon="stats-chart"
+                  variant="modern"
+                  style={{ marginTop: 24, marginBottom: 12 }}
+                />
+                <View style={{ flexDirection: 'row', gap: 12, marginBottom: 24 }}>
+                  <View style={{ flex: 1 }}>
                     <View style={{
-                      width: 60,
-                      height: 60,
-                      borderRadius: 30,
-                      backgroundColor: `rgba(59, 130, 246, 0.1)`,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      borderWidth: 3,
-                      borderColor: '#3B82F6'
+                      backgroundColor: colors.surface,
+                      borderRadius: 16,
+                      padding: 16,
+                      borderWidth: 1,
+                      borderColor: colors.border,
                     }}>
-                      <Text style={{ 
-                        fontSize: 14, 
-                        fontWeight: 'bold', 
-                        color: '#3B82F6'
-                      }}>
-                        {prediction.confidence}%
+                      <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
+                        <View style={{
+                          width: 32,
+                          height: 32,
+                          borderRadius: 16,
+                          backgroundColor: colors.primary + '20',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          marginRight: 8,
+                        }}>
+                          <Ionicons name="cash" size={18} color={colors.primary} />
+                        </View>
+                        <Text style={{ fontSize: 12, color: colors.textSecondary, fontWeight: '600' }}>
+                          Total Spending
+                        </Text>
+                      </View>
+                      <Text style={{ fontSize: 24, fontWeight: '800', color: colors.textPrimary }}>
+                        {currencySymbol}{totalSpent.toFixed(0)}
+                      </Text>
+                    </View>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <View style={{
+                      backgroundColor: colors.surface,
+                      borderRadius: 16,
+                      padding: 16,
+                      borderWidth: 1,
+                      borderColor: colors.border,
+                    }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
+                        <View style={{
+                          width: 32,
+                          height: 32,
+                          borderRadius: 16,
+                          backgroundColor: colors.success + '20',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          marginRight: 8,
+                        }}>
+                          <Ionicons name="trending-up" size={18} color={colors.success} />
+                        </View>
+                        <Text style={{ fontSize: 12, color: colors.textSecondary, fontWeight: '600' }}>
+                          Savings Rate
+                        </Text>
+                      </View>
+                      <Text style={{ fontSize: 24, fontWeight: '800', color: colors.success }}>
+                        {healthScore?.components.savings.toFixed(0) || 0}%
                       </Text>
                     </View>
                   </View>
                 </View>
               </Animated.View>
-            ))}
-            
-            <View style={{ 
-              backgroundColor: isDark ? '#1F2937' : '#FFFFFF',
-              borderRadius: 16,
-              padding: 20,
-              marginTop: 8,
-              shadowColor: '#000',
-              shadowOffset: { width: 0, height: 2 },
-              shadowOpacity: 0.1,
-              shadowRadius: 8,
-              elevation: 3
-            }}>
-              <Text style={{ 
-                fontSize: 14, 
-                color: isDark ? '#9CA3AF' : '#6B7280',
-                textAlign: 'center',
-                fontStyle: 'italic'
+              
+              {/* Money Flow Diagram - Direct on Layout */}
+              {diagramData && diagramData.nodes && diagramData.nodes.length > 0 && (
+                <Animated.View entering={FadeInUp.delay(200)}>
+                  <SectionHeader
+                    title="Money Flow"
+                    subtitle="Where your money goes"
+                    icon="swap-vertical"
+                    variant="modern"
+                    style={{ marginTop: 24, marginBottom: 12 }}
+                  />
+                  <View style={{
+                    backgroundColor: colors.surface,
+                    borderRadius: 16,
+                    padding: 12,
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                    marginBottom: 24,
+                    width: '100%',
+                    overflow: 'hidden',
+                  }}>
+                    <VerticalFlowDiagram
+                      data={diagramData}
+                      width={screenWidth - 32}
+                    />
+                  </View>
+                </Animated.View>
+              )}
+              
+              {/* Category Breakdown - Direct on Layout with Larger Chart */}
+              {categorySpending.length > 0 && (
+                <Animated.View entering={FadeInUp.delay(300)}>
+                  <SectionHeader
+                    title="Category Breakdown"
+                    subtitle="Where your money goes"
+                    icon="pie-chart"
+                    variant="modern"
+                    style={{ marginTop: 24, marginBottom: 12 }}
+                  />
+                  <View style={{
+                    backgroundColor: colors.surface,
+                    borderRadius: 16,
+                    padding: 12,
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                    marginBottom: 24,
+                    width: '100%',
+                    overflow: 'hidden',
+                  }}>
+                    <ModernDonutChart
+                      data={categorySpending.map(cat => ({
+                        name: cat.name,
+                        amount: cat.amount,
+                        color: cat.color,
+                      }))}
+                      width={screenWidth - 32}
+                      height={220}
+                      showCenterStats={true}
+                      totalLabel="Total Spending"
+                    />
+                  </View>
+                </Animated.View>
+              )}
+              
+              {/* Spending Alerts - Direct on Layout */}
+              {spendingAlerts.length > 0 && (
+                <Animated.View entering={FadeInUp.delay(400)}>
+                  <SectionHeader
+                    title="Spending Alerts"
+                    subtitle={`${spendingAlerts.length} unusual spending detected`}
+                    icon="alert-circle"
+                    variant="modern"
+                    style={{ marginTop: 24, marginBottom: 12 }}
+                  />
+                  {spendingAlerts.slice(0, 3).map((alert, index) => (
+                    <View
+                      key={alert.id}
+                      style={{
+                        backgroundColor: colors.surface,
+                        borderRadius: 16,
+                        padding: 16,
+                        marginBottom: 12,
+                        borderLeftWidth: 4,
+                        borderLeftColor: alert.severity === 'high' ? colors.error : alert.severity === 'medium' ? colors.warning : colors.info,
+                        borderWidth: 1,
+                        borderColor: colors.border,
+                      }}
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
+                        <View style={{
+                          width: 32,
+                          height: 32,
+                          borderRadius: 16,
+                          backgroundColor: (alert.severity === 'high' ? colors.error : alert.severity === 'medium' ? colors.warning : colors.info) + '20',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          marginRight: 12,
+                        }}>
+                          <Ionicons
+                            name={alert.severity === 'high' ? 'alert-circle' : alert.severity === 'medium' ? 'warning' : 'information-circle'}
+                            size={18}
+                            color={alert.severity === 'high' ? colors.error : alert.severity === 'medium' ? colors.warning : colors.info}
+                          />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={{ fontSize: 14, fontWeight: '700', color: colors.textPrimary, marginBottom: 2 }}>
+                            {alert.displayTitle || 'Unusual Spending'}
+                          </Text>
+                          <Text style={{ fontSize: 11, color: colors.textSecondary }}>
+                            {new Date(alert.date).toLocaleDateString()}
+                          </Text>
+                        </View>
+                        {alert.category && (
+                          <View style={{
+                            paddingHorizontal: 8,
+                            paddingVertical: 4,
+                            borderRadius: 8,
+                            backgroundColor: colors.surfaceVariant,
+                          }}>
+                            <Text style={{ fontSize: 11, fontWeight: '600', color: colors.textPrimary }}>
+                              {alert.category}
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+                      <Text style={{ fontSize: 20, fontWeight: '800', color: colors.textPrimary, marginBottom: 4 }}>
+                        {currencySymbol}{alert.amount.toFixed(2)}
+                      </Text>
+                      <Text style={{ fontSize: 12, color: colors.textSecondary, lineHeight: 18, marginBottom: 8 }}>
+                        {alert.explanation}
+                      </Text>
+                      {alert.recommendation && (
+                        <View style={{
+                          flexDirection: 'row',
+                          alignItems: 'flex-start',
+                          padding: 12,
+                          borderRadius: 8,
+                          backgroundColor: colors.surfaceVariant,
+                          gap: 8,
+                        }}>
+                          <Ionicons name="bulb-outline" size={16} color={colors.primary} />
+                          <Text style={{ flex: 1, fontSize: 12, color: colors.textPrimary, lineHeight: 16 }}>
+                            {alert.recommendation}
+                          </Text>
+                        </View>
+                      )}
+                    </View>
+                  ))}
+                </Animated.View>
+              )}
+            </>
+          )}
+          
+          {/* Insights Tab */}
+          {selectedTab === 'insights' && (
+            <>
+              {/* Spending Habits - Direct on Layout */}
+              {habits.length > 0 && (
+                <Animated.View entering={FadeInUp}>
+                  <SectionHeader
+                    title="Your Spending Habits"
+                    subtitle="Patterns we've discovered"
+                    icon="stats-chart"
+                    variant="modern"
+                    style={{ marginTop: 20, marginBottom: 12 }}
+                  />
+                  {habits.map((habit, index) => (
+                    <View
+                      key={habit.id}
+                      style={{
+                        backgroundColor: colors.surface,
+                        borderRadius: 16,
+                        padding: 16,
+                        marginBottom: 12,
+                        borderLeftWidth: 4,
+                        borderLeftColor: habit.actionable ? (habit.trend === 'increasing' ? colors.warning : colors.info) : colors.primary,
+                        borderWidth: 1,
+                        borderColor: colors.border,
+                      }}
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
+                        <View style={{
+                          width: 32,
+                          height: 32,
+                          borderRadius: 16,
+                          backgroundColor: (habit.actionable ? (habit.trend === 'increasing' ? colors.warning : colors.info) : colors.primary) + '20',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          marginRight: 12,
+                        }}>
+                          <Ionicons
+                            name={habit.type === 'day-of-week' ? 'calendar-outline' : habit.type === 'category' ? 'pricetag-outline' : 'repeat-outline'}
+                            size={18}
+                            color={habit.actionable ? (habit.trend === 'increasing' ? colors.warning : colors.info) : colors.primary}
+                          />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={{ fontSize: 16, fontWeight: '700', color: colors.textPrimary, marginBottom: 2 }}>
+                            {habit.displayTitle || 'Spending Habit'}
+                          </Text>
+                          <Text style={{ fontSize: 11, color: colors.textSecondary }}>
+                            {Math.round(habit.confidence * 100)}% confidence
+                          </Text>
+                        </View>
+                        {habit.trend && (
+                          <View style={{
+                            width: 28,
+                            height: 28,
+                            borderRadius: 14,
+                            backgroundColor: (habit.actionable ? (habit.trend === 'increasing' ? colors.warning : colors.info) : colors.primary) + '15',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}>
+                            <Ionicons
+                              name={habit.trend === 'increasing' ? 'trending-up' : habit.trend === 'decreasing' ? 'trending-down' : 'remove'}
+                              size={14}
+                              color={habit.actionable ? (habit.trend === 'increasing' ? colors.warning : colors.info) : colors.primary}
+                            />
+                          </View>
+                        )}
+                      </View>
+                      <Text style={{ fontSize: 14, color: colors.textSecondary, lineHeight: 20, marginBottom: 8 }}>
+                        {habit.insight}
+                      </Text>
+                      {habit.recommendation && (
+                        <View style={{
+                          flexDirection: 'row',
+                          alignItems: 'flex-start',
+                          padding: 12,
+                          borderRadius: 8,
+                          backgroundColor: colors.surfaceVariant,
+                          gap: 8,
+                        }}>
+                          <Ionicons name="bulb-outline" size={16} color={colors.primary} />
+                          <Text style={{ flex: 1, fontSize: 12, color: colors.textPrimary, lineHeight: 16 }}>
+                            {habit.recommendation}
+                          </Text>
+                        </View>
+                      )}
+                    </View>
+                  ))}
+                </Animated.View>
+              )}
+              
+              {/* Group Spending - Direct on Layout */}
+              {groupAnalytics && groupAnalytics.groupSpending.length > 0 && (
+                <Animated.View entering={FadeInUp.delay(100)}>
+                  <SectionHeader
+                    title="Group Spending"
+                    subtitle="Billchop activity breakdown"
+                    icon="people"
+                    variant="modern"
+                    style={{ marginTop: 24, marginBottom: 12 }}
+                  />
+                  {groupAnalytics.groupSpending.slice(0, 5).map((group, index) => (
+                    <View
+                      key={group.groupId}
+                      style={{
+                        backgroundColor: colors.surface,
+                        borderRadius: 16,
+                        padding: 16,
+                        marginBottom: 12,
+                        borderWidth: 1,
+                        borderColor: colors.border,
+                      }}
+                    >
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={{ fontSize: 16, fontWeight: '700', color: colors.textPrimary, marginBottom: 4 }}>
+                            {group.groupName}
+                          </Text>
+                          <Text style={{ fontSize: 12, color: colors.textSecondary }}>
+                            {group.expenseCount} expenses • Avg {currencySymbol}{group.averageExpense.toFixed(2)}
+                          </Text>
+                        </View>
+                        <View style={{ alignItems: 'flex-end' }}>
+                          <Text style={{ fontSize: 18, fontWeight: '800', color: colors.primary }}>
+                            {currencySymbol}{group.userShare.toFixed(2)}
+                          </Text>
+                          <Text style={{ fontSize: 11, color: colors.textSecondary }}>
+                            Your share
+                          </Text>
+                        </View>
+                      </View>
+                    </View>
+                  ))}
+                </Animated.View>
+              )}
+            </>
+          )}
+          
+          {/* Predictions Tab */}
+          {selectedTab === 'predictions' && (
+            <>
+              {/* Spending Forecast - Direct on Layout with Trend */}
+              {forecasts.length > 0 && (
+                <Animated.View entering={FadeInUp}>
+                  <SectionHeader
+                    title="Spending Forecast"
+                    subtitle="Future spending predictions with trend analysis"
+                    icon="trending-up"
+                    variant="modern"
+                    style={{ marginTop: 20, marginBottom: 12 }}
+                  />
+                  {forecasts.map((forecast, index) => (
+                    <View
+                      key={forecast.id}
+                      style={{
+                        backgroundColor: colors.surface,
+                        borderRadius: 16,
+                        padding: 16,
+                        marginBottom: 12,
+                        borderWidth: 1,
+                        borderColor: colors.border,
+                      }}
+                    >
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                        <Text style={{ fontSize: 16, fontWeight: '700', color: colors.textPrimary }}>
+                          {forecast.period === 'next-week' ? 'Next Week' :
+                           forecast.period === 'next-month' ? 'Next Month' :
+                           'Next Quarter'}
+                        </Text>
+                        <View style={{
+                          paddingHorizontal: 10,
+                          paddingVertical: 4,
+                          borderRadius: 12,
+                          backgroundColor: colors.primary + '20',
+                        }}>
+                          <Text style={{ fontSize: 12, fontWeight: '600', color: colors.primary }}>
+                            {forecast.confidence.level}% confidence
+                          </Text>
+                        </View>
+                      </View>
+                      <Text style={{ fontSize: 28, fontWeight: '800', color: colors.primary, marginBottom: 8 }}>
+                        {currencySymbol}{forecast.predicted.toFixed(2)}
+                      </Text>
+                      <Text style={{ fontSize: 12, color: colors.textSecondary, marginBottom: 8 }}>
+                        Range: {currencySymbol}{forecast.confidence.lower.toFixed(2)} - {currencySymbol}{forecast.confidence.upper.toFixed(2)}
+                      </Text>
+                      {/* Trend Analysis */}
+                      {forecast.trend && (
+                        <View style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          padding: 12,
+                          borderRadius: 8,
+                          backgroundColor: colors.surfaceVariant,
+                          gap: 8,
+                        }}>
+                          <Ionicons
+                            name={forecast.trend.direction === 'increasing' ? 'trending-up' : forecast.trend.direction === 'decreasing' ? 'trending-down' : 'remove'}
+                            size={16}
+                            color={forecast.trend.direction === 'increasing' ? colors.warning : forecast.trend.direction === 'decreasing' ? colors.success : colors.textSecondary}
+                          />
+                          <Text style={{ flex: 1, fontSize: 12, color: colors.textPrimary }}>
+                            Trend: {forecast.trend.direction === 'increasing' ? 'Spending is increasing' : forecast.trend.direction === 'decreasing' ? 'Spending is decreasing' : 'Spending is stable'}
+                            {forecast.trend.strength > 0.3 && ` (${Math.round(forecast.trend.strength * 100)}% strength)`}
+                          </Text>
+                        </View>
+                      )}
+                    </View>
+                  ))}
+                </Animated.View>
+              )}
+              
+              {/* What If Scenarios */}
+              <Animated.View entering={FadeInUp.delay(100)}>
+                <SectionHeader
+                  title="What If Scenarios"
+                  subtitle="See how changes affect your finances"
+                  icon="calculator"
+                  variant="modern"
+                  style={{ marginTop: 24, marginBottom: 12 }}
+                />
+                <Pressable
+                  onPress={() => setShowWhatIfModal(true)}
+                  style={{
+                    backgroundColor: colors.surface,
+                    borderRadius: 16,
+                    padding: 16,
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                    borderStyle: 'dashed',
+                    alignItems: 'center',
+                    marginBottom: 12,
+                  }}
+                >
+                  <Ionicons name="add-circle-outline" size={32} color={colors.primary} />
+                  <Text style={{ fontSize: 14, fontWeight: '600', color: colors.primary, marginTop: 8 }}>
+                    Create Scenario
+                  </Text>
+                  <Text style={{ fontSize: 12, color: colors.textSecondary, marginTop: 4, textAlign: 'center' }}>
+                    Simulate income changes, expense reductions, or billchop adjustments
+                  </Text>
+                </Pressable>
+                
+                {scenarios.length > 0 && scenarios.map((scenario, index) => (
+                  <View
+                    key={scenario.id}
+                    style={{
+                      backgroundColor: colors.surface,
+                      borderRadius: 16,
+                      padding: 16,
+                      marginBottom: 12,
+                      borderWidth: 1,
+                      borderColor: colors.border,
+                    }}
+                  >
+                    <Text style={{ fontSize: 16, fontWeight: '700', color: colors.textPrimary, marginBottom: 4 }}>
+                      {scenario.name}
+                    </Text>
+                    <Text style={{ fontSize: 12, color: colors.textSecondary, marginBottom: 12 }}>
+                      {scenario.description}
+                    </Text>
+                    <View style={{ flexDirection: 'row', gap: 12, marginBottom: 12 }}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ fontSize: 11, color: colors.textSecondary, marginBottom: 4 }}>Health Score</Text>
+                        <Text style={{ fontSize: 18, fontWeight: '800', color: colors.primary }}>
+                          {scenario.impact.healthScore.toFixed(0)}
+                        </Text>
+                        <Text style={{ fontSize: 10, color: scenario.impact.healthScoreChange >= 0 ? colors.success : colors.error }}>
+                          {scenario.impact.healthScoreChange >= 0 ? '+' : ''}{scenario.impact.healthScoreChange.toFixed(1)}
+                        </Text>
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ fontSize: 11, color: colors.textSecondary, marginBottom: 4 }}>Savings Change</Text>
+                        <Text style={{ fontSize: 18, fontWeight: '800', color: scenario.impact.savingsChange >= 0 ? colors.success : colors.error }}>
+                          {currencySymbol}{Math.abs(scenario.impact.savingsChange).toFixed(0)}
+                        </Text>
+                        <Text style={{ fontSize: 10, color: colors.textSecondary }}>
+                          {scenario.impact.savingsChange >= 0 ? 'Increase' : 'Decrease'}
+                        </Text>
+                      </View>
+                    </View>
+                    {scenario.impact.goals.length > 0 && (
+                      <View style={{
+                        padding: 12,
+                        borderRadius: 8,
+                        backgroundColor: colors.surfaceVariant,
+                      }}>
+                        <Text style={{ fontSize: 12, fontWeight: '600', color: colors.textPrimary, marginBottom: 4 }}>
+                          Goal Impact:
+                        </Text>
+                        {scenario.impact.goals.slice(0, 2).map((goalImpact, idx) => {
+                          const goal = contextGoals.find(g => g.id === goalImpact.goalId);
+                          return goal ? (
+                            <Text key={idx} style={{ fontSize: 11, color: colors.textSecondary }}>
+                              {goal.title}: {goalImpact.changeInMonths > 0 ? 'Faster by' : 'Slower by'} {Math.abs(goalImpact.changeInMonths).toFixed(1)} months
+                            </Text>
+                          ) : null;
+                        })}
+                      </View>
+                    )}
+                  </View>
+                ))}
+              </Animated.View>
+            </>
+          )}
+        </ScrollView>
+        
+        {/* Period Selection Modal */}
+        <Modal
+          visible={showPeriodModal}
+          transparent={true}
+          animationType="fade"
+          onRequestClose={() => setShowPeriodModal(false)}
+        >
+          <TouchableOpacity
+            style={{
+              flex: 1,
+              backgroundColor: 'rgba(0,0,0,0.5)',
+              justifyContent: 'center',
+              alignItems: 'center',
+            }}
+            activeOpacity={1}
+            onPress={() => setShowPeriodModal(false)}
+          >
+            <View
+              style={{
+                backgroundColor: colors.surface,
+                borderRadius: 16,
+                padding: 20,
+                width: '80%',
+                maxWidth: 300,
+                borderWidth: 1,
+                borderColor: colors.border,
+              }}
+              onStartShouldSetResponder={() => true}
+            >
+              <Text style={{
+                fontSize: 16,
+                fontWeight: '700',
+                color: colors.textPrimary,
+                marginBottom: 16,
               }}>
-                💡 Predictions are based on your current spending patterns and may vary based on lifestyle changes
+                Select Time Period
               </Text>
+              {(['week', 'month', 'quarter'] as const).map((period) => (
+                <TouchableOpacity
+                  key={period}
+                  onPress={() => {
+                    setSelectedPeriod(period);
+                    setShowPeriodModal(false);
+                  }}
+                  style={{
+                    paddingVertical: 14,
+                    paddingHorizontal: 16,
+                    borderRadius: 10,
+                    backgroundColor: selectedPeriod === period ? colors.primary : 'transparent',
+                    marginBottom: 8,
+                    borderWidth: selectedPeriod === period ? 0 : 1,
+                    borderColor: selectedPeriod === period ? 'transparent' : colors.border,
+                  }}
+                >
+                  <Text style={{
+                    fontSize: 15,
+                    fontWeight: '600',
+                    color: selectedPeriod === period ? 'white' : colors.textPrimary
+                  }}>
+                    {period === 'week' ? '7 Days' : period === 'month' ? '30 Days' : '90 Days'}
+                  </Text>
+                </TouchableOpacity>
+              ))}
             </View>
-          </Animated.View>
-        )}
-
-        {/* Bottom spacing */}
-        <View style={{ height: 20 }} />
-      </ScrollView>
-    </View>
+          </TouchableOpacity>
+        </Modal>
+        
+        {/* What If Scenarios Modal */}
+        <Modal
+          visible={showWhatIfModal}
+          transparent={true}
+          animationType="slide"
+          onRequestClose={() => setShowWhatIfModal(false)}
+        >
+          <View style={{
+            flex: 1,
+            backgroundColor: 'rgba(0,0,0,0.5)',
+            justifyContent: 'flex-end',
+          }}>
+            <View style={{
+              backgroundColor: colors.surface,
+              borderTopLeftRadius: 20,
+              borderTopRightRadius: 20,
+              padding: 20,
+              paddingBottom: Math.max(insets.bottom, 20),
+              maxHeight: '80%',
+            }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
+                <Text style={{ fontSize: 20, fontWeight: '700', color: colors.textPrimary }}>
+                  Create What If Scenario
+                </Text>
+                <Pressable onPress={() => setShowWhatIfModal(false)}>
+                  <Ionicons name="close" size={24} color={colors.textSecondary} />
+                </Pressable>
+              </View>
+              
+              <ScrollView showsVerticalScrollIndicator={false}>
+                {/* Income Change */}
+                <View style={{ marginBottom: 16 }}>
+                  <Text style={{ fontSize: 14, fontWeight: '600', color: colors.textPrimary, marginBottom: 8 }}>
+                    Income Change (%)
+                  </Text>
+                  <TextInput
+                    style={{
+                      backgroundColor: colors.surfaceVariant,
+                      borderRadius: 12,
+                      padding: 12,
+                      fontSize: 16,
+                      color: colors.textPrimary,
+                      borderWidth: 1,
+                      borderColor: colors.border,
+                    }}
+                    placeholder="e.g., 10 for 10% increase"
+                    placeholderTextColor={colors.textSecondary}
+                    keyboardType="numeric"
+                    value={whatIfScenario.income?.toString() || ''}
+                    onChangeText={(text) => {
+                      const num = parseFloat(text) || undefined;
+                      setWhatIfScenario({ ...whatIfScenario, income: num });
+                    }}
+                  />
+                </View>
+                
+                {/* Expense Reduction */}
+                <View style={{ marginBottom: 16 }}>
+                  <Text style={{ fontSize: 14, fontWeight: '600', color: colors.textPrimary, marginBottom: 8 }}>
+                    Reduce Category Spending (%)
+                  </Text>
+                  <Text style={{ fontSize: 12, color: colors.textSecondary, marginBottom: 8 }}>
+                    Enter category name and percentage (e.g., "groceries:20")
+                  </Text>
+                  <TextInput
+                    style={{
+                      backgroundColor: colors.surfaceVariant,
+                      borderRadius: 12,
+                      padding: 12,
+                      fontSize: 16,
+                      color: colors.textPrimary,
+                      borderWidth: 1,
+                      borderColor: colors.border,
+                    }}
+                    placeholder="category:percentage"
+                    placeholderTextColor={colors.textSecondary}
+                    value={Object.entries(whatIfScenario.expenses || {}).map(([cat, pct]) => `${cat}:${pct}`).join(', ') || ''}
+                    onChangeText={(text) => {
+                      const expenses: Record<string, number> = {};
+                      text.split(',').forEach(part => {
+                        const [cat, pct] = part.split(':');
+                        if (cat && pct) {
+                          expenses[cat.trim()] = parseFloat(pct.trim()) || 0;
+                        }
+                      });
+                      setWhatIfScenario({ ...whatIfScenario, expenses: Object.keys(expenses).length > 0 ? expenses : undefined });
+                    }}
+                  />
+                </View>
+                
+                {/* Billchop Reduction */}
+                <View style={{ marginBottom: 20 }}>
+                  <Text style={{ fontSize: 14, fontWeight: '600', color: colors.textPrimary, marginBottom: 8 }}>
+                    Reduce Billchop Spending (%)
+                  </Text>
+                  <TextInput
+                    style={{
+                      backgroundColor: colors.surfaceVariant,
+                      borderRadius: 12,
+                      padding: 12,
+                      fontSize: 16,
+                      color: colors.textPrimary,
+                      borderWidth: 1,
+                      borderColor: colors.border,
+                    }}
+                    placeholder="e.g., 15 for 15% reduction"
+                    placeholderTextColor={colors.textSecondary}
+                    keyboardType="numeric"
+                    value={whatIfScenario.billchop?.toString() || ''}
+                    onChangeText={(text) => {
+                      const num = parseFloat(text) || undefined;
+                      setWhatIfScenario({ ...whatIfScenario, billchop: num });
+                    }}
+                  />
+                </View>
+                
+                <Pressable
+                  onPress={() => {
+                    if (whatIfScenario.income || whatIfScenario.expenses || whatIfScenario.billchop) {
+                      setShowWhatIfModal(false);
+                    }
+                  }}
+                  style={{
+                    backgroundColor: colors.primary,
+                    borderRadius: 12,
+                    padding: 16,
+                    alignItems: 'center',
+                  }}
+                >
+                  <Text style={{ fontSize: 16, fontWeight: '700', color: 'white' }}>
+                    Calculate Scenario
+                  </Text>
+                </Pressable>
+              </ScrollView>
+            </View>
+          </View>
+        </Modal>
+      </View>
+    </ErrorBoundary>
   );
 }

@@ -1,0 +1,5 @@
+
+> vibecode-expense-tracker@1.0.0 dup:jscpd
+> jscpd --reporters json --min-lines 20 --min-tokens 100 --pattern "src/**/*.{ts,tsx,js,jsx}" --output tools
+
+[3m[90mDetection time:[39m[23m: 0.601ms

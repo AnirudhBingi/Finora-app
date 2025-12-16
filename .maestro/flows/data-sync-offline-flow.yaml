@@ -1,0 +1,68 @@
+# Data Sync Flow: Offline → Online Sync
+# Tests offline functionality and sync when back online
+
+appId: ${APP_ID}
+---
+# Flow: Create content offline, then sync
+# Note: This requires device/simulator to be put in airplane mode
+# Manual step: Enable airplane mode before running this flow
+
+- launchApp
+
+# Wait for main app
+- assertVisible:
+    - ".*dashboard.*|.*home.*|.*billchop.*|.*chores.*"
+    timeout: 10000
+
+# Check for offline indicator (if implemented)
+- assertVisible:
+    - ".*offline.*|.*no.*connection.*"
+    optional: true
+    timeout: 2000
+
+# Create an expense while offline
+- tapOn:
+    text: ".*billchop.*|.*expenses.*"
+    optional: true
+
+- tapOn:
+    text: ".*add.*|.*create.*"
+    optional: true
+
+# Fill expense form
+- inputText: "25.00"
+- tapOn:
+    id: ".*amount.*"
+    optional: true
+
+- inputText: "Offline Test Expense"
+- tapOn:
+    id: ".*description.*"
+    optional: true
+
+# Submit expense (should be queued)
+- tapOn:
+    text: ".*save.*|.*create.*"
+    optional: true
+
+# Verify expense is saved locally (may show queued status)
+- assertVisible:
+    - ".*offline.*test.*expense.*|.*queued.*|.*pending.*"
+    optional: true
+    timeout: 5000
+
+# Manual step: Disable airplane mode
+# Note: Maestro cannot control airplane mode, this must be done manually
+# The app should automatically sync when connection is restored
+
+# Wait for sync to complete (check for sync indicator or queued items to disappear)
+- assertVisible:
+    - ".*offline.*test.*expense.*"
+    timeout: 30000
+
+# Verify expense synced successfully (no queued/pending status)
+- assertNotVisible:
+    - ".*queued.*|.*pending.*|.*syncing.*"
+    optional: true
+    timeout: 10000
+

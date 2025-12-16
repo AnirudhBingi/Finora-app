@@ -10,10 +10,10 @@ import {
   TextInput,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../context/ThemeContext';
-import { settingsService } from '../services/SettingsService';
+import { settingsService } from '../utils/settings';
 import Animated, { FadeInUp } from 'react-native-reanimated';
+import TopBar from './TopBar';
 
 interface CurrencySelectionModalProps {
   visible: boolean;
@@ -51,7 +51,6 @@ export default function CurrencySelectionModal({
   onCurrencyUpdated,
 }: CurrencySelectionModalProps) {
   const { colors } = useTheme();
-  const insets = useSafeAreaInsets();
   
   const [selectedCurrency, setSelectedCurrency] = useState(currentCurrency);
   const [loading, setLoading] = useState(false);
@@ -100,42 +99,6 @@ export default function CurrencySelectionModal({
     currency.code.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
-  const CurrencyItem = ({ currency }: { currency: typeof POPULAR_CURRENCIES[0] }) => (
-    <Pressable
-      onPress={() => setSelectedCurrency(currency.code)}
-      className="flex-row items-center justify-between py-4 border-b border-gray-200 dark:border-gray-700"
-      style={{ borderColor: colors.border }}
-    >
-      <View className="flex-row items-center">
-        <View 
-          className="w-12 h-12 rounded-full items-center justify-center mr-4"
-          style={{ backgroundColor: colors.primary + '20' }}
-        >
-          <Text className="text-2xl font-bold" style={{ color: colors.primary }}>
-            {currency.symbol}
-          </Text>
-        </View>
-        <View>
-          <Text className="font-medium text-lg" style={{ color: colors.textPrimary }}>
-            {currency.name}
-          </Text>
-          <Text className="text-sm" style={{ color: colors.textSecondary }}>
-            {currency.code}
-          </Text>
-        </View>
-      </View>
-      
-      {selectedCurrency === currency.code && (
-        <View 
-          className="w-6 h-6 rounded-full items-center justify-center"
-          style={{ backgroundColor: colors.primary }}
-        >
-          <Ionicons name="checkmark" size={16} color="white" />
-        </View>
-      )}
-    </Pressable>
-  );
-
   return (
     <Modal
       visible={visible}
@@ -144,61 +107,52 @@ export default function CurrencySelectionModal({
     >
       <View style={{ 
         flex: 1, 
-        backgroundColor: colors.background,
-        paddingTop: insets.top 
+        backgroundColor: colors.background
       }}>
-        {/* Header */}
-        <View className="flex-row items-center px-6 py-4 border-b border-gray-200 dark:border-gray-700" style={{ borderColor: colors.border }}>
-          <Pressable 
-            onPress={handleCancel} 
-            className="mr-4 p-2 rounded-full"
-            style={{ backgroundColor: colors.surface }}
-          >
-            <Ionicons name="close" size={24} color={colors.textPrimary} />
-          </Pressable>
-          <View className="flex-1">
-            <Text className="text-2xl font-bold" style={{ color: colors.textPrimary }}>
-              Select {type === 'primary' ? 'Primary' : 'Home'} Currency
-            </Text>
-            <Text className="text-sm mt-1" style={{ color: colors.textSecondary }}>
-              Choose your preferred currency for {type === 'primary' ? 'app display' : 'home country'}
-            </Text>
-          </View>
-          <Pressable
-            onPress={handleSave}
-            disabled={loading || selectedCurrency === currentCurrency}
-            className="px-6 py-2 rounded-xl"
-            style={{ 
-              backgroundColor: (loading || selectedCurrency === currentCurrency) ? colors.border : colors.primary 
-            }}
-          >
-            {loading ? (
-              <ActivityIndicator size="small" color="white" />
-            ) : (
-              <Text className="text-white font-semibold">Save</Text>
-            )}
-          </Pressable>
-        </View>
+        <TopBar
+          variant="modal"
+          title={`Select ${type === 'primary' ? 'Primary' : 'Home'} Currency`}
+          subtitle={`Choose your preferred currency for ${type === 'primary' ? 'app display' : 'home country'}`}
+          showBack={false}
+          showSettings={false}
+          showProfile={false}
+          showNotifications={false}
+          leftIcon="close"
+          onLeftPress={handleCancel}
+          rightIcon={loading ? undefined : "checkmark"}
+          onRightPress={!loading && selectedCurrency ? handleSave : undefined}
+        />
 
         <ScrollView 
-          className="flex-1 px-6" 
+          style={{ flex: 1 }}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingBottom: 100 }}
         >
           {/* Search */}
-          <Animated.View entering={FadeInUp} className="mb-6">
-            <View 
-              className="p-6 rounded-2xl"
-              style={{ backgroundColor: colors.surface }}
-            >
-              <View className="flex-row items-center mb-4">
-                <View 
-                  className="w-10 h-10 rounded-full items-center justify-center mr-3"
-                  style={{ backgroundColor: colors.secondary + '20' }}
-                >
-                  <Ionicons name="search" size={20} color={colors.secondary} />
+          <Animated.View entering={FadeInUp} style={{ marginTop: 32 }}>
+            <View style={{
+              backgroundColor: colors.surface,
+              borderRadius: 16,
+              marginHorizontal: 16,
+              padding: 16,
+            }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 16 }}>
+                <View style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 20,
+                  backgroundColor: colors.surfaceVariant,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  marginRight: 12,
+                }}>
+                  <Ionicons name="search" size={18} color="#3B82F6" />
                 </View>
-                <Text className="text-lg font-semibold" style={{ color: colors.textPrimary }}>
+                <Text style={{ 
+                  fontSize: 16, 
+                  fontWeight: '600', 
+                  color: colors.textPrimary 
+                }}>
                   Search Currencies
                 </Text>
               </View>
@@ -208,46 +162,144 @@ export default function CurrencySelectionModal({
                 onChangeText={setSearchQuery}
                 placeholder="Search by name or code..."
                 placeholderTextColor={colors.textTertiary}
-                className="py-3 px-4 rounded-xl"
                 style={{ 
+                  paddingVertical: 12, 
+                  paddingHorizontal: 16, 
+                  borderRadius: 12,
                   backgroundColor: colors.input,
                   borderWidth: 1,
                   borderColor: colors.border,
-                  color: colors.textPrimary
+                  color: colors.textPrimary,
+                  fontSize: 14
                 }}
               />
             </View>
           </Animated.View>
 
           {/* Currency List */}
-          <Animated.View entering={FadeInUp.delay(100)} className="mb-6">
-            <View 
-              className="p-6 rounded-2xl"
-              style={{ backgroundColor: colors.surface }}
-            >
-              <View className="flex-row items-center mb-4">
-                <View 
-                  className="w-10 h-10 rounded-full items-center justify-center mr-3"
-                  style={{ backgroundColor: colors.primary + '20' }}
-                >
-                  <Ionicons name="wallet" size={20} color={colors.primary} />
+          <Animated.View entering={FadeInUp.delay(100)} style={{ marginTop: 32 }}>
+            <View style={{
+              backgroundColor: colors.surface,
+              borderRadius: 16,
+              marginHorizontal: 16,
+              padding: 16,
+            }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 16 }}>
+                <View style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 20,
+                  backgroundColor: colors.surfaceVariant,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  marginRight: 12,
+                }}>
+                  <Ionicons name="wallet" size={18} color="#10B981" />
                 </View>
-                <Text className="text-lg font-semibold" style={{ color: colors.textPrimary }}>
+                <Text style={{ 
+                  fontSize: 16, 
+                  fontWeight: '600', 
+                  color: colors.textPrimary 
+                }}>
                   Available Currencies
                 </Text>
               </View>
               
               {filteredCurrencies.length > 0 ? (
-                filteredCurrencies.map((currency) => (
-                  <CurrencyItem key={currency.code} currency={currency} />
+                filteredCurrencies.map((currency, index) => (
+                  <Pressable
+                    key={currency.code}
+                    onPress={() => setSelectedCurrency(currency.code)}
+                    style={({ pressed }) => ({
+                      backgroundColor: pressed ? colors.ripple : 'transparent',
+                    })}
+                  >
+                    <View style={[
+                      {
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        paddingVertical: 12,
+                      },
+                      index < filteredCurrencies.length - 1 && {
+                        borderBottomWidth: 1,
+                        borderBottomColor: colors.border,
+                      }
+                    ]}>
+                    <View style={{
+                      width: 40,
+                      height: 40,
+                      borderRadius: 20,
+                      backgroundColor: colors.surfaceVariant,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      marginRight: 12,
+                    }}>
+                      <Text style={{ 
+                        fontSize: 18, 
+                        fontWeight: 'bold', 
+                        color: "#3B82F6" 
+                      }}>
+                        {currency.symbol}
+                      </Text>
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ 
+                        fontSize: 14, 
+                        fontWeight: '600', 
+                        color: colors.textPrimary 
+                      }}>
+                        {currency.name}
+                      </Text>
+                      <Text style={{ 
+                        fontSize: 12, 
+                        color: colors.textSecondary,
+                        marginTop: 2
+                      }}>
+                        {currency.code}
+                      </Text>
+                    </View>
+                    
+                    {selectedCurrency === currency.code && (
+                      <View style={{
+                        width: 24,
+                        height: 24,
+                        borderRadius: 12,
+                        backgroundColor: colors.primary,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}>
+                        <Ionicons name="checkmark" size={14} color="white" />
+                      </View>
+                    )}
+                    </View>
+                  </Pressable>
                 ))
               ) : (
-                <View className="py-8 items-center">
-                  <Ionicons name="search" size={48} color={colors.textTertiary} />
-                  <Text className="text-lg font-medium mt-2" style={{ color: colors.textTertiary }}>
+                <View style={{ paddingVertical: 32, alignItems: 'center' }}>
+                  <View style={{
+                    width: 48,
+                    height: 48,
+                    borderRadius: 24,
+                    backgroundColor: colors.surfaceVariant,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginBottom: 16,
+                  }}>
+                    <Ionicons name="search" size={24} color={colors.textTertiary} />
+                  </View>
+                  <Text style={{ 
+                    fontSize: 16, 
+                    fontWeight: '600', 
+                    color: colors.textTertiary,
+                    marginBottom: 8
+                  }}>
                     No currencies found
                   </Text>
-                  <Text className="text-sm mt-1 text-center" style={{ color: colors.textTertiary }}>
+                  <Text style={{ 
+                    fontSize: 12, 
+                    color: colors.textTertiary,
+                    textAlign: 'center'
+                  }}>
                     Try adjusting your search terms
                   </Text>
                 </View>
@@ -257,18 +309,41 @@ export default function CurrencySelectionModal({
 
           {/* Current Selection Info */}
           {selectedCurrency !== currentCurrency && (
-            <Animated.View entering={FadeInUp.delay(200)} className="mb-6">
-              <View 
-                className="p-4 rounded-xl"
-                style={{ backgroundColor: colors.info + '10', borderWidth: 1, borderColor: colors.info + '30' }}
-              >
-                <View className="flex-row items-start">
-                  <Ionicons name="information-circle" size={20} color={colors.info} style={{ marginRight: 8, marginTop: 2 }} />
-                  <View className="flex-1">
-                    <Text className="font-medium" style={{ color: colors.info }}>
+            <Animated.View entering={FadeInUp.delay(200)} style={{ marginTop: 32 }}>
+              <View style={{
+                backgroundColor: colors.surface,
+                borderRadius: 16,
+                marginHorizontal: 16,
+                padding: 16,
+                borderWidth: 1,
+                borderColor: colors.info + '30'
+              }}>
+                <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+                  <View style={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: 20,
+                    backgroundColor: colors.surfaceVariant,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginRight: 12,
+                  }}>
+                    <Ionicons name="information-circle" size={18} color={colors.info} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ 
+                      fontWeight: '600', 
+                      color: colors.textPrimary,
+                      fontSize: 14
+                    }}>
                       Currency Change
                     </Text>
-                    <Text className="text-sm mt-1" style={{ color: colors.info }}>
+                    <Text style={{ 
+                      fontSize: 12, 
+                      marginTop: 4, 
+                      color: colors.textSecondary,
+                      lineHeight: 16
+                    }}>
                       You're changing from {POPULAR_CURRENCIES.find(c => c.code === currentCurrency)?.name} to {POPULAR_CURRENCIES.find(c => c.code === selectedCurrency)?.name}. This will affect how amounts are displayed in the app.
                     </Text>
                   </View>
@@ -280,4 +355,4 @@ export default function CurrencySelectionModal({
       </View>
     </Modal>
   );
-} 
+}

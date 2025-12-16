@@ -1,557 +1,536 @@
-import React, { useState } from 'react';
-import { View, Text, TextInput, ScrollView, Pressable, Alert } from 'react-native';
-import PeoplePicker from '../components/PeoplePicker';
+/**
+ * Create Ride Screen - 3-Step Wizard
+ * 
+ * Refactored to use wizard pattern matching FinanceWizardModal and ChoreCreateScreen
+ * Supports three ride types:
+ * - give_ride: Charge friends full amount
+ * - split_ride: Split costs equally among group
+ * - community_post: Post ride offer to community feed
+ */
+
+import React, { useState, useEffect, useCallback } from 'react';
+import { View, Text, Pressable, Alert, KeyboardAvoidingView, Platform, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute, useIsFocused } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { RootStackParamList } from '../navigation/AppNavigator';
-import { useUserStore } from '../state/useUserStore';
-import { useExpenseStore } from '../state/useExpenseStore';
-import { RideShare } from '../types';
-import Animated, { FadeInUp } from 'react-native-reanimated';
+import { RouteProp } from '@react-navigation/native';
+import { isAfter } from 'date-fns';
+import { RootStackParamList } from '../types';
+import { Expense } from '../types';
+import { useProfileStore } from '../state/stores/useProfileStore';
+import { useFriendsStore } from '../state/stores/useFriendsStore';
+import { useGroupStore } from '../state/stores/useGroupStore';
+import { useSharedExpenseStore } from '../state/stores/useSharedExpenseStore';
+import { useRideLoggerStore } from '../state/useRideLoggerStore';
+import { useTheme } from '../context/ThemeContext';
+import { useRideWizard, type RideWizardStep } from '../hooks/useRideWizard';
+import { ProgressIndicator } from '../components/billchop/ProgressIndicator';
+import { Step1_RideTypeAndDetails } from '../components/rides/Step1_RideTypeAndDetails';
+import { Step2_PassengersAndSelection } from '../components/rides/Step2_PassengersAndSelection';
+import { Step3_ReviewAndConfirm } from '../components/rides/Step3_ReviewAndConfirm';
+import { advancedFeaturesService } from '../services/facade/advancedFeaturesService';
+import { getCurrentUserId } from '../utils/authUtils';
+import { communityService } from '../services/facade/communityService';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
-
-// Refined Color Palette
-const THEME_COLORS = {
-  background: '#FFFFFF',
-  surface: '#F8FAFC',
-  card: '#FFFFFF',
-  primary: '#6366F1',
-  secondary: '#06B6D4',
-  accent: '#F59E0B',
-  success: '#10B981',
-  error: '#EF4444',
-  text: '#111827',
-  textSecondary: '#6B7280',
-  textLight: '#9CA3AF',
-  border: '#E5E7EB',
-  divider: '#F3F4F6'
-};
-
-const RIDE_TEMPLATES = [
-  { title: 'Airport Pickup/Drop', icon: '✈️', distance: 25, rate: 0.60 },
-  { title: 'Grocery Run', icon: '🛒', distance: 8, rate: 0.50 },
-  { title: 'Campus Commute', icon: '🎓', distance: 12, rate: 0.45 },
-  { title: 'Mall/Shopping', icon: '🏬', distance: 15, rate: 0.55 },
-  { title: 'Doctor Visit', icon: '🏥', distance: 10, rate: 0.50 },
-  { title: 'Custom Ride', icon: '🚗', distance: 0, rate: 0.50 }
-];
 
 export default function CreateRideScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<NavigationProp>();
-  const { currentUser, friends } = useUserStore();
-  const { addExpense } = useExpenseStore();
+  const isFocused = useIsFocused();
+  const route = useRoute<RouteProp<RootStackParamList, 'CreateRide'>>();
+  const { colors, isDark } = useTheme();
+  const { top, bottom } = insets;
   
-  const [rideDescription, setRideDescription] = useState('');
-  const [selectedPassengers, setSelectedPassengers] = useState<string[]>([]);
-  const [showPeoplePicker, setShowPeoplePicker] = useState(false);
-  const [costType, setCostType] = useState<'fixed' | 'per_mile'>('per_mile');
-  const [fixedCost, setFixedCost] = useState('');
-  const [distance, setDistance] = useState('');
-  const [perMileRate, setPerMileRate] = useState('0.50');
-  const [selectedTemplate, setSelectedTemplate] = useState<string | null>(null);
+  const { currentUser } = useProfileStore();
+  const { friends, loadFriendsFromFirebase, subscribeToFriendRequests } = useFriendsStore();
+  const { groups, loadGroupsFromFirebase } = useGroupStore();
+  const { addExpense, updateExpense } = useSharedExpenseStore();
+  const { favoriteRiders } = useRideLoggerStore();
+  
+  const [state, actions] = useRideWizard();
+  const [isSaving, setIsSaving] = useState(false);
+  const [isReady, setIsReady] = useState(false);
+  
+  // Check if editing
+  const editExpenseParam = route.params?.editExpense;
+  const editExpense: Expense | undefined = editExpenseParam ? editExpenseParam as Expense : undefined;
+  const isEditing = !!editExpense;
 
-  const userId = currentUser?.id || '';
-  const totalCost = costType === 'fixed' 
-    ? parseFloat(fixedCost || '0') 
-    : parseFloat(distance || '0') * parseFloat(perMileRate || '0');
-  const costPerPerson = selectedPassengers.length > 0 ? totalCost / selectedPassengers.length : 0;
+  // Load friends and groups, subscribe to updates
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    loadFriendsFromFirebase();
+    loadGroupsFromFirebase(currentUser.id);
+    const unsubscribe = subscribeToFriendRequests(currentUser.id);
+    return unsubscribe;
+  }, [currentUser?.id, loadFriendsFromFirebase, loadGroupsFromFirebase, subscribeToFriendRequests]);
 
-  const handleTemplateSelect = (template: typeof RIDE_TEMPLATES[0]) => {
-    setRideDescription(template.title);
-    setSelectedTemplate(template.title);
-    if (template.distance > 0) {
-      setDistance(template.distance.toString());
-      setPerMileRate(template.rate.toString());
-      setCostType('per_mile');
+  // Load expense data if editing
+  useEffect(() => {
+    if (isEditing && editExpense) {
+      // Ensure editExpense has all required Expense properties
+      const expenseWithDetails: Expense = {
+        ...editExpense,
+        category: editExpense.category || 'transportation',
+        paidBy: editExpense.paidBy || '',
+        createdAt: editExpense.createdAt || new Date(),
+        isDraft: editExpense.isDraft ?? false,
+      };
+      actions.loadFromExpense(expenseWithDetails);
+      return;
     }
-  };
+    
+    // Pre-fill from route params (for new rides)
+    if (route.params?.rideDescription) {
+      actions.updateField('description', route.params.rideDescription);
+    }
+    if (route.params?.selectedPassenger) {
+      actions.updateField('selectedFriends', [route.params.selectedPassenger]);
+    }
+    
+    // Pre-fill from template
+    if (route.params?.template && !isEditing) {
+      const template = route.params.template;
+      if (template.description) actions.updateField('description', template.description);
+      if (template.fromLocation) actions.updateField('fromLocation', template.fromLocation);
+      if (template.toLocation) actions.updateField('toLocation', template.toLocation);
+      if (template.costType) actions.updateField('costType', template.costType);
+      if (template.fixedCost) actions.updateField('fixedCost', template.fixedCost);
+      if (template.distance) actions.updateField('distance', template.distance);
+      if (template.perMileRate) actions.updateField('perMileRate', template.perMileRate);
+    }
+  }, [isEditing, editExpense, route.params, actions]);
 
-  const togglePassenger = (friendId: string) => {
-    setSelectedPassengers(prev => 
-      prev.includes(friendId) 
-        ? prev.filter(id => id !== friendId)
-        : [...prev, friendId]
-    );
-  };
+  // Wait for screen to be focused
+  useEffect(() => {
+    if (isFocused) {
+      const timer = setTimeout(() => setIsReady(true), 100);
+      return () => clearTimeout(timer);
+    } else {
+      setIsReady(false);
+    }
+  }, [isFocused]);
 
-  const handleSaveRide = () => {
-    if (!rideDescription.trim()) {
-      Alert.alert('Error', 'Please enter a ride description');
+  const handleClose = useCallback(() => {
+    const hasUnsavedChanges = 
+      state.description.trim().length > 0 ||
+      state.selectedFriends.length > 0 ||
+      state.selectedGroupMembers.length > 0 ||
+      state.favoriteRiders.length > 0 ||
+      (state.costType === 'fixed' && state.fixedCost.trim().length > 0) ||
+      (state.costType === 'per_mile' && (state.distance.trim().length > 0 || state.perMileRate !== '0.50'));
+
+    if (hasUnsavedChanges && !isSaving) {
+      Alert.alert(
+        'Discard changes?',
+        'You have unsaved changes. Are you sure you want to leave?',
+        [
+          {
+            text: "Keep Editing",
+            style: 'cancel',
+          },
+          {
+            text: 'Discard',
+            style: 'destructive',
+            onPress: () => {
+              actions.reset();
+              navigation.goBack();
+            },
+          },
+        ]
+      );
+    } else {
+      actions.reset();
+      navigation.goBack();
+    }
+  }, [state, isSaving, actions, navigation]);
+
+  const handleCreateRide = useCallback(async () => {
+    if (isSaving) return;
+
+    const userId = getCurrentUserId();
+    if (!userId) {
+      Alert.alert('Error', 'Please sign in to create a ride');
       return;
     }
 
-    if (selectedPassengers.length === 0) {
-      Alert.alert('Error', 'Please select at least one passenger');
-      return;
-    }
+    setIsSaving(true);
 
-    if (totalCost <= 0) {
-      Alert.alert('Error', 'Please enter a valid cost or distance');
-      return;
-    }
+    try {
+      // Calculate total cost
+      const totalCost = state.costType === 'fixed'
+        ? parseFloat(state.fixedCost || '0')
+        : parseFloat(state.distance || '0') * parseFloat(state.perMileRate || '0');
 
-    // Create the ride expense
-    const rideExpense = {
-      id: Date.now().toString(),
-      title: `🚗 ${rideDescription}`,
-      description: `Ride expense - ${costType === 'fixed' ? `$${totalCost.toFixed(2)} total` : `${distance} miles @ $${perMileRate}/mile`}`,
-      amount: totalCost,
-      currency: 'USD',
-      category: 'transportation',
-      paidBy: userId,
-      splitBetween: selectedPassengers,
-      date: new Date(),
-      createdAt: new Date(),
-      isDraft: false
-    };
+      if (totalCost <= 0) {
+        Alert.alert('Error', 'Please enter a valid cost');
+        setIsSaving(false);
+        return;
+      }
 
-    addExpense(rideExpense);
+      let communityPostId: string | undefined;
+      let splitBetween: string[] = [];
 
-    Alert.alert(
-      'Ride Logged Successfully!',
-      `${rideDescription} - $${totalCost.toFixed(2)} split between ${selectedPassengers.length} passenger${selectedPassengers.length > 1 ? 's' : ''}`,
-      [
-        {
-          text: 'View Expenses',
-          onPress: () => navigation.navigate('MainTabs')
-        },
-        {
-          text: 'Add Another',
-          onPress: () => {
-            setRideDescription('');
-            setSelectedPassengers([]);
-            setFixedCost('');
-            setDistance('');
-            setSelectedTemplate(null);
-          }
-        },
-        {
-          text: 'Done',
-          onPress: () => navigation.goBack()
+      // Handle community post creation
+      if (state.rideType === 'community_post' && state.postToCommunity) {
+        try {
+          // Create community post (using 'general' type with ride details in content)
+          const rideDetailsText = [
+            state.fromLocation && `From: ${state.fromLocation}`,
+            state.toLocation && `To: ${state.toLocation}`,
+            state.rideDate && `Date: ${state.rideDate.toLocaleDateString()}`,
+            state.rideTime && `Time: ${state.rideTime}`,
+            `Cost: $${totalCost.toFixed(2)} ${state.costType === 'per_mile' ? `(${state.distance} miles @ $${state.perMileRate}/mile)` : '(fixed rate)'}`,
+          ].filter(Boolean).join('\n');
+
+          const postId = await communityService.posts.createPost({
+            userId,
+            userName: currentUser?.name || 'User',
+            userProfilePicture: currentUser?.profilePicture || undefined,
+            userReliabilityScore: 0, // Default, will be calculated by service
+            title: state.communityPostTitle || state.description,
+            content: `${state.communityPostDescription || `Ride offer: ${state.description}`}\n\n${rideDetailsText}`,
+            type: 'general',
+            isPublic: true,
+            tags: ['ride', 'transportation', 'carpool'],
+            isActive: true,
+            isVerified: false,
+            status: 'active',
+            userLiked: false,
+            userCommented: false,
+            userShared: false,
+            likes: 0,
+            comments: 0,
+            shares: 0,
+            views: 0,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+            // Store ride details - link via expense.rideDetails.communityPostId
+          });
+          communityPostId = postId;
+        } catch (error) {
+          console.error('Failed to create community post:', error);
+          Alert.alert('Error', 'Failed to post to community. Please try again.');
+          setIsSaving(false);
+          return;
         }
-      ]
-    );
-  };
+      }
+
+      // Determine splitBetween based on ride type
+      if (state.rideType === 'give_ride') {
+        // ✅ FIXED: For give_ride, driver is NOT in splitBetween - only passengers
+        splitBetween = [...state.selectedFriends, ...state.favoriteRiders];
+        // Ensure driver is NOT included
+        splitBetween = splitBetween.filter(id => id !== userId);
+      } else if (state.rideType === 'split_ride') {
+        if (state.selectedGroupId && state.selectedGroupMembers.length > 0) {
+          // ✅ FIXED: For split_ride, driver can be selected/unselected
+          // If driver is in selectedGroupMembers, they're included in split
+          // If not, they're not included (they don't pay their share)
+          splitBetween = state.selectedGroupMembers;
+          // Note: Driver can be in splitBetween if they selected themselves
+        } else {
+          Alert.alert('Error', 'Please select group members');
+          setIsSaving(false);
+          return;
+        }
+      }
+      // For community_post, splitBetween is empty initially (will be filled when someone accepts)
+
+      if (state.rideType !== 'community_post' && splitBetween.length === 0) {
+        Alert.alert('Error', 'Please select at least one passenger');
+        setIsSaving(false);
+        return;
+      }
+
+      // Create expense update payload
+      // IMPORTANT: For give_ride, do NOT set splitMethod - balance calculator will handle it
+      // For split_ride, explicitly set splitMethod to 'equal'
+      const rideExpenseUpdate: Partial<Expense> = {
+        title: `🚗 ${state.description}`,
+        description: state.costType === 'fixed'
+          ? `Ride expense - $${totalCost.toFixed(2)} total`
+          : `${state.distance} miles @ $${state.perMileRate}/mile`,
+        amount: totalCost,
+        category: 'transportation',
+        paidBy: userId,
+        splitBetween,
+        date: state.rideDate || new Date(),
+        isRideShare: true, // CRITICAL: This flag ensures balance calculator uses rideshare logic
+        rideDetails: {
+          type: state.costType,
+          distance: state.costType === 'per_mile' ? parseFloat(state.distance || '0') : 0,
+          duration: (isEditing && editExpense?.rideDetails?.duration) ? editExpense.rideDetails.duration : 0,
+          rate: state.costType === 'per_mile' ? parseFloat(state.perMileRate || '0') : totalCost,
+          rideType: state.rideType, // CRITICAL: Must be set for balance calculator to work correctly
+          fromLocation: state.fromLocation,
+          toLocation: state.toLocation,
+          rideDate: state.rideDate,
+          ...(communityPostId && { communityPostId }),
+          // Preserve existing communityPostId if editing and not changing
+          ...(isEditing && editExpense?.rideDetails?.communityPostId && !communityPostId && {
+            communityPostId: editExpense.rideDetails.communityPostId,
+          }),
+          // Recurring ride properties
+          ...(state.isRecurring && state.recurringPattern && {
+            isRecurring: true,
+            recurringPattern: state.recurringPattern,
+            recurringEndDate: state.recurringEndDate,
+            recurringSeriesId: isEditing && editExpense?.rideDetails?.recurringSeriesId
+              ? editExpense.rideDetails.recurringSeriesId
+              : `ride_series_${Date.now()}_${userId}`, // Generate unique series ID for new recurring rides
+          }),
+        },
+        // Only set splitMethod for split_ride - give_ride should NOT have splitMethod
+        // This ensures balance calculator uses rideshare logic (full amount per passenger)
+        ...(state.rideType === 'split_ride' && {
+          splitMethod: 'equal' as const,
+        }),
+      };
+
+      // Update or create expense
+      let expenseId: string;
+      if (isEditing && editExpense) {
+        expenseId = editExpense.id;
+        await updateExpense(expenseId, rideExpenseUpdate);
+      } else {
+        expenseId = Date.now().toString();
+        await addExpense({
+          ...rideExpenseUpdate,
+          id: expenseId,
+          createdBy: userId,
+          createdAt: new Date(),
+          isDraft: false,
+          currency: 'USD',
+        } as Expense);
+        
+        // ✅ Save as template if requested
+        if (state.saveAsTemplate && userId && state.templateName.trim()) {
+          try {
+            const { templatesService } = await import('../services/facade/templatesService');
+            await templatesService.createTemplate({
+              type: 'rideshare',
+              userId: userId,
+              name: state.templateName.trim(),
+              description: state.description || undefined,
+              fromLocation: state.fromLocation || undefined,
+              toLocation: state.toLocation || undefined,
+              rate: totalCost,
+              rateType: state.costType,
+              commonPassengers: state.rideType === 'give_ride' ? [...state.selectedFriends, ...state.favoriteRiders] : undefined,
+            });
+            console.log(`✅ Saved ride template: "${state.templateName}"`);
+          } catch (error) {
+            console.error('Failed to save ride template:', error);
+            // Don't block ride creation if template save fails
+          }
+        }
+        
+        // ✅ Create ride reminder if enabled and ride is scheduled
+        if (state.enableReminder && state.rideDate && isAfter(new Date(state.rideDate), new Date())) {
+          try {
+            const { loadReminderService } = await import('../utils/lazyServices');
+            const reminderService = await loadReminderService();
+            
+            // Calculate reminder date: ride date/time minus hours before
+            const rideDateTime = new Date(state.rideDate);
+            if (state.rideTime) {
+              const [hours, minutes] = state.rideTime.split(':').map(Number);
+              rideDateTime.setHours(hours, minutes, 0, 0);
+            }
+            const reminderDate = new Date(rideDateTime);
+            reminderDate.setHours(reminderDate.getHours() - state.reminderHoursBefore);
+            
+            // Only create reminder if reminder date is in the future
+            if (isAfter(reminderDate, new Date())) {
+              await reminderService.createReminder(
+                userId,
+                'local', // Use local mode for rides
+                {
+                  title: `🚗 Ride Reminder: ${state.description}`,
+                  description: `Don't forget your ride${state.fromLocation && state.toLocation ? ` from ${state.fromLocation} to ${state.toLocation}` : ''}`,
+                  amount: totalCost,
+                  currency: 'USD',
+                  dueDate: reminderDate,
+                  nextDueDate: reminderDate,
+                  frequency: 'one_time',
+                  reminderDays: [0], // Remind on the day
+                  isActive: true,
+                  reminderType: 'other',
+                  notes: `Linked to ride expense: ${expenseId}`,
+                }
+              );
+              console.log(`✅ Created ride reminder for ${reminderDate.toISOString()}`);
+            }
+          } catch (error) {
+            console.error('Failed to create ride reminder:', error);
+            // Don't block ride creation if reminder creation fails
+          }
+        }
+      }
+
+      // Send ride request notifications (only for new rides with passengers)
+      if (splitBetween.length > 0 && !isEditing) {
+        const creatorName = currentUser?.name || 'Someone';
+        const rideDescription = state.description || 'Ride';
+        
+        await Promise.all(
+          splitBetween.map(async (passengerId) => {
+            try {
+              // Use ride-specific notification for better UX
+              await advancedFeaturesService.notifications.sendRideRequestNotification(
+                passengerId,
+                creatorName,
+                rideDescription,
+                state.fromLocation,
+                state.toLocation,
+                totalCost,
+                expenseId
+              );
+            } catch (notifErr) {
+              console.warn('Ride notification failed:', notifErr);
+            }
+          })
+        );
+      }
+
+      // Success message
+      const successMessage = isEditing
+        ? 'Ride updated successfully!'
+        : state.rideType === 'community_post'
+        ? 'Ride offer posted to community!'
+        : state.rideType === 'split_ride'
+        ? `Ride created! ${splitBetween.length + 1} people will split $${totalCost.toFixed(2)}`
+        : `Ride logged! ${splitBetween.length} passenger${splitBetween.length > 1 ? 's' : ''} owe${splitBetween.length > 1 ? '' : 's'} you $${totalCost.toFixed(2)} each.`;
+
+      Alert.alert(
+        isEditing ? 'Ride Updated Successfully!' : 'Ride Created Successfully!',
+        successMessage,
+        [
+          {
+            text: 'View Expenses',
+            onPress: () => navigation.navigate('MainTabs')
+          },
+          {
+            text: 'Done',
+            onPress: () => {
+              actions.reset();
+              navigation.goBack();
+            }
+          }
+        ]
+      );
+    } catch (error) {
+      console.error('Failed to create ride:', error);
+      Alert.alert('Error', 'Failed to create ride. Please try again.');
+    } finally {
+      setIsSaving(false);
+    }
+  }, [state, currentUser, addExpense, navigation, actions, isSaving]);
+
+  if (!isFocused || !isReady) {
+    return null;
+  }
 
   return (
-    <View 
-      style={{ 
-        flex: 1, 
-        backgroundColor: THEME_COLORS.background,
-        paddingTop: insets.top 
-      }}
+    <KeyboardAvoidingView
+      behavior={Platform.select({ ios: "padding", android: undefined })}
+      style={[styles.flex, { backgroundColor: colors.background }]}
     >
-      <ScrollView 
-        style={{ flex: 1 }} 
-        contentContainerStyle={{ padding: 20, paddingBottom: 120 }}
+      <View
+        style={[
+          styles.container,
+          {
+            paddingTop: top + 16,
+            paddingBottom: bottom > 20 ? bottom : bottom + 16,
+            backgroundColor: colors.background,
+          },
+        ]}
       >
-        {/* Header */}
-        <Animated.View entering={FadeInUp} className="flex-row items-center mb-6">
-          <Pressable
-            onPress={() => navigation.goBack()}
-            className="mr-4 p-2 rounded-full"
-            style={{ backgroundColor: THEME_COLORS.surface }}
-          >
-            <Ionicons name="arrow-back" size={24} color={THEME_COLORS.text} />
+        <View style={styles.header}>
+          <Text style={[styles.title, { color: colors.textPrimary }]}>
+            {isEditing ? 'Edit Ride' : 'Create Ride'}
+          </Text>
+          <Pressable onPress={handleClose} style={styles.closeButton}>
+            <Ionicons name="close" size={24} color={colors.textSecondary} />
           </Pressable>
-          <Text className="text-2xl font-bold" style={{ color: THEME_COLORS.text }}>
-            🚗 Log New Ride
-          </Text>
-        </Animated.View>
+        </View>
 
-        {/* Quick Templates */}
-        <Animated.View 
-          entering={FadeInUp.delay(100)}
-          className="mb-6"
-        >
-          <Text className="text-lg font-bold mb-4" style={{ color: THEME_COLORS.text }}>
-            Quick Templates
-          </Text>
-          <View className="flex-row flex-wrap gap-3">
-            {RIDE_TEMPLATES.map((template, index) => (
-              <Pressable
-                key={template.title}
-                onPress={() => handleTemplateSelect(template)}
-                className="rounded-xl p-3 flex-1 min-w-[45%]"
-                style={{
-                  backgroundColor: selectedTemplate === template.title ? THEME_COLORS.primary + '15' : THEME_COLORS.surface,
-                  borderWidth: 1,
-                  borderColor: selectedTemplate === template.title ? THEME_COLORS.primary : THEME_COLORS.border
-                }}
-              >
-                <Text className="text-lg mb-1">{template.icon}</Text>
-                <Text 
-                  className="font-medium text-sm"
-                  style={{ color: THEME_COLORS.text }}
-                >
-                  {template.title}
-                </Text>
-                {template.distance > 0 && (
-                  <Text 
-                    className="text-xs mt-1"
-                    style={{ color: THEME_COLORS.textSecondary }}
-                  >
-                    ~{template.distance} miles
-                  </Text>
-                )}
-              </Pressable>
-            ))}
-          </View>
-        </Animated.View>
-
-        {/* Ride Details */}
-        <Animated.View 
-          entering={FadeInUp.delay(200)}
-          className="rounded-2xl p-4 mb-6"
-          style={{ 
-            backgroundColor: THEME_COLORS.card,
-            shadowColor: '#000',
-            shadowOffset: { width: 0, height: 2 },
-            shadowOpacity: 0.05,
-            shadowRadius: 8,
-            elevation: 3,
-            borderWidth: 1,
-            borderColor: THEME_COLORS.border
+        <ProgressIndicator 
+          currentStep={state.currentStep} 
+          stepLabels={["Ride Type & Details", "Passengers & Selection", "Review & Confirm"]}
+          completedSteps={state.completedSteps}
+          onStepPress={(step) => {
+            if (step === state.currentStep) return;
+            const stepNum = step as RideWizardStep;
+            if (stepNum < state.currentStep || state.completedSteps.has(stepNum)) {
+              actions.goToStep(stepNum);
+            }
           }}
-        >
-          <Text className="text-lg font-bold mb-4" style={{ color: THEME_COLORS.text }}>
-            Ride Details
-          </Text>
-          
-          <View className="mb-4">
-            <Text className="font-medium mb-2" style={{ color: THEME_COLORS.text }}>
-              Description *
-            </Text>
-            <TextInput
-              value={rideDescription}
-              onChangeText={setRideDescription}
-              placeholder="e.g., Airport pickup, Grocery run"
-              placeholderTextColor={THEME_COLORS.textLight}
-              className="rounded-xl p-4"
-              style={{
-                backgroundColor: THEME_COLORS.surface,
-                borderWidth: 1,
-                borderColor: THEME_COLORS.border,
-                color: THEME_COLORS.text
-              }}
-            />
-          </View>
+          allowJumpToCompleted
+        />
 
-          {/* Cost Type Selection */}
-          <Text className="font-medium mb-3" style={{ color: THEME_COLORS.text }}>
-            Pricing Mode
-          </Text>
-          <View className="flex-row gap-3 mb-4">
-            <Pressable
-              onPress={() => setCostType('per_mile')}
-              className="flex-1 rounded-xl p-3"
-              style={{
-                backgroundColor: costType === 'per_mile' ? THEME_COLORS.primary + '15' : THEME_COLORS.surface,
-                borderWidth: 1,
-                borderColor: costType === 'per_mile' ? THEME_COLORS.primary : THEME_COLORS.border
-              }}
-            >
-              <Text 
-                className="font-medium text-center"
-                style={{ color: costType === 'per_mile' ? THEME_COLORS.primary : THEME_COLORS.text }}
-              >
-                📏 Per Mile
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={() => setCostType('fixed')}
-              className="flex-1 rounded-xl p-3"
-              style={{
-                backgroundColor: costType === 'fixed' ? THEME_COLORS.primary + '15' : THEME_COLORS.surface,
-                borderWidth: 1,
-                borderColor: costType === 'fixed' ? THEME_COLORS.primary : THEME_COLORS.border
-              }}
-            >
-              <Text 
-                className="font-medium text-center"
-                style={{ color: costType === 'fixed' ? THEME_COLORS.primary : THEME_COLORS.text }}
-              >
-                💰 Fixed Rate
-              </Text>
-            </Pressable>
-          </View>
-
-          {/* Cost Input */}
-          {costType === 'per_mile' ? (
-            <View className="flex-row gap-3">
-              <View className="flex-1">
-                <Text className="font-medium mb-2" style={{ color: THEME_COLORS.text }}>
-                  Distance (miles) *
-                </Text>
-                <TextInput
-                  value={distance}
-                  onChangeText={setDistance}
-                  placeholder="25"
-                  keyboardType="decimal-pad"
-                  placeholderTextColor={THEME_COLORS.textLight}
-                  className="rounded-xl p-4"
-                  style={{
-                    backgroundColor: THEME_COLORS.surface,
-                    borderWidth: 1,
-                    borderColor: THEME_COLORS.border,
-                    color: THEME_COLORS.text
-                  }}
-                />
-              </View>
-              <View className="flex-1">
-                <Text className="font-medium mb-2" style={{ color: THEME_COLORS.text }}>
-                  Rate per mile *
-                </Text>
-                <View className="flex-row items-center">
-                  <Text 
-                    className="mr-2 font-bold"
-                    style={{ color: THEME_COLORS.primary }}
-                  >
-                    $
-                  </Text>
-                  <TextInput
-                    value={perMileRate}
-                    onChangeText={setPerMileRate}
-                    placeholder="0.50"
-                    keyboardType="decimal-pad"
-                    placeholderTextColor={THEME_COLORS.textLight}
-                    className="flex-1 rounded-xl p-4"
-                    style={{
-                      backgroundColor: THEME_COLORS.surface,
-                      borderWidth: 1,
-                      borderColor: THEME_COLORS.border,
-                      color: THEME_COLORS.text
-                    }}
-                  />
-                </View>
-              </View>
-            </View>
-          ) : (
-            <View>
-              <Text className="font-medium mb-2" style={{ color: THEME_COLORS.text }}>
-                Fixed Cost *
-              </Text>
-              <View className="flex-row items-center">
-                <Text 
-                  className="mr-2 font-bold"
-                  style={{ color: THEME_COLORS.primary }}
-                >
-                  $
-                </Text>
-                <TextInput
-                  value={fixedCost}
-                  onChangeText={setFixedCost}
-                  placeholder="25.00"
-                  keyboardType="decimal-pad"
-                  placeholderTextColor={THEME_COLORS.textLight}
-                  className="flex-1 rounded-xl p-4"
-                  style={{
-                    backgroundColor: THEME_COLORS.surface,
-                    borderWidth: 1,
-                    borderColor: THEME_COLORS.border,
-                    color: THEME_COLORS.text
-                  }}
-                />
-              </View>
-            </View>
-          )}
-        </Animated.View>
-
-        {/* Passenger Selection */}
-        <Animated.View 
-          entering={FadeInUp.delay(300)}
-          className="rounded-2xl p-4 mb-6"
-          style={{ 
-            backgroundColor: THEME_COLORS.card,
-            shadowColor: '#000',
-            shadowOffset: { width: 0, height: 2 },
-            shadowOpacity: 0.05,
-            shadowRadius: 8,
-            elevation: 3,
-            borderWidth: 1,
-            borderColor: THEME_COLORS.border
-          }}
-        >
-          <View className="flex-row items-center justify-between mb-4">
-            <Text className="text-lg font-bold" style={{ color: THEME_COLORS.text }}>
-              Select Passengers ({selectedPassengers.length})
-            </Text>
-            <View className="flex-row gap-2">
-              <Pressable
-                onPress={() => navigation.navigate('AddFriend')}
-                className="flex-row items-center rounded-lg px-3 py-2"
-                style={{ backgroundColor: THEME_COLORS.surface }}
-              >
-                <Ionicons name="person-add" size={16} color={THEME_COLORS.primary} />
-                <Text 
-                  className="ml-1 text-sm font-medium"
-                  style={{ color: THEME_COLORS.primary }}
-                >
-                  Add Friend
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => setShowPeoplePicker(true)}
-                className="flex-row items-center rounded-lg px-3 py-2"
-                style={{ backgroundColor: THEME_COLORS.primary + '15' }}
-              >
-                <Ionicons name="list" size={16} color={THEME_COLORS.primary} />
-                <Text className="ml-1 text-sm font-medium" style={{ color: THEME_COLORS.primary }}>Pick</Text>
-              </Pressable>
-              <Pressable
-                onPress={() => {
-                  // Invite from contacts functionality
-                  Alert.alert('Invite Friends', 'This feature will allow you to invite friends from your contacts to join BillChop.');
-                }}
-                className="flex-row items-center rounded-lg px-3 py-2"
-                style={{ backgroundColor: THEME_COLORS.secondary + '15' }}
-              >
-                <Ionicons name="mail" size={16} color={THEME_COLORS.secondary} />
-                <Text 
-                  className="ml-1 text-sm font-medium"
-                  style={{ color: THEME_COLORS.secondary }}
-                >
-                  Invite
-                </Text>
-              </Pressable>
-            </View>
-          </View>
-          
-          {friends.length > 0 ? (
-            friends.map(friend => (
-              <Pressable
-                key={friend.id}
-                onPress={() => togglePassenger(friend.id)}
-                className="flex-row items-center justify-between py-3 border-b"
-                style={{ borderColor: THEME_COLORS.divider }}
-              >
-                <View className="flex-row items-center flex-1">
-                  <View 
-                    className="w-10 h-10 rounded-full items-center justify-center mr-3"
-                    style={{ backgroundColor: THEME_COLORS.primary }}
-                  >
-                    <Text className="text-white font-bold">
-                      {friend.name.charAt(0)}
-                    </Text>
-                  </View>
-                  <Text 
-                    className="font-medium"
-                    style={{ color: THEME_COLORS.text }}
-                  >
-                    {friend.name}
-                  </Text>
-                </View>
-                <View 
-                  className="w-6 h-6 rounded-full border-2 items-center justify-center"
-                  style={{ 
-                    borderColor: selectedPassengers.includes(friend.id) ? THEME_COLORS.primary : THEME_COLORS.border,
-                    backgroundColor: selectedPassengers.includes(friend.id) ? THEME_COLORS.primary : 'transparent'
-                  }}
-                >
-                  {selectedPassengers.includes(friend.id) && (
-                    <Ionicons name="checkmark" size={14} color="white" />
-                  )}
-                </View>
-              </Pressable>
-            ))
-          ) : (
-            <View className="items-center py-8">
-              <View 
-                className="w-16 h-16 rounded-full items-center justify-center mb-4"
-                style={{ backgroundColor: THEME_COLORS.surface }}
-              >
-                <Ionicons name="people-outline" size={32} color={THEME_COLORS.textLight} />
-              </View>
-              <Text 
-                className="text-center font-medium mb-2"
-                style={{ color: THEME_COLORS.text }}
-              >
-                No friends added yet
-              </Text>
-              <Text 
-                className="text-center text-sm mb-4"
-                style={{ color: THEME_COLORS.textSecondary }}
-              >
-                Add friends to split ride costs with them
-              </Text>
-              <Pressable
-                onPress={() => navigation.navigate('AddFriend')}
-                className="rounded-xl px-4 py-2"
-                style={{ backgroundColor: THEME_COLORS.primary }}
-              >
-                <Text className="text-white font-semibold">Add Your First Friend</Text>
-              </Pressable>
-            </View>
-          )}
-        </Animated.View>
-
-        {/* Cost Summary */}
-        {totalCost > 0 && selectedPassengers.length > 0 && (
-          <Animated.View 
-            entering={FadeInUp.delay(400)}
-            className="rounded-2xl p-4 mb-6"
-            style={{ 
-              backgroundColor: THEME_COLORS.success + '10',
-              borderWidth: 1,
-              borderColor: THEME_COLORS.success
-            }}
-          >
-            <Text className="text-lg font-bold mb-3" style={{ color: THEME_COLORS.success }}>
-              💰 Cost Summary
-            </Text>
-            <View className="flex-row justify-between items-center mb-2">
-              <Text style={{ color: THEME_COLORS.text }}>Total Cost:</Text>
-              <Text className="font-bold" style={{ color: THEME_COLORS.success }}>
-                ${totalCost.toFixed(2)}
-              </Text>
-            </View>
-            <View className="flex-row justify-between items-center mb-2">
-              <Text style={{ color: THEME_COLORS.text }}>Passengers:</Text>
-              <Text className="font-bold" style={{ color: THEME_COLORS.text }}>
-                {selectedPassengers.length}
-              </Text>
-            </View>
-            <View className="flex-row justify-between items-center">
-              <Text style={{ color: THEME_COLORS.text }}>Cost per person:</Text>
-              <Text className="font-bold" style={{ color: THEME_COLORS.success }}>
-                ${costPerPerson.toFixed(2)}
-              </Text>
-            </View>
-          </Animated.View>
+        {state.currentStep === 1 && (
+          <Step1_RideTypeAndDetails
+            state={state}
+            onUpdateField={actions.updateField}
+            onNext={actions.nextStep}
+          />
         )}
-      </ScrollView>
-      <PeoplePicker
-        visible={showPeoplePicker}
-        mode="friends"
-        multi
-        title="Select Passengers"
-        onClose={() => setShowPeoplePicker(false)}
-        onSelect={({ selectedFriendIds }) => selectedFriendIds && setSelectedPassengers(selectedFriendIds)}
-      />
 
-      {/* Bottom Action Button */}
-      <View 
-        className="absolute bottom-0 left-0 right-0 p-5"
-        style={{ 
-          backgroundColor: THEME_COLORS.background,
-          borderTopWidth: 1,
-          borderTopColor: THEME_COLORS.border
-        }}
-      >
-        <Pressable
-          onPress={handleSaveRide}
-          className="rounded-2xl p-4"
-          style={{ backgroundColor: THEME_COLORS.primary }}
-        >
-          <Text className="text-white font-bold text-center text-lg">
-            💾 Log Ride - ${totalCost.toFixed(2)}
-          </Text>
-        </Pressable>
+        {state.currentStep === 2 && (
+          <Step2_PassengersAndSelection
+            state={state}
+            onUpdateField={actions.updateField}
+            onNext={actions.nextStep}
+            onBack={actions.previousStep}
+            friends={friends}
+            favoriteRiders={favoriteRiders}
+            groups={groups}
+            currentUserId={currentUser?.id}
+            currentUser={currentUser ? { id: currentUser.id, name: currentUser.name || 'You', email: currentUser.email } : undefined}
+          />
+        )}
+
+        {state.currentStep === 3 && (
+          <Step3_ReviewAndConfirm
+            state={state}
+            onBack={actions.previousStep}
+            onCreate={handleCreateRide}
+            friends={friends}
+            favoriteRiders={favoriteRiders}
+            groups={groups}
+            isSaving={isSaving}
+            isEditing={isEditing}
+          />
+        )}
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
+
+const styles = StyleSheet.create({
+  flex: {
+    flex: 1,
+  },
+  container: {
+    flex: 1,
+    paddingHorizontal: 16,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  title: {
+    fontSize: 22,
+    fontWeight: '700',
+  },
+  closeButton: {
+    padding: 8,
+    borderRadius: 999,
+  },
+});

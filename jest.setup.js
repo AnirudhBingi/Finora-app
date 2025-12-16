@@ -1,5 +1,22 @@
 import 'react-native-gesture-handler/jestSetup';
 
+const envDefaults = {
+  EXPO_PUBLIC_FIREBASE_API_KEY: 'test-key',
+  EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: 'test-project.firebaseapp.com',
+  EXPO_PUBLIC_FIREBASE_PROJECT_ID: 'test-project',
+  EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET: 'test-project.appspot.com',
+  EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: '1234567890',
+  EXPO_PUBLIC_FIREBASE_APP_ID: '1:1234567890:web:abcdef',
+  EXPO_PUBLIC_FIREBASE_MEASUREMENT_ID: 'G-TEST123',
+  EXPO_PUBLIC_FIREBASE_DATABASE_URL: 'https://test-project.firebaseio.com',
+};
+
+Object.entries(envDefaults).forEach(([key, value]) => {
+  if (!process.env[key]) {
+    process.env[key] = value;
+  }
+});
+
 // Mock expo-font
 jest.mock('expo-font', () => ({
   useFonts: jest.fn(() => [true, null]),
@@ -35,11 +52,24 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 
 // Mock Firebase
-jest.mock('firebase/app', () => ({
-  initializeApp: jest.fn(() => ({})),
-}));
+jest.mock('firebase/app', () => {
+  const apps = [];
+  const initializeApp = jest.fn((config = {}) => {
+    const app = { config };
+    apps.push(app);
+    return app;
+  });
+
+  return {
+    __esModule: true,
+    initializeApp,
+    getApps: jest.fn(() => apps),
+    getApp: jest.fn(() => apps[0] ?? { config: {} }),
+  };
+});
 
 jest.mock('firebase/auth', () => ({
+  __esModule: true,
   getAuth: jest.fn(() => ({
     currentUser: null,
     onAuthStateChanged: jest.fn(),
@@ -60,6 +90,7 @@ jest.mock('firebase/auth', () => ({
 }));
 
 jest.mock('firebase/firestore', () => ({
+  __esModule: true,
   getFirestore: jest.fn(() => ({})),
   connectFirestoreEmulator: jest.fn(),
   doc: jest.fn(),
@@ -87,6 +118,7 @@ jest.mock('firebase/firestore', () => ({
 }));
 
 jest.mock('firebase/storage', () => ({
+  __esModule: true,
   getStorage: jest.fn(() => ({})),
   connectStorageEmulator: jest.fn(),
   ref: jest.fn(),
@@ -97,6 +129,7 @@ jest.mock('firebase/storage', () => ({
 }));
 
 jest.mock('firebase/functions', () => ({
+  __esModule: true,
   getFunctions: jest.fn(() => ({})),
   connectFunctionsEmulator: jest.fn(),
   httpsCallable: jest.fn(),
@@ -116,7 +149,7 @@ jest.mock('@react-navigation/native', () => ({
 }));
 
 // Mock stores
-jest.mock('../src/state/useUserStore', () => ({
+jest.mock('./src/state/useUserStore', () => ({
   useUserStore: {
     getState: () => ({
       currentUser: null,
@@ -124,9 +157,9 @@ jest.mock('../src/state/useUserStore', () => ({
       setHasManuallySignedOut: jest.fn(),
     }),
   },
-}));
+}), { virtual: true });
 
-jest.mock('../src/state/useExpenseStore', () => ({
+jest.mock('./src/state/useExpenseStore', () => ({
   useExpenseStore: {
     getState: () => ({
       unsubscribeCoreData: jest.fn(),
@@ -134,7 +167,7 @@ jest.mock('../src/state/useExpenseStore', () => ({
       reconcileLocalData: jest.fn(),
     }),
   },
-}));
+}), { virtual: true });
 
 // Global test setup
 global.console = {

@@ -1,0 +1,28 @@
+# Create Expense Flow E2E Test
+# Tests: Login → Create Expense → Verify Expense
+
+appId: com.expensetracker.app
+---
+- launchApp
+# Login (if needed)
+- assertVisible: "Login"
+- tapOn: "Email"
+- inputText: "test@example.com"
+- tapOn: "Password"
+- inputText: "TestPassword123!"
+- tapOn: "Sign In"
+- assertVisible: "Dashboard"
+
+# Create Expense
+- tapOn: "BillChop" # Adjust based on tab name
+- tapOn: "Add Expense" # Adjust based on button text
+- inputText: "Test Expense"
+- tapOn: "Title" # Adjust based on field label
+- inputText: "50.00"
+- tapOn: "Amount" # Adjust based on field label
+- tapOn: "Next" # Adjust based on wizard flow
+- tapOn: "Select People" # Adjust based on step 2
+- tapOn: "Add" # Adjust based on button text
+- tapOn: "Create" # Adjust based on final button
+- assertVisible: "Test Expense" # Verify expense appears
+

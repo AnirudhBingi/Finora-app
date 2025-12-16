@@ -14,11 +14,13 @@ import {
   FlatList,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useUserStore } from '../state/useUserStore';
-import { useExpenseStore } from '../state/useExpenseStore';
+import { useProfileStore } from '../state/stores/useProfileStore';
+import { usePersonalFinanceStore } from '../state/stores/usePersonalFinanceStore';
 import { FinancialGoal } from '../types';
 import { LinearGradient } from 'expo-linear-gradient';
+import TopBar from '../components/TopBar';
 import DateTimePicker from '@react-native-community/datetimepicker';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 interface EditGoalModalProps {
   visible: boolean;
@@ -27,20 +29,32 @@ interface EditGoalModalProps {
   selectedMode?: 'local' | 'home';
 }
 
-const CATEGORY_KEYWORDS = [
-  { value: 'emergency', label: '🚨 Emergency Fund', icon: 'warning' },
-  { value: 'vacation', label: '✈️ Vacation', icon: 'airplane' },
-  { value: 'investment', label: '📈 Investment', icon: 'trending-up' },
-  { value: 'education', label: '📚 Education', icon: 'school' },
-  { value: 'home', label: '🏠 Home', icon: 'home' },
-  { value: 'car', label: '🚗 Car', icon: 'car' },
-  { value: 'other', label: '📦 Other', icon: 'ellipsis-horizontal' },
+type CategoryType = 'emergency' | 'vacation' | 'investment' | 'education' | 'home' | 'car' | 'other';
+
+const CATEGORY_KEYWORDS: Array<{
+  value: CategoryType;
+  label: string;
+  icon: keyof typeof Ionicons.glyphMap;
+}> = [
+  { value: 'emergency', label: 'Emergency Fund', icon: 'warning' },
+  { value: 'vacation', label: 'Vacation', icon: 'airplane' },
+  { value: 'investment', label: 'Investment', icon: 'trending-up' },
+  { value: 'education', label: 'Education', icon: 'school' },
+  { value: 'home', label: 'Home', icon: 'home' },
+  { value: 'car', label: 'Car', icon: 'car' },
+  { value: 'other', label: 'Other', icon: 'ellipsis-horizontal' },
 ];
 
-const PRIORITIES = [
-  { value: 'low', label: '🟢 Low Priority', icon: 'ellipse' },
-  { value: 'medium', label: '🟡 Medium Priority', icon: 'ellipse' },
-  { value: 'high', label: '🔴 High Priority', icon: 'ellipse' },
+type PriorityType = 'low' | 'medium' | 'high';
+
+const PRIORITIES: Array<{
+  value: PriorityType;
+  label: string;
+  icon: keyof typeof Ionicons.glyphMap;
+}> = [
+  { value: 'low', label: 'Low Priority', icon: 'ellipse' },
+  { value: 'medium', label: 'Medium Priority', icon: 'ellipse' },
+  { value: 'high', label: 'High Priority', icon: 'ellipse' },
 ];
 
 const EditGoalModal: React.FC<EditGoalModalProps> = ({ 
@@ -49,18 +63,25 @@ const EditGoalModal: React.FC<EditGoalModalProps> = ({
   goalId,
   selectedMode = 'local'
 }) => {
-  const { currentUser, settings } = useUserStore();
-  const { financialGoals, updateGoal, deleteGoal } = useExpenseStore();
+  const { currentUser, settings } = useProfileStore();
+  const { financialGoals, updateGoal, deleteGoal } = usePersonalFinanceStore();
+  const insets = useSafeAreaInsets();
   
   const goal = financialGoals.find(g => g.id === goalId);
   const isDark = settings.theme === 'dark';
+
+  const normalizeGoalCategory = (raw?: string | null): CategoryType => {
+    const value = raw ?? undefined;
+    const allowed = CATEGORY_KEYWORDS.map((c) => c.value);
+    return allowed.includes(value as CategoryType) ? (value as CategoryType) : 'emergency';
+  };
   
   const [title, setTitle] = useState(goal?.title || '');
   const [description, setDescription] = useState(goal?.description || '');
   const [targetAmount, setTargetAmount] = useState(goal?.targetAmount?.toString() || '');
   const [currentAmount, setCurrentAmount] = useState((goal?.currentAmount?.toString() || '0') as string);
-  const [category, setCategory] = useState(goal?.category || 'emergency');
-  const [priority, setPriority] = useState(goal?.priority || 'medium');
+  const [category, setCategory] = useState<CategoryType>(normalizeGoalCategory(goal?.category));
+  const [priority, setPriority] = useState<PriorityType>(goal?.priority || 'medium');
   const [targetDate, setTargetDate] = useState(goal ? new Date(goal.targetDate) : new Date());
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -73,11 +94,69 @@ const EditGoalModal: React.FC<EditGoalModalProps> = ({
       setDescription(goal.description || '');
       setTargetAmount(goal.targetAmount?.toString() || '');
       setCurrentAmount(goal.currentAmount?.toString() || '0');
-      setCategory(goal.category);
+      setCategory(normalizeGoalCategory(goal.category));
       setPriority(goal.priority);
       setTargetDate(new Date(goal.targetDate));
     }
   }, [goal]);
+
+  // ✅ Track initial values to detect changes
+  const [initialValues, setInitialValues] = useState({
+    title: goal?.title || '',
+    description: goal?.description || '',
+    targetAmount: goal?.targetAmount?.toString() || '',
+    currentAmount: goal?.currentAmount?.toString() || '0',
+    category: normalizeGoalCategory(goal?.category),
+    priority: goal?.priority || 'medium',
+    targetDate: goal ? new Date(goal.targetDate) : new Date(),
+  });
+
+  useEffect(() => {
+    if (goal) {
+      setInitialValues({
+        title: goal.title,
+        description: goal.description || '',
+        targetAmount: goal.targetAmount?.toString() || '',
+        currentAmount: goal.currentAmount?.toString() || '0',
+        category: normalizeGoalCategory(goal.category),
+        priority: goal.priority,
+        targetDate: new Date(goal.targetDate),
+      });
+    }
+  }, [goal]);
+
+  // ✅ Handle close with unsaved changes warning
+  const handleClose = () => {
+    const hasUnsavedChanges = 
+      title !== initialValues.title ||
+      description !== initialValues.description ||
+      targetAmount !== initialValues.targetAmount ||
+      currentAmount !== initialValues.currentAmount ||
+      category !== initialValues.category ||
+      priority !== initialValues.priority ||
+      targetDate.getTime() !== initialValues.targetDate.getTime();
+
+    if (hasUnsavedChanges && !loading) {
+      Alert.alert(
+        'Discard changes?',
+        'You have unsaved changes. Are you sure you want to leave?',
+        [
+          {
+            text: "Keep Editing",
+            style: 'cancel',
+            onPress: () => {},
+          },
+          {
+            text: 'Discard',
+            style: 'destructive',
+            onPress: () => onClose(),
+          },
+        ]
+      );
+    } else {
+      onClose();
+    }
+  };
 
   const handleSave = async () => {
     if (!title.trim()) {
@@ -200,55 +279,13 @@ const EditGoalModal: React.FC<EditGoalModalProps> = ({
               elevation: 8,
             }}
           >
-            {/* Header */}
-            <View style={{
-              flexDirection: 'row',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              paddingHorizontal: 20,
-              paddingVertical: 15,
-              borderBottomWidth: 1,
-              borderBottomColor: isDark ? '#374151' : '#E5E7EB',
-            }}>
-              <TouchableOpacity
-                onPress={handleCancel}
-                style={{
-                  padding: 8,
-                  borderRadius: 8,
-                  backgroundColor: isDark ? '#374151' : '#F3F4F6',
-                }}
-              >
-                <Ionicons name="close" size={24} color={isDark ? '#FFFFFF' : '#111827'} />
-              </TouchableOpacity>
-              <Text style={{
-                fontSize: 18,
-                fontWeight: '600',
-                color: isDark ? '#FFFFFF' : '#111827',
-              }}>Edit Goal</Text>
-              <TouchableOpacity
-                onPress={handleSave}
-                disabled={loading || !title.trim() || !targetAmount.trim()}
-                style={{
-                  paddingHorizontal: 16,
-                  paddingVertical: 8,
-                  borderRadius: 8,
-                  backgroundColor: (loading || !title.trim() || !targetAmount.trim())
-                    ? (isDark ? '#374151' : '#E5E7EB')
-                    : '#3B82F6',
-                  opacity: (loading || !title.trim() || !targetAmount.trim()) ? 0.5 : 1,
-                }}
-              >
-                <Text style={{
-                  fontSize: 16,
-                  fontWeight: '600',
-                  color: (loading || !title.trim() || !targetAmount.trim())
-                    ? (isDark ? '#9CA3AF' : '#6B7280')
-                    : 'white',
-                }}>
-                  {loading ? "Saving..." : "Save"}
-                </Text>
-              </TouchableOpacity>
-            </View>
+            <TopBar
+              variant="modal"
+              title="Edit Goal"
+              onBackPress={handleClose}
+              rightIcon="checkmark"
+              onRightPress={!loading && title.trim() && targetAmount.trim() ? handleSave : undefined}
+            />
             
             {/* Pull to close indicator */}
             <View style={{
@@ -407,7 +444,7 @@ const EditGoalModal: React.FC<EditGoalModalProps> = ({
                 >
                   <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                     <Ionicons 
-                      name={CATEGORY_KEYWORDS.find(c => c.value === category)?.icon as any} 
+                      name={CATEGORY_KEYWORDS.find(c => c.value === category)?.icon || 'warning'} 
                       size={20} 
                       color={isDark ? '#FFFFFF' : '#111827'} 
                     />
@@ -473,7 +510,7 @@ const EditGoalModal: React.FC<EditGoalModalProps> = ({
                               borderBottomColor: isDark ? '#374151' : '#F3F4F6',
                             }}
                           >
-                            <Ionicons name={item.icon as any} size={20} color={isDark ? '#FFFFFF' : '#111827'} />
+                            <Ionicons name={item.icon} size={20} color={isDark ? '#FFFFFF' : '#111827'} />
                             <Text style={{
                               flex: 1,
                               fontSize: 16,
@@ -529,9 +566,7 @@ const EditGoalModal: React.FC<EditGoalModalProps> = ({
                   }}
                 >
                   <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                    <Text style={{ fontSize: 20, marginRight: 12 }}>
-                      {priority === 'low' ? '🟢' : priority === 'medium' ? '🟡' : '🔴'}
-                    </Text>
+                    <Ionicons name="ellipse" size={18} color={priority === 'low' ? '#10B981' : priority === 'medium' ? '#F59E0B' : '#EF4444'} style={{ marginRight: 12 }} />
                     <Text style={{
                       fontSize: 16,
                       fontWeight: '500',
@@ -593,9 +628,7 @@ const EditGoalModal: React.FC<EditGoalModalProps> = ({
                               borderBottomColor: isDark ? '#374151' : '#F3F4F6',
                             }}
                           >
-                            <Text style={{ fontSize: 20, marginRight: 12 }}>
-                              {item.value === 'low' ? '🟢' : item.value === 'medium' ? '🟡' : '🔴'}
-                            </Text>
+                            <Ionicons name="ellipse" size={18} color={item.value === 'low' ? '#10B981' : item.value === 'medium' ? '#F59E0B' : '#EF4444'} style={{ marginRight: 12 }} />
                             <Text style={{
                               flex: 1,
                               fontSize: 16,
@@ -823,24 +856,39 @@ const EditGoalModal: React.FC<EditGoalModalProps> = ({
                 </View>
               </View>
 
-              {/* Delete Button */}
-              <Pressable
-                onPress={handleDelete}
-                style={{
-                  backgroundColor: '#EF4444',
-                  paddingVertical: 16,
-                  borderRadius: 16,
-                  alignItems: 'center',
-                  marginTop: 16,
-                }}
-              >
-                <Text style={{
-                  fontSize: 16,
-                  fontWeight: '600',
-                  color: '#FFFFFF',
-                }}>
-                  Delete Goal
-                </Text>
+              {/* Footer Buttons */}
+              <View style={{ flexDirection: 'row', gap: 12, marginTop: 16, marginBottom: 8 }}>
+                <View style={{ flex: 1 }}>
+                  <Pressable
+                    onPress={handleCancel}
+                    style={{
+                      backgroundColor: isDark ? '#374151' : '#E5E7EB',
+                      paddingVertical: 14,
+                      borderRadius: 12,
+                      alignItems: 'center',
+                    }}
+                  >
+                    <Text style={{ fontSize: 14, fontWeight: '600', color: isDark ? '#FFFFFF' : '#111827' }}>Cancel</Text>
+                  </Pressable>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Pressable
+                    onPress={handleSave}
+                    disabled={loading || !title.trim() || !targetAmount.trim()}
+                    style={{
+                      backgroundColor: (loading || !title.trim() || !targetAmount.trim()) ? (isDark ? '#374151' : '#E5E7EB') : '#3B82F6',
+                      opacity: (loading || !title.trim() || !targetAmount.trim()) ? 0.6 : 1,
+                      paddingVertical: 14,
+                      borderRadius: 12,
+                      alignItems: 'center',
+                    }}
+                  >
+                    <Text style={{ fontSize: 14, fontWeight: '600', color: (loading || !title.trim() || !targetAmount.trim()) ? (isDark ? '#9CA3AF' : '#6B7280') : '#FFFFFF' }}>{loading ? 'Saving...' : 'Save'}</Text>
+                  </Pressable>
+                </View>
+              </View>
+              <Pressable onPress={handleDelete} style={{ alignSelf: 'center', paddingVertical: 8 }}>
+                <Text style={{ color: '#EF4444', fontSize: 13, fontWeight: '600' }}>Delete Goal</Text>
               </Pressable>
             </ScrollView>
           </LinearGradient>

@@ -14,10 +14,12 @@ import {
   FlatList,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useUserStore } from '../state/useUserStore';
-import { useExpenseStore } from '../state/useExpenseStore';
+import { useProfileStore } from '../state/stores/useProfileStore';
+import { usePersonalFinanceStore } from '../state/stores/usePersonalFinanceStore';
 import { Budget } from '../types';
 import { LinearGradient } from 'expo-linear-gradient';
+import TopBar from '../components/TopBar';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 interface EditBudgetModalProps {
   visible: boolean;
@@ -26,23 +28,45 @@ interface EditBudgetModalProps {
   selectedMode?: 'local' | 'home';
 }
 
-const CATEGORY_KEYWORDS = [
-  { value: 'food', label: '🍽️ Food & Dining', icon: 'restaurant' },
-  { value: 'transportation', label: '🚗 Transportation', icon: 'car' },
-  { value: 'utilities', label: '💡 Utilities', icon: 'flash' },
-  { value: 'entertainment', label: '🎬 Entertainment', icon: 'film' },
-  { value: 'shopping', label: '🛒 Shopping', icon: 'bag' },
-  { value: 'healthcare', label: '🏥 Healthcare', icon: 'medical' },
-  { value: 'education', label: '📚 Education', icon: 'school' },
-  { value: 'rent', label: '🏠 Rent & Housing', icon: 'home' },
-  { value: 'groceries', label: '🥬 Groceries', icon: 'basket' },
-  { value: 'other', label: '📦 Other', icon: 'ellipsis-horizontal' },
+type CategoryType =
+  | 'food'
+  | 'transportation'
+  | 'utilities'
+  | 'entertainment'
+  | 'shopping'
+  | 'healthcare'
+  | 'education'
+  | 'rent'
+  | 'groceries'
+  | 'other';
+
+const CATEGORY_KEYWORDS: Array<{
+  value: CategoryType;
+  label: string;
+  icon: keyof typeof Ionicons.glyphMap;
+}> = [
+  { value: 'food', label: 'Food & Dining', icon: 'restaurant' },
+  { value: 'transportation', label: 'Transportation', icon: 'car' },
+  { value: 'utilities', label: 'Utilities', icon: 'flash' },
+  { value: 'entertainment', label: 'Entertainment', icon: 'film' },
+  { value: 'shopping', label: 'Shopping', icon: 'bag' },
+  { value: 'healthcare', label: 'Healthcare', icon: 'medical' },
+  { value: 'education', label: 'Education', icon: 'school' },
+  { value: 'rent', label: 'Rent & Housing', icon: 'home' },
+  { value: 'groceries', label: 'Groceries', icon: 'basket' },
+  { value: 'other', label: 'Other', icon: 'ellipsis-horizontal' },
 ];
 
-const PERIODS = [
-  { value: 'daily', label: '📅 Daily', icon: 'calendar' },
-  { value: 'weekly', label: '📅 Weekly', icon: 'calendar' },
-  { value: 'monthly', label: '📅 Monthly', icon: 'calendar' },
+type PeriodType = 'daily' | 'weekly' | 'monthly';
+
+const PERIODS: Array<{
+  value: PeriodType;
+  label: string;
+  icon: keyof typeof Ionicons.glyphMap;
+}> = [
+  { value: 'daily', label: 'Daily', icon: 'calendar' },
+  { value: 'weekly', label: 'Weekly', icon: 'calendar' },
+  { value: 'monthly', label: 'Monthly', icon: 'calendar' },
 ];
 
 const EditBudgetModal: React.FC<EditBudgetModalProps> = ({ 
@@ -51,15 +75,22 @@ const EditBudgetModal: React.FC<EditBudgetModalProps> = ({
   budgetId,
   selectedMode = 'local'
 }) => {
-  const { currentUser, settings } = useUserStore();
-  const { budgets, updateBudget, deleteBudget } = useExpenseStore();
+  const { currentUser, settings } = useProfileStore();
+  const { budgets, updateBudget, deleteBudget } = usePersonalFinanceStore();
+  const insets = useSafeAreaInsets();
   
   const budget = budgets.find(b => b.id === budgetId);
   const isDark = settings.theme === 'dark';
+
+  const normalizeBudgetCategory = (raw?: string | null): CategoryType => {
+    const value = raw ?? undefined;
+    const allowed = CATEGORY_KEYWORDS.map((c) => c.value);
+    return allowed.includes(value as CategoryType) ? (value as CategoryType) : 'food';
+  };
   
-  const [category, setCategory] = useState(budget?.category || 'food');
+  const [category, setCategory] = useState<CategoryType>(normalizeBudgetCategory(budget?.category));
   const [limit, setLimit] = useState(budget?.limit?.toString() || '');
-  const [period, setPeriod] = useState(budget?.period || 'monthly');
+  const [period, setPeriod] = useState<PeriodType>(budget?.period || 'monthly');
   const [alertThreshold, setAlertThreshold] = useState(budget?.alertThreshold?.toString() || '80');
   const [loading, setLoading] = useState(false);
   const [categoryModalVisible, setCategoryModalVisible] = useState(false);
@@ -67,12 +98,62 @@ const EditBudgetModal: React.FC<EditBudgetModalProps> = ({
 
   useEffect(() => {
     if (budget) {
-      setCategory(budget.category);
+      setCategory(normalizeBudgetCategory(budget.category));
       setLimit(budget.limit?.toString() || '');
       setPeriod(budget.period);
       setAlertThreshold(budget.alertThreshold?.toString() || '80');
     }
   }, [budget]);
+
+  // ✅ Back navigation warning for unsaved changes
+  // Track initial values to detect changes
+  const [initialValues, setInitialValues] = useState({
+    category: normalizeBudgetCategory(budget?.category),
+    limit: budget?.limit?.toString() || '',
+    period: budget?.period || 'monthly',
+    alertThreshold: budget?.alertThreshold?.toString() || '80',
+  });
+
+  useEffect(() => {
+    if (budget) {
+      setInitialValues({
+        category: normalizeBudgetCategory(budget.category),
+        limit: budget.limit?.toString() || '',
+        period: budget.period,
+        alertThreshold: budget.alertThreshold?.toString() || '80',
+      });
+    }
+  }, [budget]);
+
+  // ✅ Handle close with unsaved changes warning
+  const handleClose = () => {
+    const hasUnsavedChanges = 
+      category !== initialValues.category ||
+      limit !== initialValues.limit ||
+      period !== initialValues.period ||
+      alertThreshold !== initialValues.alertThreshold;
+
+    if (hasUnsavedChanges && !loading) {
+      Alert.alert(
+        'Discard changes?',
+        'You have unsaved changes. Are you sure you want to leave?',
+        [
+          {
+            text: "Keep Editing",
+            style: 'cancel',
+            onPress: () => {},
+          },
+          {
+            text: 'Discard',
+            style: 'destructive',
+            onPress: () => onClose(),
+          },
+        ]
+      );
+    } else {
+      onClose();
+    }
+  };
 
   const handleSave = async () => {
     if (!limit.trim()) {
@@ -179,55 +260,13 @@ const EditBudgetModal: React.FC<EditBudgetModalProps> = ({
               elevation: 8,
             }}
           >
-            {/* Header */}
-            <View style={{
-              flexDirection: 'row',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              paddingHorizontal: 20,
-              paddingVertical: 15,
-              borderBottomWidth: 1,
-              borderBottomColor: isDark ? '#374151' : '#E5E7EB',
-            }}>
-              <TouchableOpacity
-                onPress={handleCancel}
-                style={{
-                  padding: 8,
-                  borderRadius: 8,
-                  backgroundColor: isDark ? '#374151' : '#F3F4F6',
-                }}
-              >
-                <Ionicons name="close" size={24} color={isDark ? '#FFFFFF' : '#111827'} />
-              </TouchableOpacity>
-              <Text style={{
-                fontSize: 18,
-                fontWeight: '600',
-                color: isDark ? '#FFFFFF' : '#111827',
-              }}>Edit Budget</Text>
-              <TouchableOpacity
-                onPress={handleSave}
-                disabled={loading || !limit.trim()}
-                style={{
-                  paddingHorizontal: 16,
-                  paddingVertical: 8,
-                  borderRadius: 8,
-                  backgroundColor: (loading || !limit.trim()) 
-                    ? (isDark ? '#374151' : '#E5E7EB') 
-                    : '#F59E0B',
-                  opacity: (loading || !limit.trim()) ? 0.5 : 1,
-                }}
-              >
-                <Text style={{
-                  fontSize: 16,
-                  fontWeight: '600',
-                  color: (loading || !limit.trim()) 
-                    ? (isDark ? '#9CA3AF' : '#6B7280') 
-                    : 'white',
-                }}>
-                  {loading ? "Saving..." : "Save"}
-                </Text>
-              </TouchableOpacity>
-            </View>
+            <TopBar
+              variant="modal"
+              title="Edit Budget"
+              onBackPress={handleClose}
+              rightIcon="checkmark"
+              onRightPress={!loading && limit.trim() ? handleSave : undefined}
+            />
             
             {/* Pull to close indicator */}
             <View style={{
@@ -318,7 +357,7 @@ const EditBudgetModal: React.FC<EditBudgetModalProps> = ({
                 >
                   <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                     <Ionicons 
-                      name={CATEGORY_KEYWORDS.find(c => c.value === category)?.icon as any} 
+                      name={CATEGORY_KEYWORDS.find(c => c.value === category)?.icon || 'restaurant'} 
                       size={20} 
                       color={isDark ? '#FFFFFF' : '#111827'} 
                     />
@@ -384,7 +423,7 @@ const EditBudgetModal: React.FC<EditBudgetModalProps> = ({
                               borderBottomColor: isDark ? '#374151' : '#F3F4F6',
                             }}
                           >
-                            <Ionicons name={item.icon as any} size={20} color={isDark ? '#FFFFFF' : '#111827'} />
+                            <Ionicons name={item.icon} size={20} color={isDark ? '#FFFFFF' : '#111827'} />
                             <Text style={{
                               flex: 1,
                               fontSize: 16,
@@ -641,24 +680,39 @@ const EditBudgetModal: React.FC<EditBudgetModalProps> = ({
                 </View>
               </View>
 
-              {/* Delete Button */}
-              <Pressable
-                onPress={handleDelete}
-                style={{
-                  backgroundColor: '#EF4444',
-                  paddingVertical: 16,
-                  borderRadius: 16,
-                  alignItems: 'center',
-                  marginTop: 16,
-                }}
-              >
-                <Text style={{
-                  fontSize: 16,
-                  fontWeight: '600',
-                  color: '#FFFFFF',
-                }}>
-                  Delete Budget
-                </Text>
+              {/* Footer Buttons */}
+              <View style={{ flexDirection: 'row', gap: 12, marginTop: 16, marginBottom: 8 }}>
+                <View style={{ flex: 1 }}>
+                  <Pressable
+                    onPress={handleCancel}
+                    style={{
+                      backgroundColor: isDark ? '#374151' : '#E5E7EB',
+                      paddingVertical: 14,
+                      borderRadius: 12,
+                      alignItems: 'center',
+                    }}
+                  >
+                    <Text style={{ fontSize: 14, fontWeight: '600', color: isDark ? '#FFFFFF' : '#111827' }}>Cancel</Text>
+                  </Pressable>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Pressable
+                    onPress={handleSave}
+                    disabled={loading || !limit.trim()}
+                    style={{
+                      backgroundColor: (loading || !limit.trim()) ? (isDark ? '#374151' : '#E5E7EB') : '#10B981',
+                      opacity: (loading || !limit.trim()) ? 0.6 : 1,
+                      paddingVertical: 14,
+                      borderRadius: 12,
+                      alignItems: 'center',
+                    }}
+                  >
+                    <Text style={{ fontSize: 14, fontWeight: '600', color: (loading || !limit.trim()) ? (isDark ? '#9CA3AF' : '#6B7280') : '#FFFFFF' }}>{loading ? 'Saving...' : 'Save'}</Text>
+                  </Pressable>
+                </View>
+              </View>
+              <Pressable onPress={handleDelete} style={{ alignSelf: 'center', paddingVertical: 8 }}>
+                <Text style={{ color: '#EF4444', fontSize: 13, fontWeight: '600' }}>Delete Budget</Text>
               </Pressable>
             </ScrollView>
           </LinearGradient>

@@ -1,0 +1,887 @@
+﻿\functions\src\emailConfig.ts:15 - getEmailConfig
+\functions\src\emailConfig.ts:44 - checkEmailConfiguration
+\functions\src\index.ts:45 - calculateReliabilityScore
+\functions\src\index.ts:284 - findCommunityMatches
+\functions\src\index.ts:397 - generateCommunityInsights
+\functions\src\index.ts:467 - trackUserActivity
+\functions\src\index.ts:525 - suggestFriends
+\functions\src\index.ts:434 - calculatePersonalFinancialHealth
+\functions\src\index.ts:696 - scheduledFinancialHealthCalculation
+\functions\src\index.ts:849 - calculateCommunityStats
+\functions\src\index.ts:898 - calculateSettlementAnalytics
+\functions\src\index.ts:997 - onSettlementUpdate
+\functions\src\index.ts:1073 - getUserFinancialOverview
+\functions\src\index.ts:1076 - calculateFinancialHealth
+\functions\src\index.ts:40 - sendScheduledPaymentReminders
+\functions\src\index.ts:32 - sendTransactionalEmail
+\src\components\AddFavoriteRiderModal.tsx:16 - default
+\src\components\AIOnboardingAssistant.tsx:63 - default
+\src\components\AIOnboardingAssistant.tsx:398 - AIMessage (used in module)
+\src\components\AIOnboardingAssistant.tsx:398 - ONBOARDING_PROMPTS (used in module)
+\src\components\AnimatedButton.tsx:22 - default
+\src\components\AppIcon.tsx:38 - AppIconName (used in module)
+\src\components\AppIcon.tsx:70 - AppIconProps (used in module)
+\src\components\AppIcon.tsx:120 - AppIcon (used in module)
+\src\components\AppWithFloatingAI.tsx:6 - default
+\src\components\BadgeDisplay.tsx:22 - default
+\src\components\BadgeDisplay.tsx:251 - getUserBadgeInfo
+\src\components\BoldModal.tsx:24 - BoldModal
+\src\components\BoldModal.tsx:188 - BoldFormField
+\src\components\BoldModal.tsx:257 - BoldActionButtons
+\src\components\CompatibilityCard.tsx:21 - default
+\src\components\CompatibilityCard.tsx:214 - formatCompatibilityFactors
+\src\components\ComprehensiveBalanceCard.tsx:23 - ComprehensiveBalanceCard
+\src\components\ConfirmModal.tsx:7 - ConfirmVariant (used in module)
+\src\components\ConflictResolutionModal.tsx:51 - ConflictResolutionModal
+\src\components\ContactPickerModal.tsx:26 - Contact (used in module)
+\src\components\CreateEventFormUnified.tsx:360 - default
+\src\components\CreateMarketplaceFormUnified.tsx:373 - default
+\src\components\CreateRoomFormUnified.tsx:352 - default
+\src\components\CreateRoommateFormUnified.tsx:407 - default
+\src\components\CustomCharts.tsx:126 - CustomLineChart
+\src\components\CustomCharts.tsx:261 - CustomPieChart
+\src\components\CustomCharts.tsx:393 - CustomBarChart
+\src\components\DashboardCustomizer.tsx:108 - default
+\src\components\DashboardFeedCard.tsx:13 - DashboardFeedCard
+\src\components\DataExportActions.tsx:12 - DataExportActions (used in module)
+\src\components\DataExportActions.tsx:107 - default
+\src\components\DataExportManager.tsx:184 - default
+\src\components\DesignSystem.tsx:358 - CardStyles (used in module)
+\src\components\DesignSystem.tsx:418 - ButtonStyles (used in module)
+\src\components\DesignSystem.tsx:464 - InputStyles (used in module)
+\src\components\DesignSystem.tsx:495 - Gradients (used in module)
+\src\components\DesignSystem.tsx:509 - Animations (used in module)
+\src\components\DesignSystem.tsx:532 - IconSizes (used in module)
+\src\components\DesignSystem.tsx:548 - ZIndex (used in module)
+\src\components\DesignSystem.tsx:561 - Breakpoints (used in module)
+\src\components\DesignSystem.tsx:569 - ThemeUtils (used in module)
+\src\components\DesignSystem.tsx:601 - ComponentMixins (used in module)
+\src\components\DesignSystem.tsx:633 - LayoutUtils (used in module)
+\src\components\DesignSystem.tsx:662 - default
+\src\components\EmptyBalanceState.tsx:14 - default
+\src\components\EmptyExpenseState.tsx:14 - default
+\src\components\EnhancedContactCard.tsx:19 - default
+\src\components\EnhancedProfileCard.tsx:21 - default
+\src\components\EnhancedScreenLayout.tsx:35 - default
+\src\components\EnhancedScreenLayout.tsx:275 - EnhancedHomeLayout
+\src\components\EnhancedScreenLayout.tsx:297 - EnhancedModalLayout
+\src\components\EnhancedScreenLayout.tsx:340 - FormLayout
+\src\components\EnhancedScreenLayout.tsx:355 - OnboardingLayout
+\src\components\EnhancedSmartInsights.tsx:34 - default
+\src\components\ErrorBoundary.tsx:355 - withErrorBoundary
+\src\components\ErrorBoundary.tsx:371 - useErrorBoundary
+\src\components\ExchangeRateDisplay.tsx:62 - default
+\src\components\ExpenseSearchFilter.tsx:55 - default
+\src\components\HelpTooltip.tsx:17 - default
+\src\components\InlineBanner.tsx:6 - BannerType (used in module)
+\src\components\ItemBasedBillchopSelector.tsx:32 - default
+\src\components\ItemBasedBillchopSelector.tsx:17 - ItemSplit (used in module)
+\src\components\KeyboardAwareView.tsx:9 - default
+\src\components\LocationMessageBubble.tsx:20 - LocationData (used in module)
+\src\components\NextGenFinanceChart.tsx:232 - AdvancedFinanceMetrics
+\src\components\OptimizedGradient.tsx:6 - GRADIENT_PRESETS (used in module)
+\src\components\OptimizedGradient.tsx:51 - OptimizedGradient (used in module)
+\src\components\OptimizedGradient.tsx:80 - PrimaryGradient (used in module)
+\src\components\OptimizedGradient.tsx:84 - SecondaryGradient (used in module)
+\src\components\OptimizedGradient.tsx:88 - SuccessGradient (used in module)
+\src\components\OptimizedGradient.tsx:92 - WarningGradient (used in module)
+\src\components\OptimizedGradient.tsx:96 - DangerGradient (used in module)
+\src\components\OptimizedGradient.tsx:100 - NeutralGradient (used in module)
+\src\components\OtherListingsSection.tsx:18 - default
+\src\components\PeoplePicker.tsx:9 - PeoplePickerResult (used in module)
+\src\components\PersonalFinanceOverview.tsx:17 - default
+\src\components\PhotoUpload.tsx:32 - default
+\src\components\PosterProfileCard.tsx:26 - default
+\src\components\PostSignupWelcomeModal.tsx:26 - WelcomeWizardModalProps (used in module)
+\src\components\PrimaryActionCard.tsx:13 - PrimaryActionCard
+\src\components\ProfileCompletionWizard.tsx:33 - ProfileCompletionWizardProps (used in module)
+\src\components\QuickAccessBar.tsx:24 - default
+\src\components\QuickAccessBar.tsx:8 - QuickAccessItem (used in module)
+\src\components\QuickAccessBar.tsx:248 - QUICK_ACCESS_PRESETS
+\src\components\QuickRideModal.tsx:17 - default
+\src\components\RealTimeActivityTicker.tsx:27 - default
+\src\components\RealTimeActivityTicker.tsx:172 - generateMockActivityEvents
+\src\components\ReliabilityScoreDisplay.tsx:23 - default
+\src\components\ReliabilityScoreHeader.tsx:15 - default
+\src\components\ScreenLayout.tsx:23 - default
+\src\components\ScreenLayout.tsx:101 - HomeLayout
+\src\components\ScreenLayout.tsx:107 - PageLayout
+\src\components\ScreenLayout.tsx:113 - ModalLayout
+\src\components\SmartFilters.tsx:83 - default
+\src\components\SmartFilters.tsx:619 - countActiveFilters
+\src\components\SmartFilters.tsx:60 - FilterOptions (used in module)
+\src\components\SmartFilters.tsx:604 - DEFAULT_FILTERS
+\src\components\SmartInsightsCard.tsx:46 - default
+\src\components\SuccessAnimation.tsx:232 - SuccessToast (used in module)
+\src\components\SuccessAnimation.tsx:336 - TaskUpdatedSuccess
+\src\components\SuccessAnimation.tsx:344 - SettlementSuccess
+\src\components\SuccessAnimation.tsx:361 - QuickSettleSuccess
+\src\components\SuccessAnimation.tsx:372 - PersonalFinanceSuccess
+\src\components\SuccessAnimation.tsx:398 - BudgetCreatedSuccess
+\src\components\SuccessAnimation.tsx:418 - BudgetUpdatedSuccess
+\src\components\SuccessAnimation.tsx:429 - GoalCreatedSuccess
+\src\components\SuccessAnimation.tsx:445 - GoalUpdatedSuccess
+\src\components\SwipeableFeedCard.tsx:17 - default
+\src\components\SwipeableFeedCard.tsx:286 - SwipeInstructions
+\src\components\TaxTipCalculator.tsx:31 - default
+\src\components\TaxTipCalculator.tsx:15 - TaxTipConfig (used in module)
+\src\components\TemplateQuickAccess.tsx:20 - default
+\src\components\TopBar.tsx:1397 - HomeTopBar
+\src\components\TopBar.tsx:1406 - ScreenTopBar
+\src\components\TransactionRateDisplay.tsx:46 - default
+\src\components\TrustBadge.tsx:21 - BadgeSize (used in module)
+\src\components\UIComponents.tsx:1536 - BoldOwesYouCard (used in module)
+\src\components\UIComponents.tsx:1591 - BoldYouOweCard (used in module)
+\src\components\UIComponents.tsx:2090 - default (used in module)
+\src\components\UserAvatar.tsx:236 - SIZE_PRESETS (used in module)
+\src\components\UserIntentSelector.tsx:281 - intentOptions (used in module)
+\src\components\UserIntentSelector.tsx:282 - UserIntentOption (used in module)
+\src\components\VideoPlayerModal.tsx:51 - default
+\src\components\VideoPlayerModal.tsx:27 - VideoPlayerModalProps (used in module)
+\src\components\VideoTutorialCard.tsx:52 - default
+\src\components\VideoTutorialCard.tsx:18 - VideoTutorial (used in module)
+\src\components\VideoTutorialCard.tsx:380 - SAMPLE_TUTORIALS
+\src\config\dashboardActions.ts:31 - QuickActionConfig (used in module)
+\src\config\dashboardActions.ts:39 - QuickActionSectionConfig (used in module)
+\src\config\dashboardActions.ts:46 - QuickAction (used in module)
+\src\config\dashboardActions.ts:53 - QuickActionSection (used in module)
+\src\config\env.ts:144 - getEnv (used in module)
+\src\config\env.ts:184 - FirebaseConfig (used in module)
+\src\config\env.ts:184 - EnvSchema (used in module)
+\src\constants\backgroundTasks.ts:5 - BackgroundTaskId (used in module)
+\src\constants\designTokens.ts:67 - FONT_WEIGHTS
+\src\constants\designTokens.ts:79 - ICON_STYLES
+\src\constants\designTokens.ts:99 - SHADOWS (used in module)
+\src\constants\designTokens.ts:141 - TOUCH_TARGET
+\src\constants\designTokens.ts:151 - LAYOUT
+\src\constants\designTokens.ts:164 - Z_INDEX
+\src\constants\designTokens.ts:175 - SpacingKey
+\src\constants\designTokens.ts:176 - IconSizeKey
+\src\constants\designTokens.ts:177 - RadiusKey
+\src\constants\designTokens.ts:178 - FontSizeKey
+\src\constants\designTokens.ts:179 - ShadowKey
+\src\constants\routes.ts:34 - RouteName
+\src\constants\TopBarMeasurements.ts:106 - getTopBarFontFamily
+\src\context\ThemeContext.tsx:5 - Theme (used in module)
+\src\context\ThemeContext.tsx:289 - useThemeStyles
+\src\hooks\useBillchopTemplates.ts:46 - useBillchopTemplates
+\src\hooks\useBillchopTemplates.ts:26 - BillchopTemplate (used in module)
+\src\hooks\useBillchopWizard.ts:299 - useWizardHelpers
+\src\hooks\useBillchopWizard.ts:10 - WizardStep (used in module)
+\src\hooks\useBillchopWizard.ts:49 - BillchopWizardActions (used in module)
+\src\hooks\useBillchopWizard.ts:76 - UseBillchopWizardReturn (used in module)
+\src\hooks\useCashFlowAnalytics.ts:10 - CashFlowData (used in module)
+\src\hooks\useChoreWizard.ts:3 - ChoreWizardStep (used in module)
+\src\hooks\useChoreWizard.ts:37 - ChoreWizardActions (used in module)
+\src\hooks\useComprehensiveBalance.ts:12 - UseComprehensiveBalanceResult (used in module)
+\src\hooks\useDashboardPreferences.ts:15 - DashboardSectionPreferences (used in module)
+\src\hooks\useDashboardPreferences.ts:20 - DashboardPreferences (used in module)
+\src\hooks\useLeaderboard.ts:154 - useUserRankings
+\src\hooks\useLeaderboard.ts:202 - useNearbyLeaderboard
+\src\hooks\useLeaderboard.ts:11 - LeaderboardData (used in module)
+\src\hooks\useOnboarding.ts:22 - OnboardingAction (used in module)
+\src\hooks\useOnboarding.ts:32 - OnboardingState (used in module)
+\src\hooks\useOnboardingSuggestions.ts:167 - default
+\src\hooks\usePaymentReminders.ts:26 - PaymentReminder (used in module)
+\src\hooks\usePersonalFinanceWizard.ts:264 - useWizardHelpers
+\src\hooks\usePersonalFinanceWizard.ts:71 - UsePersonalFinanceWizardReturn (used in module)
+\src\hooks\useReminders.ts:71 - useReminders
+\src\hooks\useReminders.ts:25 - ReminderType (used in module)
+\src\hooks\useReminders.ts:34 - ReminderMode (used in module)
+\src\hooks\useReminders.ts:35 - ReminderFrequency (used in module)
+\src\hooks\useReminders.ts:45 - Reminder (used in module)
+\src\hooks\useSmartSuggestions.ts:53 - useSmartSuggestions
+\src\hooks\useSmartSuggestions.ts:12 - SuggestionContext (used in module)
+\src\hooks\useSmartSuggestions.ts:34 - SmartSuggestion (used in module)
+\src\hooks\useTheme.ts:13 - useTheme
+\src\hooks\useTheme.ts:9 - Theme (used in module)
+\src\hooks\useTopBarContextActions.ts:9 - useTopBarContextActions
+\src\hooks\useUserCurrency.ts:61 - useUpdateCurrency
+\src\screens\BillchopCreateScreen_Wizard.tsx:46 - default
+\src\screens\EditBudgetModal.tsx:709 - default
+\src\screens\EditGoalModal.tsx:895 - default
+\src\screens\ExportDataScreen.tsx:92 - default
+\src\screens\FinanceWizardModal.tsx:277 - FinanceWizardModal (used in module)
+\src\screens\PaymentMethodsScreen.tsx:41 - default
+\src\services\draftsService.ts:20 - DraftMetadata (used in module)
+\src\shims\victory-native-shim.tsx:4 - VictoryTheme
+\src\shims\victory-native-shim.tsx:9 - VictoryChart
+\src\shims\victory-native-shim.tsx:13 - VictoryAxis
+\src\shims\victory-native-shim.tsx:17 - VictoryBar
+\src\shims\victory-native-shim.tsx:21 - VictoryLine
+\src\shims\victory-native-shim.tsx:25 - VictoryPie
+\src\state\useNavigationChromeStore.ts:13 - RouteChromeState (used in module)
+\src\state\useUIStore.ts:3 - BannerType (used in module)
+\src\state\useUIStore.ts:4 - ConfirmVariant (used in module)
+\src\state\useUIStore.ts:6 - BannerState (used in module)
+\src\state\useUIStore.ts:13 - ConfirmState (used in module)
+\src\types\ai.ts:1 - AIMessage (used in module)
+\src\types\ai.ts:6 - AIRequestOptions (used in module)
+\src\types\ai.ts:12 - AIResponse (used in module)
+\src\types\ai.ts:21 - AIService
+\src\types\index.ts:24 - User
+\src\types\index.ts:25 - FriendRequest
+\src\types\index.ts:26 - FriendshipStatus
+\src\types\index.ts:27 - Friendship
+\src\types\index.ts:32 - Expense
+\src\types\index.ts:33 - Balance
+\src\types\index.ts:34 - PersonalExpense
+\src\types\index.ts:35 - Budget
+\src\types\index.ts:36 - FinancialGoal
+\src\types\index.ts:37 - SpendingInsight
+\src\types\index.ts:38 - ExpenseCategory
+\src\types\index.ts:39 - IncomeCategory
+\src\types\index.ts:44 - Chore
+\src\types\index.ts:45 - ChoreLeaderboard
+\src\types\index.ts:46 - GrabTaskNotification
+\src\types\index.ts:47 - ChoreAcceptance
+\src\types\index.ts:48 - ChoreCategory
+\src\types\index.ts:53 - ServiceResponse
+\src\types\index.ts:54 - ServiceError
+\src\types\index.ts:55 - AIChatContext
+\src\types\index.ts:56 - AIChatMessage
+\src\types\index.ts:57 - AIChatResponse
+\src\types\index.ts:58 - SpendingPatternAnalysis
+\src\types\index.ts:59 - CategorySpending
+\src\types\index.ts:60 - SpendingTrend
+\src\types\index.ts:61 - CoachingInsight
+\src\types\index.ts:62 - FinancialCoachingInsights
+\src\types\index.ts:63 - BillSplitCalculation
+\src\types\index.ts:64 - ErrorLogContext
+\src\types\index.ts:65 - ShareContent
+\src\types\index.ts:66 - SocialShareData
+\src\types\index.ts:67 - BalanceBreakdown
+\src\types\index.ts:68 - FraudDetectionParams
+\src\types\index.ts:69 - TransactionData
+\src\types\index.ts:70 - FraudDetectionResult
+\src\types\index.ts:71 - ValidationRule
+\src\types\index.ts:72 - FieldValidationResult
+\src\types\index.ts:73 - ValidationResult
+\src\types\index.ts:74 - CacheEntry
+\src\types\index.ts:75 - CacheStats
+\src\types\index.ts:80 - Transaction
+\src\types\index.ts:85 - Group
+\src\types\index.ts:90 - RideShare
+\src\types\index.ts:91 - FavoriteRider
+\src\types\index.ts:96 - Currency
+\src\types\index.ts:97 - AppSettings
+\src\types\index.ts:98 - ChatMessage
+\src\types\index.ts:103 - CommunityMember
+\src\types\index.ts:104 - DependencyScore
+\src\types\index.ts:105 - CommunityInsight
+\src\types\index.ts:106 - ReliabilityScore
+\src\types\index.ts:107 - CommunityBadge
+\src\types\index.ts:108 - VibeTag
+\src\types\index.ts:109 - RoomListing
+\src\types\index.ts:110 - RoommateSearch
+\src\types\index.ts:111 - MarketplaceItem
+\src\types\index.ts:112 - MarketplaceTransaction
+\src\types\index.ts:113 - CommunityLeaderboard
+\src\types\index.ts:114 - CommunityReport
+\src\types\index.ts:115 - OnboardingChecklist
+\src\types\index.ts:116 - PeerMentor
+\src\types\index.ts:117 - QuickHelpChat
+\src\types\index.ts:118 - CommunityPost
+\src\types\index.ts:119 - FeedComment
+\src\types\index.ts:120 - FeedItem
+\src\types\index.ts:121 - CommunityEvent
+\src\types\index.ts:122 - CommunityAnnouncement
+\src\types\index.ts:126 - RootStackParamList (used in module)
+\src\types\index.ts:126 - NavigationProp (used in module)
+\src\types\index.ts:130 - PaymentMethod (used in module)
+\src\types\index.ts:131 - SettlementStatus (used in module)
+\src\types\index.ts:132 - SettlementHistory (used in module)
+\src\types\index.ts:133 - SettlementSummary (used in module)
+\src\types\index.ts:134 - SettlementAnalytics (used in module)
+\src\types\index.ts:135 - SettlementReminder (used in module)
+\src\types\index.ts:136 - SettlementPlan (used in module)
+\src\types\navigation.ts:147 - AddFriendScreenNavigationProp
+\src\types\navigation.ts:148 - FriendRequestsScreenNavigationProp
+\src\types\navigation.ts:149 - UserAccountScreenNavigationProp
+\src\types\navigation.ts:150 - DashboardScreenNavigationProp
+\src\types\navigation.ts:151 - BillchopCreateScreenNavigationProp
+\src\types\navigation.ts:152 - ChoresScreenNavigationProp
+\src\types\navigation.ts:154 - PersonalScreenNavigationProp
+\src\types\navigation.ts:155 - EnhancedCommunityScreenNavigationProp
+\src\types\navigation.ts:156 - SettingsScreenNavigationProp
+\src\types\navigation.ts:157 - UserGuideScreenNavigationProp
+\src\types\navigation.ts:158 - AnalyticsScreenNavigationProp
+\src\types\navigation.ts:159 - SmartInsightsScreenNavigationProp
+\src\types\navigation.ts:160 - CreateRideScreenNavigationProp
+\src\types\navigation.ts:161 - CreateGroupScreenNavigationProp
+\src\types\navigation.ts:162 - ExpenseDetailScreenNavigationProp
+\src\types\navigation.ts:163 - GroupDetailScreenNavigationProp
+\src\types\navigation.ts:164 - FriendDetailScreenNavigationProp
+\src\types\navigation.ts:165 - ReceiptScanScreenNavigationProp
+\src\types\navigation.ts:166 - RideLoggerScreenNavigationProp
+\src\types\navigation.ts:167 - RideLogScreenNavigationProp
+\src\types\navigation.ts:168 - RideshareHistoryScreenNavigationProp
+\src\types\navigation.ts:169 - NotificationCenterScreenNavigationProp
+\src\types\navigation.ts:170 - SearchScreenNavigationProp
+\src\types\navigation.ts:171 - MySpaceScreenNavigationProp
+\src\types\navigation.ts:172 - MyPostsScreenNavigationProp
+\src\types\navigation.ts:173 - MyListingsScreenNavigationProp
+\src\types\navigation.ts:174 - SecuritySettingsScreenNavigationProp
+\src\types\navigation.ts:175 - AccessibilitySettingsScreenNavigationProp
+\src\types\navigation.ts:176 - WelcomeOnboardingScreenNavigationProp
+\src\types\navigation.ts:177 - UnifiedLoginScreenNavigationProp
+\src\types\navigation.ts:178 - AIChatScreenNavigationProp
+\src\types\navigation.ts:179 - CurrencySelectionScreenNavigationProp
+\src\types\navigation.ts:182 - EditChoreScreenNavigationProp
+\src\types\navigation.ts:183 - OnboardingChecklistScreenNavigationProp
+\src\types\navigation.ts:184 - TermsOfServiceScreenNavigationProp
+\src\types\navigation.ts:185 - CreateListingScreenNavigationProp
+\src\types\navigation.ts:186 - ExpenseHistoryScreenNavigationProp
+\src\types\navigation.ts:189 - EditChoreRouteProp
+\src\types\navigation.ts:191 - CreateListingRouteProp
+\src\types\navigation.ts:194 - AuthSuccessCallback
+\src\types\navigation.ts:197 - NavigateFunction
+\src\types\navigation.ts:198 - GoBackFunction
+\src\utils\accessibility.ts:29 - initializeAccessibility
+\src\utils\accessibility.ts:40 - announceForAccessibility (used in module)
+\src\utils\accessibility.ts:53 - setAccessibilityFocus (used in module)
+\src\utils\accessibility.ts:66 - isScreenReaderEnabled (used in module)
+\src\utils\accessibility.ts:80 - isReduceMotionEnabled (used in module)
+\src\utils\accessibility.ts:94 - getAccessibilityConfig (used in module)
+\src\utils\accessibility.ts:118 - getAccessibilityProps
+\src\utils\accessibility.ts:160 - getImageAccessibilityProps
+\src\utils\accessibility.ts:176 - getButtonAccessibilityProps
+\src\utils\accessibility.ts:199 - getCurrentConfig
+\src\utils\accessibility.ts:8 - AccessibilityConfig (used in module)
+\src\utils\achievementSystem.ts:314 - calculateAchievementProgress
+\src\utils\achievementSystem.ts:322 - getAchievementsByTier
+\src\utils\achievementSystem.ts:332 - getNextAchievement
+\src\utils\achievementSystem.ts:347 - checkAchievementUnlock
+\src\utils\activityEvents.ts:5 - StoredActivityEvent
+\src\utils\activityEvents.ts:17 - ActivityEventsService (used in module)
+\src\utils\activityEvents.ts:203 - activityEventsService
+\src\utils\authDiagnostic.ts:20 - runAuthDiagnostic
+\src\utils\authDiagnostic.ts:78 - logAuthDiagnostic
+\src\utils\authDiagnostic.ts:4 - AuthDiagnosticResult (used in module)
+\src\utils\balanceCalculator.ts:11 - GroupBalance (used in module)
+\src\utils\cacheUtils.ts:27 - clearAllUserCaches
+\src\utils\cacheUtils.ts:52 - clearSpecificCache
+\src\utils\cacheUtils.ts:61 - listAllCaches
+\src\utils\cacheUtils.ts:80 - loadUserDataManually
+\src\utils\calendar.ts:22 - requestCalendarPermissions
+\src\utils\calendar.ts:32 - requestNotificationPermissions
+\src\utils\calendar.ts:42 - getDefaultCalendar (used in module)
+\src\utils\calendar.ts:117 - deleteChoreEvent
+\src\utils\calendar.ts:127 - scheduleChoreNotification
+\src\utils\calendar.ts:158 - cancelChoreNotification
+\src\utils\calendar.ts:166 - setupNotificationHandler
+\src\utils\calendar.ts:10 - CalendarEvent
+\src\utils\categoryDetection.ts:287 - detectRoomType
+\src\utils\categoryDetection.ts:303 - detectEventType
+\src\utils\choreRotation.ts:3 - RotationState (used in module)
+\src\utils\communityEngagementSelectors.ts:14 - selectIsLiked (used in module)
+\src\utils\communityEngagementSelectors.ts:44 - selectIsSaved (used in module)
+\src\utils\communityEngagementSelectors.ts:121 - selectSaveCount (used in module)
+\src\utils\communityErrorHandler.ts:11 - CommunityError (used in module)
+\src\utils\communityErrorHandler.ts:20 - ErrorHandlingOptions (used in module)
+\src\utils\communityErrorHandler.ts:218 - default
+\src\utils\communityValidation.ts:1 - ValidationResult (used in module)
+\src\utils\communityValidation.ts:6 - CommunityPostData (used in module)
+\src\utils\communityValidation.ts:14 - MarketplaceItemData (used in module)
+\src\utils\communityValidation.ts:23 - RoomListingData (used in module)
+\src\utils\communityValidation.ts:32 - EventData (used in module)
+\src\utils\communityValidation.ts:41 - validateCommunityPost
+\src\utils\communityValidation.ts:78 - validateMarketplaceItem
+\src\utils\communityValidation.ts:127 - validateRoomListing
+\src\utils\communityValidation.ts:178 - validateEvent
+\src\utils\communityValidation.ts:238 - formatValidationErrors
+\src\utils\communityValidation.ts:243 - getFirstValidationError
+\src\utils\contactActions.ts:166 - checkContactPermissions
+\src\utils\contactActions.ts:177 - requestContactPermissions
+\src\utils\contactActions.ts:6 - ContactInfo (used in module)
+\src\utils\contactActions.ts:14 - MessagePayload (used in module)
+\src\utils\contactActions.ts:23 - CallPayload (used in module)
+\src\utils\contactActions.ts:29 - EmailPayload (used in module)
+\src\utils\contactActions.ts:37 - TransactionalEmailPayload (used in module)
+\src\utils\contacts.ts:26 - getContactEmails (used in module)
+\src\utils\contacts.ts:39 - findUsersByEmails (used in module)
+\src\utils\countries.ts:63 - getCountryByCode
+\src\utils\countries.ts:67 - getCountryByName
+\src\utils\currencyUtils.ts:134 - getCurrencyForMode
+\src\utils\darkModeColors.ts:168 - adjustShadowOpacity
+\src\utils\darkModeColors.ts:9 - ColorAdjustmentOptions (used in module)
+\src\utils\darkModeColors.ts:175 - COLOR_PRESETS (used in module)
+\src\utils\dataSyncDiagnostic.ts:11 - DataSyncDiagnostic (used in module)
+\src\utils\dateSafe.ts:7 - toDateSafe (used in module)
+\src\utils\dateUtils.ts:10 - safeFormatDate (used in module)
+\src\utils\dateUtils.ts:49 - formatPostDate
+\src\utils\dateUtils.ts:56 - formatCommentDate
+\src\utils\dateUtils.ts:63 - formatEventDate
+\src\utils\dateUtils.ts:70 - formatEventTime
+\src\utils\dateUtils.ts:77 - formatAvailabilityDate
+\src\utils\dateUtils.ts:84 - isValidDate
+\src\utils\dateUtils.ts:99 - toValidDate
+\src\utils\dateUtils.ts:148 - fromFirestoreTimestamp (used in module)
+\src\utils\dateUtils.ts:174 - convertFirestoreTimestamps
+\src\utils\detailScreenUtils.ts:10 - ContactData (used in module)
+\src\utils\detailScreenUtils.ts:18 - ShareContentData (used in module)
+\src\utils\detailScreenUtils.ts:31 - handleContactAction
+\src\utils\detailScreenUtils.ts:93 - handleShareAction
+\src\utils\detailScreenUtils.ts:105 - handleReportAction
+\src\utils\detailScreenUtils.ts:133 - getOptimizedImageUrl
+\src\utils\detailScreenUtils.ts:150 - preloadImages
+\src\utils\detailScreenUtils.ts:161 - getContactInfo (used in module)
+\src\utils\detailScreenUtils.ts:173 - createShareContent
+\src\utils\environmentValidator.ts:19 - validateFirebaseConfig (used in module)
+\src\utils\environmentValidator.ts:69 - logFirebaseConfig (used in module)
+\src\utils\environmentValidator.ts:88 - getEnvVar (used in module)
+\src\utils\environmentValidator.ts:104 - isDevelopment (used in module)
+\src\utils\environmentValidator.ts:111 - isProduction (used in module)
+\src\utils\environmentValidator.ts:115 - default
+\src\utils\errorHandlingUtils.ts:67 - safeHandleError
+\src\utils\errorHandlingUtils.ts:87 - createErrorContext
+\src\utils\errorHandlingUtils.ts:105 - withErrorHandling
+\src\utils\errorHandlingUtils.ts:126 - withSyncErrorHandling
+\src\utils\errorHandlingUtils.ts:145 - isValidError
+\src\utils\errorHandlingUtils.ts:154 - getErrorMessage
+\src\utils\errorHandlingUtils.ts:170 - createError
+\src\utils\errorHandlingUtils.ts:8 - ErrorContext (used in module)
+\src\utils\errorHandlingUtils.ts:14 - ErrorOptions (used in module)
+\src\utils\firebaseStatusCheck.ts:27 - checkFirebaseStatus
+\src\utils\firebaseStatusCheck.ts:151 - logFirebaseStatus
+\src\utils\firebaseStatusCheck.ts:7 - FirebaseStatus (used in module)
+\src\utils\firebaseUtils.ts:8 - getFirebaseAuthState
+\src\utils\firebaseUtils.ts:18 - validateFirebaseAuth
+\src\utils\firebaseUtils.ts:27 - getFirebaseUIDSafe
+\src\utils\firebaseUtils.ts:35 - isFirebaseAuthenticated
+\src\utils\iconHelpers.ts:27 - getIconName
+\src\utils\iconHelpers.ts:160 - getBalanceIcon
+\src\utils\iconHelpers.ts:169 - getBalanceColor
+\src\utils\imageUtils.ts:8 - ImagePickerResult (used in module)
+\src\utils\imageUtils.ts:18 - extractImageUri (used in module)
+\src\utils\imageUtils.ts:40 - extractImageData
+\src\utils\imageUtils.ts:229 - getImageDimensions (used in module)
+\src\utils\imageUtils.ts:259 - checkImageAccessibility
+\src\utils\imageUtils.ts:276 - formatFileSize
+\src\utils\imageUtils.ts:289 - getFileExtension (used in module)
+\src\utils\imageUtils.ts:302 - isValidImageFormat
+\src\utils\imageUtils.ts:311 - isHeicFormat (used in module)
+\src\utils\imageUtils.ts:320 - convertHeicForDisplay
+\src\utils\loadingUtils.ts:7 - withLoadingState
+\src\utils\loadingUtils.ts:32 - withOptimisticUpdate
+\src\utils\loadingUtils.ts:58 - handleFirebaseError
+\src\utils\localCache.ts:39 - loadFromCache (used in module)
+\src\utils\localCache.ts:99 - clearCache
+\src\utils\localCache.ts:110 - clearAllUserCaches
+\src\utils\localCache.ts:13 - CacheOptions (used in module)
+\src\utils\localization.ts:6 - Language (used in module)
+\src\utils\localization.ts:17 - Translation (used in module)
+\src\utils\localization.ts:33 - LocalizationSettings (used in module)
+\src\utils\localization.ts:46 - LocalizationStats (used in module)
+\src\utils\localization.ts:56 - LocalizationContext (used in module)
+\src\utils\mockData.ts:12 - mockUsers
+\src\utils\mockData.ts:13 - mockGroups
+\src\utils\mockData.ts:14 - mockExpenses
+\src\utils\mockData.ts:15 - mockChores
+\src\utils\mockData.ts:16 - mockPersonalExpenses
+\src\utils\mockData.ts:17 - mockTransactions
+\src\utils\mockData.ts:18 - mockBudgets
+\src\utils\mockData.ts:19 - mockFinancialGoals
+\src\utils\mockData.ts:20 - mockRideShares
+\src\utils\onboardingHelpers.ts:208 - hasOnboardingChecklist
+\src\utils\onboardingHelpers.ts:223 - getChecklistId
+\src\utils\onboardingHelpers.ts:6 - OnboardingChecklistItem (used in module)
+\src\utils\onboardingHelpers.ts:18 - CreateChecklistOptions (used in module)
+\src\utils\onboardingState.ts:212 - cleanupOnboardingListeners
+\src\utils\onboardingState.ts:223 - removeDismissedSuggestion
+\src\utils\onboardingState.ts:16 - OnboardingAction (used in module)
+\src\utils\onboardingState.ts:26 - OnboardingState (used in module)
+\src\utils\privacy.ts:26 - getDataAccessRules (used in module)
+\src\utils\privacy.ts:52 - canViewCommunityContent (used in module)
+\src\utils\privacy.ts:81 - filterUserData (used in module)
+\src\utils\privacy.ts:103 - canSendFriendRequest (used in module)
+\src\utils\privacy.ts:5 - PrivacyLevel
+\src\utils\privacy.ts:10 - DataAccessRules (used in module)
+\src\utils\privacy.ts:231 - privacyControlService
+\src\utils\profileVerification.ts:23 - VerificationType (used in module)
+\src\utils\profileVerification.ts:24 - VerificationLevel (used in module)
+\src\utils\profileVerification.ts:26 - VerificationRecord (used in module)
+\src\utils\profileVerification.ts:52 - VerificationStatus (used in module)
+\src\utils\profileVerification.ts:65 - ProfileVerificationService (used in module)
+\src\utils\profileVerification.ts:359 - default
+\src\utils\serviceErrorHandler.ts:30 - handleWriteError (used in module)
+\src\utils\serviceErrorHandler.ts:72 - handleReadError (used in module)
+\src\utils\serviceErrorHandler.ts:17 - ServiceError (used in module)
+\src\utils\settings.ts:65 - ExportData (used in module)
+\src\utils\share.ts:29 - shareContent (used in module)
+\src\utils\share.ts:54 - shareToSocial
+\src\utils\share.ts:98 - copyToClipboard
+\src\utils\share.ts:10 - ShareContent (used in module)
+\src\utils\share.ts:21 - SocialShareData (used in module)
+\src\utils\shortcuts.ts:21 - Shortcut (used in module)
+\src\utils\shortcuts.ts:41 - ShortcutTemplate (used in module)
+\src\utils\shortcuts.ts:54 - ShortcutAnalytics (used in module)
+\src\utils\shortcuts.ts:64 - ShortcutSettings (used in module)
+\src\utils\smartSuggestions.ts:5 - SuggestionContext (used in module)
+\src\utils\smartSuggestions.ts:27 - SmartSuggestion (used in module)
+\src\utils\smartSuggestions.ts:46 - SuggestionResponse (used in module)
+\src\utils\smartSuggestions.ts:54 - SuggestionFeedback (used in module)
+\src\utils\socialShare.ts:8 - ShareableContent (used in module)
+\src\utils\socialShare.ts:24 - ShareTemplate (used in module)
+\src\utils\socialShare.ts:34 - SharePlatform (used in module)
+\src\utils\socialShare.ts:43 - ShareAnalytics (used in module)
+\src\utils\socialShare.ts:55 - ShareSettings (used in module)
+\src\utils\testUserHelper.ts:24 - createTestUser
+\src\utils\testUserHelper.ts:70 - testSignIn
+\src\utils\testUserHelper.ts:13 - TestUserResult (used in module)
+\src\utils\textRenderingFix.tsx:13 - SafeText (used in module)
+\src\utils\textRenderingFix.tsx:41 - ConditionalText
+\src\utils\textRenderingFix.tsx:63 - TextWithPrefixSuffix
+\src\utils\timestampUtils.ts:33 - getSafeLastActiveAt
+\src\utils\timestampUtils.ts:42 - getSafeDataSyncTimestamp
+\src\utils\useFirebaseListener.ts:142 - useSimpleFirebaseListener
+\src\utils\useFirebaseListener.ts:41 - UseFirebaseListenerOptions (used in module)
+\src\utils\useFirebaseListener.ts:247 - default
+\src\utils\userInteraction.ts:15 - UserInteractionStatus (used in module)
+\src\utils\userInteraction.ts:227 - default
+\src\utils\widget.ts:6 - Widget (used in module)
+\src\utils\widget.ts:26 - WidgetSettings (used in module)
+\src\utils\widget.ts:47 - WidgetData (used in module)
+\src\utils\widget.ts:56 - WidgetLayout (used in module)
+\src\utils\widget.ts:66 - WidgetPosition (used in module)
+\src\utils\widget.ts:75 - WidgetAnalytics (used in module)
+\src\utils\widget.ts:87 - WidgetTemplate (used in module)
+\src\__tests__\utils\testHelpers.tsx:17 - mockFirebase
+\src\__tests__\utils\testHelpers.tsx:39 - createMockStore
+\src\__tests__\utils\testHelpers.tsx:94 - mockAsyncStorage
+\src\__tests__\utils\testHelpers.tsx:170 - testStoreAction
+\src\__tests__\utils\testHelpers.tsx:184 - createMockNavigation
+\src\__tests__\utils\testHelpers.tsx:204 - clearAllMocks (used in module)
+\src\__tests__\utils\testHelpers.tsx:212 - TestErrorBoundary
+\src\components\charts\index.ts:8 - VictoryLineChart (used in module)
+\src\components\charts\index.ts:8 - LineChartData
+\src\components\charts\index.ts:8 - LineChartProps
+\src\components\charts\index.ts:9 - VictoryPieChart (used in module)
+\src\components\charts\index.ts:9 - PieChartData
+\src\components\charts\index.ts:9 - PieChartProps
+\src\components\charts\index.ts:10 - VictoryBarChart (used in module)
+\src\components\charts\index.ts:10 - BarChartSegment
+\src\components\charts\index.ts:10 - BarChartProps
+\src\components\charts\index.ts:11 - AccessibleChartContainer
+\src\components\charts\index.ts:11 - AccessibleChartContainerProps
+\src\components\charts\index.ts:14 - CustomLineChart
+\src\components\charts\index.ts:15 - CustomPieChart
+\src\components\charts\index.ts:16 - CustomBarChart
+\src\components\charts\index.ts:19 - MiniDonutChart
+\src\components\community\CommentList.tsx:41 - default
+\src\components\community\FormValidation.tsx:12 - FormValidation (used in module)
+\src\components\community\FormValidation.tsx:41 - FormValidationSummary
+\src\components\community\FormValidation.tsx:72 - FormField
+\src\components\community\FormValidation.tsx:132 - default
+\src\components\community\OptimizedFeedImage.tsx:34 - default
+\src\components\community\StoriesBar.tsx:24 - default
+\src\components\community\theme.ts:1 - CommunityContentType (used in module)
+\src\components\community\theme.ts:167 - STORY_ACCENT
+\src\components\community\theme.ts:169 - StoryTheme
+\src\components\forms\UnifiedFormInput.tsx:24 - UnifiedFormInput (used in module)
+\src\components\forms\UnifiedFormLayout.tsx:42 - UnifiedFormLayout (used in module)
+\src\components\forms\UnifiedFormSection.tsx:15 - UnifiedFormSection (used in module)
+\src\components\forms\UnifiedImageGrid.tsx:15 - UnifiedImageGrid (used in module)
+\src\components\forms\UnifiedSelectionGrid.tsx:25 - UnifiedSelectionGrid (used in module)
+\src\components\forms\UnifiedToggle.tsx:15 - UnifiedToggle (used in module)
+\src\components\forms\useCurrencyManager.ts:3 - CurrencyMode (used in module)
+\src\components\icons\BillchopIcon.tsx:9 - BillchopIcon
+\src\components\personalfinance\FinanceHero.tsx:364 - FinanceTabKey (used in module)
+\src\features\community\operations.ts:28 - UserMatch (used in module)
+\src\features\messages\operations.ts:11 - MessageRecord (used in module)
+\src\features\rides\operations.ts:22 - ridesOperations
+\src\features\telemetryHUD\operations.ts:7 - getTelemetryHUD
+\src\screens\community\CommunityActions.ts:17 - CommunityActions (used in module)
+\src\screens\community\CommunityDataManager.ts:57 - CommunityDataState
+\src\screens\community\CommunityDataManager.ts:84 - CommunityDataActions
+\src\screens\community\CommunityUIComponents.tsx:34 - CategoryTab (used in module)
+\src\screens\profile\ProfileActions.ts:16 - ProfileActions (used in module)
+\src\screens\profile\ProfileDataManager.ts:24 - ProfileDataState
+\src\screens\profile\ProfileDataManager.ts:50 - ProfileDataActions
+\src\screens\profile\ProfileUIComponents.tsx:47 - ProfileHeader (used in module)
+\src\screens\profile\ProfileUIComponents.tsx:311 - ProfileTabs
+\src\screens\profile\ProfileUIComponents.tsx:349 - renderProfileHeader
+\src\screens\profile\ProfileUIComponents.tsx:385 - renderOverviewTab
+\src\screens\profile\ProfileUIComponents.tsx:408 - renderActivityTab
+\src\screens\profile\ProfileUIComponents.tsx:427 - renderCommunityTab
+\src\screens\profile\ProfileUIComponents.tsx:445 - getTrustScoreColor (used in module)
+\src\screens\profile\ProfileUIComponents.tsx:451 - UserProfileStyles
+\src\services\facade\index.ts:23 - BalanceCalculationParams
+\src\services\facade\index.ts:24 - BalanceBreakdown
+\src\services\facade\index.ts:25 - CurrencyPreferences
+\src\services\facade\index.ts:26 - BudgetAlertAutomationOptions
+\src\services\facade\index.ts:27 - PersonalFinanceActions
+\src\services\facade\index.ts:28 - RecurringTransactionStats
+\src\services\facade\index.ts:31 - PersonalFinanceService
+\src\services\facade\index.ts:21 - BillchopTemplate
+\src\services\facade\index.ts:22 - TemplateStats
+\src\services\facade\index.ts:23 - PaymentReminder
+\src\services\facade\index.ts:24 - ReminderSettings
+\src\services\facade\index.ts:27 - BillchopService
+\src\services\facade\index.ts:47 - CommunityPost
+\src\services\facade\index.ts:48 - FeedComment
+\src\services\facade\index.ts:49 - MarketplaceItem
+\src\services\facade\index.ts:50 - MarketplaceTransaction
+\src\services\facade\index.ts:51 - RoomListing
+\src\services\facade\index.ts:52 - RoommateSearch
+\src\services\facade\index.ts:53 - CommunityEvent
+\src\services\facade\index.ts:54 - CommunityBadge
+\src\services\facade\index.ts:55 - VibeTag
+\src\services\facade\index.ts:56 - CommunityLeaderboard
+\src\services\facade\index.ts:57 - UnifiedFeedItem
+\src\services\facade\index.ts:58 - FeedAssemblyOptions
+\src\services\facade\index.ts:59 - FeedAssemblyResult
+\src\services\facade\index.ts:60 - OptimizedImageUrls
+\src\services\facade\index.ts:61 - ModerationResult
+\src\services\facade\index.ts:62 - ReportData
+\src\services\facade\index.ts:63 - ReportResponse
+\src\services\facade\index.ts:64 - ModerationReport
+\src\services\facade\index.ts:65 - ModerationResolution
+\src\services\facade\index.ts:66 - ModerationStats
+\src\services\facade\index.ts:67 - ModerationLog
+\src\services\facade\index.ts:68 - AppealData
+\src\services\facade\index.ts:69 - AppealResponse
+\src\services\facade\index.ts:70 - ModerationSettings
+\src\services\facade\index.ts:150 - CommunityService
+\src\services\facade\index.ts:20 - ChoresService
+\src\services\facade\index.ts:159 - ChoreTemplate
+\src\services\facade\index.ts:160 - ChoreCategory
+\src\services\facade\index.ts:161 - AutoRotationConfig
+\src\services\facade\index.ts:162 - RotationStrategy
+\src\services\facade\index.ts:163 - RotationDecision
+\src\services\facade\index.ts:164 - MemberWorkload
+\src\services\facade\index.ts:165 - ProcessChoreRewardParams
+\src\services\facade\index.ts:166 - ProcessChoreRewardResult
+\src\services\facade\index.ts:44 - RideshareService
+\src\services\facade\index.ts:215 - TrackingConfig
+\src\services\facade\index.ts:216 - EnhancedRoute
+\src\services\facade\index.ts:217 - TrackingStatusSnapshot
+\src\services\facade\index.ts:218 - LocationPoint
+\src\services\facade\index.ts:21 - AuthResult
+\src\services\facade\index.ts:21 - AuthState
+\src\services\facade\index.ts:21 - SavedCredentials
+\src\services\facade\index.ts:23 - ProfileService
+\src\services\facade\index.ts:15 - FriendRecord
+\src\services\facade\index.ts:16 - FriendRequestRecord
+\src\services\facade\index.ts:17 - SettlementRecord
+\src\services\facade\index.ts:19 - FriendsService
+\src\services\facade\index.ts:39 - GroupsService
+\src\services\facade\index.ts:159 - Conflict
+\src\services\facade\index.ts:160 - ConflictResolutionType
+\src\services\facade\index.ts:161 - ConflictResolution
+\src\services\facade\index.ts:298 - AdvancedFeaturesService
+\src\services\facade\index.ts:1507 - EnhancedAIResponse
+\src\services\facade\index.ts:1508 - EnhancedAIChatOptions
+\src\services\facade\index.ts:1509 - CoachingInsight
+\src\services\facade\index.ts:1510 - ConversationMessage
+\src\services\facade\index.ts:1511 - ConversationTurn
+\src\services\facade\index.ts:1515 - FinancialHealthScore
+\src\services\facade\index.ts:1516 - ComprehensiveFinancialHealth
+\src\services\facade\index.ts:1517 - SpendingInsight
+\src\services\facade\index.ts:1518 - CategorySpending
+\src\services\facade\index.ts:1519 - MonthlyComparison
+\src\services\facade\index.ts:1520 - FinancialOverview
+\src\services\facade\index.ts:1521 - BudgetUsage
+\src\services\facade\index.ts:1522 - GoalProgress
+\src\services\facade\index.ts:1523 - SpendingPattern
+\src\services\facade\index.ts:1525 - FinancialHealthMetrics
+\src\services\facade\index.ts:1528 - ReceiptData
+\src\services\facade\index.ts:1528 - AnalysisOptions
+\src\services\facade\index.ts:1529 - ReceiptItem
+\src\services\facade\index.ts:1529 - UniversalReceiptData
+\src\services\facade\index.ts:1529 - UniversalReceiptItem
+\src\services\facade\index.ts:1530 - ReceiptUploadOptions
+\src\services\facade\index.ts:1530 - ReceiptUploadResult
+\src\services\facade\index.ts:1532 - AIConfirmationRequest
+\src\services\facade\index.ts:1533 - RoommateReliabilityScore
+\src\services\finance\financeDataService.ts:51 - normalizeBudgetRecord (used in module)
+\src\services\finance\financeDataService.ts:55 - normalizeGoalRecord (used in module)
+\src\services\receipts\index.ts:2 - receiptTemplateService
+\src\services\receipts\index.ts:3 - ReceiptTemplateService
+\src\services\receipts\index.ts:7 - ReceiptTemplate
+\src\services\receipts\index.ts:8 - ReceiptTemplateRule
+\src\services\receipts\index.ts:9 - TemplateApplicationContext
+\src\services\receipts\index.ts:10 - TemplateApplicationResult
+\src\services\receipts\index.ts:11 - TemplateAppliedDetails
+\src\services\receipts\index.ts:12 - TemplateAwareItem
+\src\services\search\searchService.ts:4 - SearchFilters (used in module)
+\src\services\search\searchService.ts:17 - SearchResult (used in module)
+\src\services\search\searchService.ts:34 - VoiceSearchResult (used in module)
+\src\services\search\searchService.ts:43 - SearchHistory (used in module)
+\src\services\search\searchService.ts:52 - SearchSuggestion (used in module)
+\src\services\search\searchService.ts:59 - NLPResult (used in module)
+\src\services\search\searchService.ts:72 - VoiceInputStatus (used in module)
+\src\services\search\searchService.ts:74 - VoiceLanguage (used in module)
+\src\services\search\searchService.ts:86 - VoiceQuality (used in module)
+\src\services\search\searchService.ts:88 - VoiceInputResult (used in module)
+\src\services\search\searchService.ts:106 - VoiceCommand (used in module)
+\src\services\search\searchService.ts:119 - VoiceSettings (used in module)
+\src\state\hooks\useComprehensiveUser.ts:27 - useComprehensiveUser (used in module)
+\src\state\hooks\useComprehensiveUser.ts:169 - default
+\src\state\hooks\useComprehensiveUser.ts:170 - ComprehensiveUserReturn
+\src\state\managers\ListenerManager.ts:474 - debounce (used in module)
+\src\state\managers\ListenerManager.ts:53 - ListenerMetrics (used in module)
+\src\state\managers\ListenerManager.ts:486 - default
+\src\state\managers\SubscriptionManager.ts:267 - resetSubscriptionManager
+\src\state\managers\SubscriptionManager.ts:275 - SubscriptionConfig (used in module)
+\src\state\managers\SubscriptionManager.ts:275 - SubscriptionGroup (used in module)
+\src\state\managers\SubscriptionManager.ts:275 - UnsubscribeFunction (used in module)
+\src\state\managers\SubscriptionManager.ts:278 - default
+\src\state\stores\useInsightsStore.ts:149 - default
+\src\features\telemetryHUD\hooks\useTelemetryMetrics.ts:13 - TelemetryHUDMetrics (used in module)
+\src\screens\community\wizard\ModernStep3_AudienceTargeting.tsx:682 - default
+\src\services\facade\utilities\formValidationService.ts:9 - ValidationRule (used in module)
+\src\services\facade\utilities\formValidationService.ts:19 - ValidationResult (used in module)
+\src\services\facade\utilities\formValidationService.ts:25 - FieldValidationResult (used in module)
+\src\services\facade\utilities\formValidationService.ts:30 - FormValidationService
+\src\services\facade\advancedFeatures\modules\aiFacade.ts:50 - createAIFacade
+\src\services\facade\advancedFeatures\modules\aiFacade.ts:19 - AIFacade (used in module)
+\src\services\facade\advancedFeatures\modules\receiptFacade.ts:51 - createReceiptFacade
+\src\services\facade\advancedFeatures\modules\receiptFacade.ts:29 - ReceiptFacade (used in module)
+\src\services\facade\billchop\internal\billchopTemplateCore.ts:446 - default
+\src\services\facade\billchop\internal\billSplitCalculationService.ts:12 - ItemSplit (used in module)
+\src\services\facade\billchop\internal\billSplitCalculationService.ts:18 - SplitCalculationResult (used in module)
+\src\services\facade\billchop\internal\billSplitCalculationService.ts:25 - TaxTipDistributionConfig (used in module)
+\src\services\facade\billchop\internal\billSplitCalculationService.ts:35 - TaxTipDistributionResult (used in module)
+\src\services\facade\billchop\internal\expenseSyncCore.ts:142 - ExpenseSyncApi
+\src\services\facade\billchop\internal\paymentCore.ts:19 - PaymentIntent (used in module)
+\src\services\facade\billchop\internal\paymentCore.ts:37 - EscrowAccount (used in module)
+\src\services\facade\billchop\internal\paymentCore.ts:47 - PaymentMethod (used in module)
+\src\services\facade\billchop\internal\paymentCore.ts:58 - PaymentService
+\src\services\facade\billchop\internal\paymentReminderCore.ts:689 - default
+\src\services\facade\chores\internal\choreDataCore.ts:129 - CHORE_CATEGORIES (used in module)
+\src\services\facade\chores\internal\choreDataCore.ts:483 - ChoreService (used in module)
+\src\services\facade\chores\internal\choreDataCore.ts:881 - choreService (used in module)
+\src\services\facade\community\internal\communityDataCore.ts:68 - CommunityDataService (used in module)
+\src\services\facade\community\internal\communityInsightsCore.ts:12 - CommunityInsights (used in module)
+\src\services\facade\community\internal\communityInsightsCore.ts:23 - PeerBenchmarks (used in module)
+\src\services\facade\community\internal\communityInsightsCore.ts:30 - SpendingComparison (used in module)
+\src\services\facade\community\internal\communityInsightsCore.ts:39 - SavingsComparison (used in module)
+\src\services\facade\community\internal\communityInsightsCore.ts:48 - BudgetComparison (used in module)
+\src\services\facade\community\internal\communityInsightsCore.ts:55 - GoalComparison (used in module)
+\src\services\facade\community\internal\communityInsightsCore.ts:62 - CommunityTrends (used in module)
+\src\services\facade\community\internal\communityInsightsCore.ts:70 - SpendingTrend (used in module)
+\src\services\facade\community\internal\communityInsightsCore.ts:78 - SavingTrend (used in module)
+\src\services\facade\community\internal\communityInsightsCore.ts:86 - BudgetTrend (used in module)
+\src\services\facade\community\internal\communityInsightsCore.ts:94 - GoalTrend (used in module)
+\src\services\facade\community\internal\communityInsightsCore.ts:102 - SeasonalPattern (used in module)
+\src\services\facade\community\internal\communityInsightsCore.ts:110 - SocialInsight (used in module)
+\src\services\facade\community\internal\communityInsightsCore.ts:121 - CommunityRecommendation (used in module)
+\src\services\facade\community\internal\communityInsightsCore.ts:133 - CommunityInsightsService (used in module)
+\src\services\facade\community\internal\communityModerationCore.ts:33 - ModerationAction (used in module)
+\src\services\facade\personalFinance\internal\cacheInvalidationCore.ts:47 - invalidateUserCaches (used in module)
+\src\services\facade\personalFinance\internal\cacheInvalidationCore.ts:106 - invalidateOnExpenseChange (used in module)
+\src\services\facade\personalFinance\internal\cacheInvalidationCore.ts:120 - invalidateOnBudgetOrGoalChange (used in module)
+\src\services\facade\personalFinance\internal\cacheInvalidationCore.ts:132 - invalidateAllCaches (used in module)
+\src\services\facade\personalFinance\internal\cacheInvalidationCore.ts:18 - CacheInvalidationOptions (used in module)
+\src\services\facade\personalFinance\internal\financialOperationsCore.ts:96 - PersonalFinanceActions (used in module)
+\src\services\facade\personalFinance\internal\financialOperationsCore.ts:101 - RecurringTransactionStats (used in module)
+\src\services\facade\personalFinance\internal\financialOperationsCore.ts:108 - BudgetAlertPreferences
+\src\services\facade\personalFinance\internal\financialOperationsCore.ts:116 - BudgetAlertHistory (used in module)
+\src\services\facade\personalFinance\internal\financialOperationsCore.ts:133 - FinancialOperationsService (used in module)
+\src\services\facade\personalFinance\internal\financialOperationsCore.ts:930 - calculateComprehensiveBalance (used in module)
+\src\services\facade\personalFinance\internal\financialOperationsCore.ts:933 - recurringTransactionService
+\src\services\facade\personalFinance\internal\financialOperationsCore.ts:940 - budgetAlertService
+\src\services\facade\personalFinance\internal\recurringTransactionCore.ts:491 - default
+\src\services\facade\profile\internal\onboardingCore.ts:152 - markActionStarted
+\src\services\facade\profile\internal\onboardingCore.ts:182 - subscribeToOnboardingUpdates
+\src\services\facade\profile\internal\onboardingCore.ts:211 - cleanupOnboardingListeners
+\src\services\facade\profile\internal\onboardingCore.ts:222 - removeDismissedSuggestion
+\src\services\facade\profile\internal\onboardingCore.ts:234 - markChecklistTaskComplete (used in module)
+\src\services\facade\profile\internal\preferenceCore.ts:8 - PreferencePatch (used in module)
+\src\services\facade\profile\internal\preferenceCore.ts:140 - default
+\src\services\facade\profile\internal\profileDataCore.ts:85 - UserSettings (used in module)
+\src\services\facade\rideshare\internal\expenseCreationService.ts:13 - RideshareExpenseInput (used in module)
+\src\services\facade\rideshare\internal\expenseCreationService.ts:24 - ExpenseCreationResult (used in module)
+\src\services\facade\advancedFeatures\internal\ai\AIFinancialCoach.ts:491 - aiFinancialCoach
+\src\services\facade\advancedFeatures\internal\ai\confirmationCore.ts:35 - ConfirmationAction (used in module)
+\src\services\facade\advancedFeatures\internal\ai\confirmationCore.ts:44 - ConfirmationHistory (used in module)
+\src\services\facade\advancedFeatures\internal\ai\confirmationCore.ts:52 - AIConfirmationSystem (used in module)
+\src\services\facade\advancedFeatures\internal\ai\guardrails.ts:81 - sanitizeInput (used in module)
+\src\services\facade\advancedFeatures\internal\ai\intentRouter.ts:7 - getSuggestionsForContext
+\src\services\facade\advancedFeatures\internal\ai\SafeAIService.ts:2465 - safeAIService
+\src\services\facade\advancedFeatures\internal\ai\telemetryCore.ts:52 - IntentTelemetry (used in module)
+\src\services\facade\advancedFeatures\internal\analytics\EnhancedFinancialInsightsService.ts:715 - enhancedFinancialInsightsService
+\src\services\facade\advancedFeatures\internal\analytics\SpendingPatternAnalyzer.ts:54 - SpendingInsight
+\src\services\facade\advancedFeatures\internal\notifications\achievementSystem.ts:7 - Achievement (used in module)
+\src\services\facade\advancedFeatures\internal\notifications\achievementSystem.ts:16 - AchievementRequirement (used in module)
+\src\services\facade\advancedFeatures\internal\notifications\achievementSystem.ts:24 - AchievementSystem (used in module)
+\src\services\facade\advancedFeatures\internal\notifications\achievementSystem.ts:308 - achievementSystem
+\src\services\facade\advancedFeatures\internal\receipt\ImageQualityChecker.ts:15 - QualityIssue (used in module)
+\src\services\facade\advancedFeatures\internal\receipt\LayoutSegmentationService.ts:16 - SegmentationResult (used in module)
+\src\services\facade\advancedFeatures\internal\receipt\ReceiptImageUploadService.ts:245 - createReceiptImageUploadService
+\src\services\facade\advancedFeatures\internal\receipt\ReceiptImageUploadService.ts:254 - getReceiptImageUploadService (used in module)
+\src\services\facade\advancedFeatures\internal\receipt\ReceiptImageUploadService.ts:40 - ReceiptImageUploadService (used in module)
+\src\services\facade\advancedFeatures\internal\receipt\unifiedReceiptCore.ts:39 - UnifiedReceiptAnalysisService (used in module)
+\src\services\facade\advancedFeatures\internal\reliability\dependencyScoreService.ts:3 - DependencyScoreService
+\src\services\facade\advancedFeatures\internal\reliability\ReliabilityService.ts:18 - ReliabilityScore
+\src\services\facade\advancedFeatures\internal\reliability\ReliabilityService.ts:19 - TrustMetrics
+\src\services\facade\advancedFeatures\internal\reliability\ReliabilityService.ts:20 - RoommateReliabilityScore
+\src\services\facade\advancedFeatures\internal\reliability\ReliabilityService.ts:22 - ReliabilityService (used in module)
+\src\services\facade\advancedFeatures\internal\reliability\ReliabilityService.ts:99 - reliabilityService
+\src\services\facade\advancedFeatures\internal\reliability\ReliabilityService.ts:106 - roommateReliabilityScoringService
+\src\services\facade\advancedFeatures\internal\reliability\ReliabilityService.ts:107 - enhancedTrustMetricsService
+\src\services\facade\advancedFeatures\internal\reliability\ReliabilityService.ts:108 - enhancedReputationService (used in module)
+\src\services\facade\advancedFeatures\internal\utilities\backgroundTaskCore.ts:133 - registerFinanceMaintenanceAsync (used in module)
+\src\services\facade\advancedFeatures\internal\utilities\backgroundTaskCore.ts:220 - unregisterFinanceMaintenanceAsync (used in module)
+\src\services\facade\advancedFeatures\internal\utilities\backgroundTaskCore.ts:242 - financeBackgroundTasks
+\src\services\facade\advancedFeatures\internal\utilities\formValidationService.ts:9 - ValidationRule (used in module)
+\src\services\facade\advancedFeatures\internal\utilities\formValidationService.ts:19 - ValidationResult (used in module)
+\src\services\facade\advancedFeatures\internal\utilities\formValidationService.ts:25 - FieldValidationResult (used in module)
+\src\services\facade\advancedFeatures\internal\utilities\offlineCore.ts:7 - OfflineAction (used in module)
+\src\services\facade\advancedFeatures\internal\utilities\offlineCore.ts:18 - SyncStatus (used in module)
+\src\services\facade\advancedFeatures\internal\utilities\offlineCore.ts:390 - default
+\src\services\facade\profile\internal\auth\authService.ts:83 - AuthStateListener (used in module)
+\src\services\facade\profile\internal\auth\sessionManagementService.ts:50 - SessionActivity
+\src\services\facade\profile\internal\auth\sessionManagementService.ts:59 - SessionSecurityEvent
+\src\services\facade\profile\internal\auth\twoFactorAuthService.ts:31 - TwoFactorVerification (used in module)
+\src\services\facade\rideshare\internal\gps\gpsTrackingCore.ts:77 - getDefaultConfig (used in module)
+\src\services\facade\rideshare\internal\gps\gpsTrackingCore.ts:13 - RouteSegment (used in module)
+\src\services\facade\advancedFeatures\internal\analytics\cache\CacheService.ts:29 - CacheEntry (used in module)
+\src\services\facade\advancedFeatures\internal\analytics\cache\CacheService.ts:38 - CacheConfig (used in module)
+\src\services\facade\advancedFeatures\internal\analytics\cache\CacheService.ts:45 - CacheStats (used in module)
+\src\services\facade\advancedFeatures\internal\analytics\cache\CacheService.ts:54 - CacheInvalidationEvent (used in module)
+\src\services\facade\advancedFeatures\internal\analytics\cache\CacheService.ts:66 - CacheInvalidationOptions (used in module)
+\src\services\facade\advancedFeatures\internal\analytics\cache\CacheService.ts:588 - default
+\src\services\facade\advancedFeatures\internal\analytics\cache\insightsCacheService.ts:35 - InsightsCacheService (used in module)
+\src\services\facade\advancedFeatures\internal\analytics\cache\insightsCacheService.ts:372 - default
+\src\services\facade\advancedFeatures\internal\analytics\telemetry\index.ts:22 - initializeAnalytics
+\src\services\facade\advancedFeatures\internal\analytics\telemetry\index.ts:27 - trackEvent (used in module)
+\src\services\facade\advancedFeatures\internal\analytics\telemetry\index.ts:60 - trackScreenView
+\src\services\facade\advancedFeatures\internal\analytics\telemetry\index.ts:80 - trackExpenseCreated
+\src\services\facade\advancedFeatures\internal\analytics\telemetry\index.ts:110 - trackFeatureUsage
+\src\services\facade\advancedFeatures\internal\analytics\telemetry\index.ts:134 - trackError
+\src\services\facade\advancedFeatures\internal\analytics\telemetry\index.ts:157 - endAnalyticsSession
+\src\services\facade\advancedFeatures\internal\analytics\telemetry\index.ts:161 - flushAnalyticsQueue
+\src\services\facade\advancedFeatures\internal\analytics\telemetry\index.ts:166 - getAnalyticsReport (used in module)
+\src\services\facade\advancedFeatures\internal\analytics\telemetry\index.ts:167 - exportAnalyticsData (used in module)
+\src\services\facade\advancedFeatures\internal\analytics\telemetry\index.ts:168 - cleanAnalyticsData (used in module)
+\src\services\facade\advancedFeatures\internal\analytics\telemetry\index.ts:169 - getUserSpendingPatterns (used in module)
+\src\services\facade\advancedFeatures\internal\analytics\telemetry\index.ts:170 - getUserEngagementMetrics (used in module)
+\src\services\facade\advancedFeatures\internal\analytics\telemetry\index.ts:171 - getFinancialInsights (used in module)
+\src\services\facade\advancedFeatures\internal\analytics\telemetry\index.ts:172 - getAnalyticsTelemetrySnapshot (used in module)
+\src\services\facade\advancedFeatures\internal\analytics\telemetry\index.ts:173 - subscribeToAnalyticsTelemetry (used in module)
+\src\services\facade\advancedFeatures\internal\analytics\telemetry\index.ts:176 - getSessionsMap
+\src\services\facade\advancedFeatures\internal\analytics\telemetry\types.ts:71 - generateEventId (used in module)
+\src\services\facade\advancedFeatures\internal\receipt\providers\backgroundHealthWorker.ts:7 - startProviderHealthWorker
+\src\services\facade\advancedFeatures\internal\receipt\providers\backgroundHealthWorker.ts:3 - ProviderHealthWorkerOptions (used in module)
+\src\services\facade\advancedFeatures\internal\receipt\providers\IOCRProvider.ts:20 - OCRTable (used in module)
+\src\services\facade\advancedFeatures\internal\receipt\providers\IOCRProvider.ts:109 - IOCRProviderFactory
+\src\services\facade\advancedFeatures\internal\receipt\providers\OCRUsageTracker.ts:24 - UsageStats (used in module)
+\src\services\facade\advancedFeatures\internal\receipt\providers\OCRUsageTracker.ts:34 - QuotaCheck (used in module)
+\src\services\facade\advancedFeatures\internal\receipt\providers\OCRUsageTracker.ts:46 - OCRUsageTracker (used in module)
+\src\services\facade\advancedFeatures\internal\receipt\providers\orchestrator.ts:190 - getOCRProviderHealth
+\src\services\facade\advancedFeatures\internal\receipt\providers\orchestrator.ts:194 - subscribeToOCRMonitoring
+\src\services\facade\advancedFeatures\internal\receipt\providers\orchestrator.ts:198 - updateOCROrchestratorConfig
+\src\services\facade\advancedFeatures\internal\receipt\providers\orchestrator.ts:206 - getOCROrchestratorConfig
+\src\services\facade\advancedFeatures\internal\receipt\providers\orchestrator.ts:210 - disposeOCRProviders
+\src\services\facade\advancedFeatures\internal\receipt\providers\orchestrator.ts:39 - RunOCROptions (used in module)
+\src\services\facade\advancedFeatures\internal\receipt\providers\providerRegistry.ts:66 - listEnabledProviders
+\src\services\facade\advancedFeatures\internal\receipt\validation\ValidationEngine.ts:17 - ValidationIssue (used in module)
+\src\services\facade\advancedFeatures\internal\receipt\validation\ValidationEngine.ts:26 - ValidationResult (used in module)
+\src\services\facade\advancedFeatures\internal\utilities\media\ChatAttachmentService.ts:43 - ChatAttachmentService (used in module)
+\src\services\facade\advancedFeatures\internal\utilities\media\ImageOptimizationService.ts:22 - ImageCache (used in module)
+\src\services\facade\advancedFeatures\internal\utilities\media\ImageOptimizationService.ts:26 - ImageOptimizationService (used in module)
+\src\services\facade\advancedFeatures\internal\utilities\media\reportingService.ts:389 - ReportingService (used in module)
+\src\services\facade\advancedFeatures\internal\receipt\parsing\llm\ILLMProvider.ts:8 - LLMMessage (used in module)
+\src\services\facade\advancedFeatures\internal\receipt\parsing\llm\LLMSemanticParser.ts:15 - ParsedReceiptField (used in module)

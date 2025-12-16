@@ -1,9 +1,10 @@
 import React from 'react';
 import { View, ScrollView } from 'react-native';
-import { useUserStore } from '../state/useUserStore';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useProfileStore } from '../state/stores/useProfileStore';
 import { useUIStore } from '../state/useUIStore';
 import { cn } from '../utils/cn';
-import TopBar, { HomeTopBar, ScreenTopBar, ModalTopBar } from './TopBar';
+import TopBar from './TopBar';
 import InlineBanner from './InlineBanner';
 import ConfirmModal from './ConfirmModal';
 
@@ -30,9 +31,10 @@ export default function ScreenLayout({
   backgroundColor,
   contentPadding = true
 }: ScreenLayoutProps) {
-  const { settings } = useUserStore();
+  const { settings } = useProfileStore();
   const isDark = settings.theme === 'dark';
   const { banner, hideBanner, confirm, hideConfirm, setConfirmLoading } = useUIStore();
+  const insets = useSafeAreaInsets();
 
   const defaultBgColor = isDark ? '#111827' : '#F3F4F6';
   const bgColor = backgroundColor || defaultBgColor;
@@ -40,16 +42,7 @@ export default function ScreenLayout({
   const renderTopBar = () => {
     if (!showTopBar) return null;
 
-    switch (variant) {
-      case 'home':
-        return <HomeTopBar subtitle={subtitle} {...topBarProps} />;
-      case 'screen':
-        return <ScreenTopBar title={title} subtitle={subtitle} {...topBarProps} />;
-      case 'modal':
-        return <ModalTopBar title={title} {...topBarProps} />;
-      default:
-        return <TopBar {...topBarProps} />;
-    }
+    return <TopBar variant={variant} title={title} subtitle={subtitle} {...topBarProps} />;
   };
 
   const contentStyle = cn(
@@ -78,12 +71,12 @@ export default function ScreenLayout({
         <ScrollView 
           className={contentStyle}
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ paddingBottom: 20 }}
+          contentContainerStyle={{ paddingBottom: Math.max(32, (insets?.bottom || 0) + 24) }}
         >
           {children}
         </ScrollView>
       ) : (
-        <View className={contentStyle}>
+        <View className={contentStyle} style={{ paddingBottom: Math.max(32, (insets?.bottom || 0) + 24) }}>
           {children}
         </View>
       )}

@@ -1,0 +1,17 @@
+# Signup Flow E2E Test
+# Tests: Signup → Onboarding → First Screen
+
+appId: com.expensetracker.app
+---
+- launchApp
+- assertVisible: "Sign Up" # Adjust based on actual UI text
+- tapOn: "Sign Up"
+- inputText: "test@example.com"
+- tapOn: "Email" # Adjust based on actual field label
+- inputText: "TestPassword123!"
+- tapOn: "Password" # Adjust based on actual field label
+- tapOn: "Create Account" # Adjust based on actual button text
+- assertVisible: "Welcome" # Adjust based on onboarding screen
+- tapOn: "Continue" # Adjust based on onboarding flow
+- assertVisible: "Dashboard" # Adjust based on main screen
+

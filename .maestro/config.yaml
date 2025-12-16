@@ -1,0 +1,11 @@
+# Maestro Configuration
+# Documentation: https://maestro.mobile.dev/
+
+appId: ${APP_ID}
+name: Finora E2E Tests
+
+# Test environment variables
+env:
+  TEST_USER_EMAIL: "test@finora.app"
+  TEST_USER_PASSWORD: "TestPassword123!"
+  TEST_USER_PHONE: "+1234567890"

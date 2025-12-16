@@ -1,234 +1,323 @@
 import React, { useState } from 'react';
-import { View, Text, Pressable, Alert, ScrollView } from 'react-native';
+import { View, Text, Pressable, Alert, ScrollView, Switch } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import AppIcon from '../components/AppIcon';
 import { useTheme } from '../context/ThemeContext';
 import Animated, { FadeInUp } from 'react-native-reanimated';
+import { LinearGradient } from 'expo-linear-gradient';
+import TopBar from '../components/TopBar';
+import { BoldActionButton, BoldMetricCard } from '../components/UIComponents';
+import { useNavigation } from '@react-navigation/native';
 
 export default function SecuritySettingsScreen() {
   const { colors, isDark } = useTheme();
   const insets = useSafeAreaInsets();
+  const navigation = useNavigation();
   const [twoFA, setTwoFA] = useState(true);
   const [biometricAuth, setBiometricAuth] = useState(false);
   const [loginNotifications, setLoginNotifications] = useState(true);
+  
+  // Collapsible sections state
+  const [expandedSections, setExpandedSections] = useState({
+    authentication: true,
+    sessions: true,
+    privacy: true,
+    data: true
+  });
+
+  const toggleSection = (section: keyof typeof expandedSections) => {
+    setExpandedSections(prev => ({
+      ...prev,
+      [section]: !prev[section]
+    }));
+  };
   
   const sessions = [
     { 
       id: 'this', 
       device: 'This device', 
       lastActive: 'Just now',
-      icon: 'phone-portrait' as keyof typeof Ionicons.glyphMap,
+      icon: 'phone-portrait' as any,
       isCurrent: true
     }, 
     { 
       id: 'other', 
       device: 'Pixel 7', 
       lastActive: '2 days ago',
-      icon: 'phone-portrait' as keyof typeof Ionicons.glyphMap,
+      icon: 'phone-portrait' as any,
       isCurrent: false
     }
   ];
 
-  const SecuritySection = ({ 
+  const CollapsibleSectionHeader = ({
     title, 
+    subtitle,
     icon, 
-    children, 
-    color = colors.primary 
-  }: {
-    title: string;
-    icon: keyof typeof Ionicons.glyphMap;
-    children: React.ReactNode;
-    color?: string;
-  }) => (
-    <Animated.View 
-      entering={FadeInUp}
-      className="mb-4"
-      style={{ backgroundColor: colors.surface, borderRadius: 16 }}
-    >
-      <View className="p-4 flex-row items-center">
-        <View 
-          className="w-10 h-10 rounded-full items-center justify-center mr-3"
-          style={{ backgroundColor: color + '20' }}
-        >
-          <Ionicons name={icon} size={20} color={color} />
-        </View>
-        <Text className="text-lg font-semibold" style={{ color: colors.textPrimary }}>
-          {title}
-        </Text>
-      </View>
-      
-      <View className="px-4 pb-4">
-        {children}
-      </View>
-    </Animated.View>
-  );
-
-  const SecurityItem = ({ 
-    title, 
-    description, 
-    value, 
+    isExpanded,
     onToggle,
-    onPress,
-    type = 'toggle',
-    icon,
-    iconColor = colors.primary
+    color = colors.primary,
+    style
   }: {
     title: string;
-    description?: string;
-    value?: boolean;
-    onToggle?: (value: boolean) => void;
-    onPress?: () => void;
-    type?: 'toggle' | 'button';
-    icon?: keyof typeof Ionicons.glyphMap;
-    iconColor?: string;
+    subtitle: string;
+    icon: string;
+    isExpanded: boolean;
+    onToggle: () => void;
+    color?: string;
+    style?: object;
   }) => (
-    <Pressable
-      onPress={onPress || (onToggle ? () => onToggle(!value) : undefined)}
-      className="flex-row items-center justify-between py-3 border-b border-gray-200 dark:border-gray-700"
-      style={{ borderColor: colors.border }}
-    >
-      <View className="flex-row items-center flex-1">
-        {icon && (
-          <View 
-            className="w-8 h-8 rounded-full items-center justify-center mr-3"
-            style={{ backgroundColor: iconColor + '20' }}
-          >
-            <Ionicons name={icon} size={16} color={iconColor} />
+    <Pressable onPress={onToggle} style={[{ marginBottom: 16 }, style]}>
+    <View style={{ 
+      flexDirection: 'row', 
+      alignItems: 'center', 
+      justifyContent: 'space-between', 
+        padding: 16,
+        backgroundColor: color,
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: color,
+    }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+          <View style={{
+              width: 32, 
+              height: 32, 
+              borderRadius: 16, 
+            backgroundColor: 'rgba(255,255,255,0.2)',
+              alignItems: 'center', 
+              justifyContent: 'center',
+              marginRight: 12,
+          }}>
+            <AppIcon name={icon as any} size={18} color="white" />
           </View>
-        )}
-        <View className="flex-1">
-          <Text className="font-medium" style={{ color: colors.textPrimary }}>
+        <View style={{ flex: 1 }}>
+          <Text style={{ 
+              fontWeight: '600',
+              fontSize: 16,
+              color: 'white'
+          }}>
             {title}
           </Text>
-          {description && (
-            <Text className="text-sm mt-1" style={{ color: colors.textSecondary }}>
-              {description}
+            <Text style={{ 
+              fontSize: 14, 
+              marginTop: 2,
+              color: 'rgba(255,255,255,0.8)'
+            }}>
+              {subtitle}
             </Text>
-          )}
+          </View>
         </View>
-      </View>
-      
-      {type === 'toggle' && onToggle && (
-        <View 
-          className="w-12 h-6 rounded-full items-center justify-center"
-          style={{ 
-            backgroundColor: value ? colors.primary : colors.border,
-            paddingHorizontal: 2
-          }}
-        >
-          <View 
-            className="w-5 h-5 rounded-full"
-            style={{ 
-              backgroundColor: 'white',
-              transform: [{ translateX: value ? 14 : 0 }]
-            }}
-          />
-        </View>
-      )}
-      
-      {type === 'button' && (
-        <Ionicons name="chevron-forward" size={20} color={colors.textSecondary} />
-      )}
+        <AppIcon
+          name={(isExpanded ? 'chevron-up' : 'chevron-down') as any}
+          size={20}
+          color="white"
+        />
+    </View>
     </Pressable>
   );
 
   return (
     <View style={{ 
       flex: 1, 
-      backgroundColor: colors.background,
-      paddingTop: insets.top 
+      backgroundColor: colors.background
     }}>
-      {/* Header */}
-      <View className="flex-row items-center px-6 py-4">
-        <Pressable 
-          onPress={() => {/* navigation.goBack() */}} 
-          className="mr-4 p-2 rounded-full"
-          style={{ backgroundColor: colors.surface }}
-        >
-          <Ionicons name="arrow-back" size={24} color={colors.textPrimary} />
-        </Pressable>
-        <View className="flex-1">
-          <Text className="text-2xl font-bold" style={{ color: colors.textPrimary }}>
-            Security
-          </Text>
-          <Text className="text-sm mt-1" style={{ color: colors.textSecondary }}>
-            Protect your account and data
-          </Text>
-        </View>
-      </View>
+      {/* Unified TopBar */}
+      <TopBar
+        variant="screen"
+        title="Security"
+        subtitle="Protect your account and data"
+      />
 
       <ScrollView 
-        className="flex-1 px-6" 
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingBottom: 100, paddingHorizontal: 16 }}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 100 }}
       >
-        {/* Authentication */}
-        <SecuritySection
+        {/* Authentication Section */}
+        <Animated.View entering={FadeInUp} style={{ marginTop: 24 }}>
+          <CollapsibleSectionHeader
           title="Authentication"
+            subtitle="Secure your account with additional verification"
           icon="shield-checkmark"
-          color={colors.success}
-        >
-          <SecurityItem
-            title="Two-Factor Authentication"
-            description="Add an extra layer of security to your account"
-            value={twoFA}
-            onToggle={setTwoFA}
-            type="toggle"
-            icon="key"
-            iconColor={colors.success}
+            isExpanded={expandedSections.authentication}
+            onToggle={() => toggleSection('authentication')}
+            color="#10B981"
           />
           
-          <SecurityItem
-            title="Biometric Authentication"
-            description="Use fingerprint or face ID to sign in"
-            value={biometricAuth}
-            onToggle={setBiometricAuth}
-            type="toggle"
-            icon="finger-print"
-            iconColor={colors.success}
-          />
-          
-          <SecurityItem
-            title="Login Notifications"
-            description="Get notified of new sign-ins to your account"
-            value={loginNotifications}
-            onToggle={setLoginNotifications}
-            type="toggle"
-            icon="notifications"
-            iconColor={colors.success}
-          />
-        </SecuritySection>
-
-        {/* Active Sessions */}
-        <SecuritySection
-          title="Active Sessions"
-          icon="phone-portrait"
-          color={colors.secondary}
-        >
-          {sessions.map((session, index) => (
-            <View key={session.id} className="flex-row items-center justify-between py-3 border-b border-gray-200 dark:border-gray-700" style={{ borderColor: colors.border }}>
-              <View className="flex-row items-center flex-1">
-                <View 
-                  className="w-8 h-8 rounded-full items-center justify-center mr-3"
-                  style={{ backgroundColor: colors.secondary + '20' }}
+          {expandedSections.authentication && (
+            <View style={{
+              backgroundColor: colors.surface,
+              borderRadius: 16,
+              marginHorizontal: 16,
+              padding: 16,
+            }}>
+              {[
+                {
+                  title: "Two-Factor Authentication",
+                  subtitle: "Add an extra layer of security to your account",
+                  value: twoFA,
+                  onToggle: setTwoFA,
+                  type: "switch" as const,
+                  icon: 'key' as any,
+                  color: "#10B981"
+                },
+                {
+                  title: "Biometric Authentication",
+                  subtitle: "Use fingerprint or face ID to sign in",
+                  value: biometricAuth,
+                  onToggle: setBiometricAuth,
+                  type: "switch" as const,
+                  icon: 'finger-print' as any,
+                  color: "#10B981"
+                },
+                {
+                  title: "Login Notifications",
+                  subtitle: "Get notified of new sign-ins to your account",
+                  value: loginNotifications,
+                  onToggle: setLoginNotifications,
+                  type: "switch" as const,
+                  icon: 'notifications' as any,
+                  color: "#10B981"
+                }
+              ].map((item, index, array) => (
+                <Pressable
+                  key={item.title}
+                  style={({ pressed }) => ({
+                    backgroundColor: pressed ? colors.ripple : 'transparent',
+                  })}
+                  onPress={() => item.onToggle(!item.value)}
                 >
-                  <Ionicons name={session.icon} size={16} color={colors.secondary} />
+                  <View style={[
+                    {
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      paddingVertical: 12,
+                    },
+                    index < array.length - 1 && {
+                      borderBottomWidth: 1,
+                      borderBottomColor: colors.border,
+                    }
+                  ]}>
+                  <View style={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: 20,
+                    backgroundColor: colors.surfaceVariant,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginRight: 12,
+                  }}>
+                    <AppIcon name={item.icon as any} size={18} color={item.color} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{
+                      fontSize: 14,
+                      fontWeight: '600',
+                      color: colors.textPrimary
+                    }}>
+                      {item.title}
+                    </Text>
+                    <Text style={{
+                      fontSize: 12,
+                      color: colors.textSecondary,
+                      marginTop: 2
+                    }}>
+                      {item.subtitle}
+                    </Text>
+                  </View>
+                  {item.type === 'switch' && (
+                    <Switch
+                      value={item.value}
+                      onValueChange={item.onToggle}
+                      trackColor={{ false: colors.border, true: item.color + '40' }}
+                      thumbColor={item.value ? item.color : colors.textTertiary}
+                    />
+                  )}
+                  </View>
+                </Pressable>
+              ))}
+            </View>
+          )}
+        </Animated.View>
+
+        {/* Active Sessions Section */}
+        <Animated.View entering={FadeInUp} style={{ marginTop: 24 }}>
+          <CollapsibleSectionHeader
+            title="Active Sessions"
+            subtitle="Manage your active device sessions"
+            icon="phone-portrait"
+            isExpanded={expandedSections.sessions}
+            onToggle={() => toggleSection('sessions')}
+            color="#3B82F6"
+          />
+          
+          {expandedSections.sessions && (
+            <View style={{
+              backgroundColor: colors.surface,
+              borderRadius: 16,
+              marginHorizontal: 16,
+              padding: 16,
+            }}>
+          {sessions.map((session, index) => (
+                <View
+                  key={session.id}
+                  style={[
+                    {
+              flexDirection: 'row', 
+              alignItems: 'center', 
+              paddingVertical: 12, 
+                    },
+                    index < sessions.length - 1 && {
+              borderBottomWidth: 1, 
+                      borderBottomColor: colors.border,
+                    }
+                  ]}
+                >
+                  <View style={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: 20,
+                    backgroundColor: colors.surfaceVariant,
+                    alignItems: 'center', 
+                    justifyContent: 'center',
+                    marginRight: 12,
+                  }}>
+                    <AppIcon name={session.icon as any} size={18} color="#3B82F6" />
                 </View>
-                <View className="flex-1">
-                  <Text className="font-medium" style={{ color: colors.textPrimary }}>
+                <View style={{ flex: 1 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <Text style={{ 
+                        fontSize: 14,
+                        fontWeight: '600',
+                    color: colors.textPrimary 
+                  }}>
                     {session.device}
+                      </Text>
                     {session.isCurrent && (
-                      <Text className="text-xs ml-2 px-2 py-1 rounded-full" style={{ backgroundColor: colors.primary + '20', color: colors.primary }}>
+                        <View style={{
+                        marginLeft: 8, 
+                        paddingHorizontal: 8, 
+                          paddingVertical: 2,
+                        borderRadius: 12,
+                          backgroundColor: '#3B82F6' + '20',
+                        }}>
+                          <Text style={{
+                            fontSize: 10,
+                            fontWeight: '500',
+                            color: '#3B82F6'
+                      }}>
                         Current
                       </Text>
+                        </View>
                     )}
-                  </Text>
-                  <Text className="text-sm mt-1" style={{ color: colors.textSecondary }}>
+                    </View>
+                  <Text style={{ 
+                      fontSize: 12,
+                      color: colors.textSecondary,
+                      marginTop: 2
+                  }}>
                     Last active: {session.lastActive}
                   </Text>
                 </View>
-              </View>
-              
               {!session.isCurrent && (
                 <Pressable
                   onPress={() => Alert.alert(
@@ -243,51 +332,210 @@ export default function SecuritySettingsScreen() {
                       }
                     ]
                   )}
-                  className="px-3 py-1 rounded-full"
-                  style={{ backgroundColor: colors.error + '20' }}
+                  style={{ 
+                    paddingHorizontal: 12, 
+                        paddingVertical: 6, 
+                    borderRadius: 12,
+                    backgroundColor: colors.error + '20' 
+                  }}
                 >
-                  <Text className="text-xs font-medium" style={{ color: colors.error }}>
+                  <Text style={{ 
+                    fontSize: 12, 
+                    fontWeight: '500', 
+                    color: colors.error 
+                  }}>
                     Sign out
                   </Text>
                 </Pressable>
               )}
             </View>
           ))}
-        </SecuritySection>
+            </View>
+          )}
+        </Animated.View>
 
-        {/* Security Options */}
-        <SecuritySection
+        {/* Security Options Section */}
+        <Animated.View entering={FadeInUp} style={{ marginTop: 24 }}>
+          <CollapsibleSectionHeader
           title="Security Options"
+            subtitle="Additional security settings and preferences"
           icon="settings"
-          color={colors.accent}
-        >
-          <SecurityItem
-            title="Change Password"
-            description="Update your account password"
-            type="button"
-            icon="key-outline"
-            iconColor={colors.accent}
+            isExpanded={expandedSections.privacy}
+            onToggle={() => toggleSection('privacy')}
+            color="#F59E0B"
           />
           
-          <SecurityItem
-            title="Security Questions"
-            description="Set up security questions for account recovery"
-            type="button"
-            icon="help-circle-outline"
-            iconColor={colors.accent}
+          {expandedSections.privacy && (
+            <View style={{
+              backgroundColor: colors.surface,
+              borderRadius: 16,
+              marginHorizontal: 16,
+              padding: 16,
+            }}>
+              {[
+                {
+                  title: "Change Password",
+                  subtitle: "Update your account password",
+                  type: "button" as const,
+                  icon: 'key-outline' as any,
+                  color: "#F59E0B"
+                },
+                {
+                  title: "Security Questions",
+                  subtitle: "Set up security questions for account recovery",
+                  type: "button" as const,
+                  icon: 'help-circle-outline' as any,
+                  color: "#F59E0B"
+                },
+                {
+                  title: "Trusted Devices",
+                  subtitle: "Manage devices that can access your account",
+                  type: "button" as const,
+                  icon: 'phone-portrait-outline' as any,
+                  color: "#F59E0B"
+                }
+              ].map((item, index, array) => (
+                <Pressable
+                  key={item.title}
+                  style={({ pressed }) => ({
+                    backgroundColor: pressed ? colors.ripple : 'transparent',
+                  })}
+                  onPress={() => Alert.alert('Coming Soon', `${item.title} feature will be available soon.`)}
+                >
+                  <View style={[
+                    {
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      paddingVertical: 12,
+                    },
+                    index < array.length - 1 && {
+                      borderBottomWidth: 1,
+                      borderBottomColor: colors.border,
+                    }
+                  ]}>
+                  <View style={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: 20,
+                    backgroundColor: colors.surfaceVariant,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginRight: 12,
+                  }}>
+                    <AppIcon name={item.icon as any} size={18} color={item.color} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{
+                      fontSize: 14,
+                      fontWeight: '600',
+                      color: colors.textPrimary
+                    }}>
+                      {item.title}
+                    </Text>
+                    <Text style={{
+                      fontSize: 12,
+                      color: colors.textSecondary,
+                      marginTop: 2
+                    }}>
+                      {item.subtitle}
+                    </Text>
+                  </View>
+                  <AppIcon name={'chevron-forward' as any} size={16} color={colors.textTertiary} />
+                  </View>
+                </Pressable>
+              ))}
+            </View>
+          )}
+        </Animated.View>
+
+        {/* Data & Privacy Section */}
+        <Animated.View entering={FadeInUp} style={{ marginTop: 24 }}>
+          <CollapsibleSectionHeader
+            title="Data & Privacy"
+            subtitle="Control your data and privacy settings"
+            icon="shield-outline"
+            isExpanded={expandedSections.data}
+            onToggle={() => toggleSection('data')}
+            color="#EF4444"
           />
           
-          <SecurityItem
-            title="Trusted Devices"
-            description="Manage devices that can access your account"
-            type="button"
-            icon="phone-portrait-outline"
-            iconColor={colors.accent}
-          />
-        </SecuritySection>
+          {expandedSections.data && (
+            <View style={{
+              backgroundColor: colors.surface,
+              borderRadius: 16,
+              marginHorizontal: 16,
+              padding: 16,
+            }}>
+              {[
+                {
+                  title: "Download My Data",
+                  subtitle: "Export all your data in a portable format",
+                  type: "button" as const,
+                  icon: 'download-outline' as any,
+                  color: "#EF4444"
+                },
+                {
+                  title: "Delete Account",
+                  subtitle: "Permanently delete your account and all data",
+                  type: "button" as const,
+                  icon: 'trash-outline' as any,
+                  color: colors.error,
+                  isDestructive: true
+                }
+              ].map((item, index, array) => (
+                <Pressable
+                  key={item.title}
+                  style={({ pressed }) => ({
+                    backgroundColor: pressed ? colors.ripple : 'transparent',
+                  })}
+                  onPress={() => Alert.alert('Coming Soon', `${item.title} feature will be available soon.`)}
+                >
+                  <View style={[
+                    {
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      paddingVertical: 12,
+                    },
+                    index < array.length - 1 && {
+                      borderBottomWidth: 1,
+                      borderBottomColor: colors.border,
+                    }
+                  ]}>
+                  <View style={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: 20,
+                    backgroundColor: colors.surfaceVariant,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginRight: 12,
+                  }}>
+                    <AppIcon name={item.icon as any} size={18} color={item.color} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{
+                      fontSize: 14,
+                      fontWeight: '600',
+                      color: item.isDestructive ? colors.error : colors.textPrimary
+                    }}>
+                      {item.title}
+                    </Text>
+                    <Text style={{
+                      fontSize: 12,
+                      color: colors.textSecondary,
+                      marginTop: 2
+                    }}>
+                      {item.subtitle}
+                    </Text>
+                  </View>
+                  <AppIcon name={'chevron-forward' as any} size={16} color={colors.textTertiary} />
+                  </View>
+                </Pressable>
+              ))}
+            </View>
+          )}
+        </Animated.View>
       </ScrollView>
     </View>
   );
 }
-
-

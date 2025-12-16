@@ -1,1129 +1,1072 @@
-import React, { useState, useEffect, useCallback } from "react";
+/**
+ * ✅ REFACTORED: Enhanced Community Screen
+ * 
+ * This is a modular version of the community screen that breaks down
+ * the large monolithic component into smaller, focused modules.
+ */
+
+import React, { useState, useEffect, memo, useMemo, useCallback, useRef } from "react";
 import {
   View,
   Text,
-  ScrollView,
   TouchableOpacity,
   FlatList,
-  Image,
-  Alert,
   RefreshControl,
   StyleSheet,
-  Dimensions,
   TextInput,
-  Modal,
-  KeyboardAvoidingView,
-  Platform,
-  Share,
   Pressable,
+  Modal,
+  Alert,
+  Animated as RNAnimated,
 } from "react-native";
-import * as ImagePicker from "expo-image-picker";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useNavigation } from "@react-navigation/native";
-import { useUserStore } from "../state/useUserStore";
+import { useNavigation, useRoute } from "@react-navigation/native";
+import Animated, {
+  useSharedValue,
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  withTiming,
+  interpolate,
+  runOnJS,
+} from "react-native-reanimated";
+import { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import { LinearGradient } from "expo-linear-gradient";
+import { useNavigationChromeStore } from "../state/useNavigationChromeStore";
+
+// Import modular components
+import { useCommunityDataManager } from './community/CommunityDataManager';
+import { useCommunityActions } from './community/CommunityActions';
+import { renderCategoryTabs, COMMUNITY_CATEGORIES } from './community/CommunityUIComponents';
+import { InstagramStyleFeedCard } from '../components/community/InstagramStyleFeedCard';
+import FeedCardSkeleton from '../components/community/FeedCardSkeleton';
+import EmptyState from '../components/community/EmptyState';
+import CompactLeaderboard from '../components/community/CompactLeaderboard';
+
+// Import existing components
+import TopBar from "../components/TopBar";
+import PurposeDrivenStories from "../components/community/PurposeDrivenStories";
+import QuickPreviewModal from "../components/community/QuickPreviewModal";
+import ShareModal from "../components/community/ShareModal";
+import QuickCommentModal from "../components/community/QuickCommentModal";
+import OwnerActionsModal from "../components/community/OwnerActionsModal";
+
+// Import types and services
+import { RootStackParamList, CommunityPost, MarketplaceItem, RoomListing, RoommateSearch, CommunityEvent } from "../types";
 import { useTheme } from "../context/ThemeContext";
-import {
-  CommunityPost,
-  CommunityMember,
-  CommunityBadge,
-  VibeTag,
-  RoomListing,
-  RoommateSearch,
-  MarketplaceItem,
-  CommunityLeaderboard,
-  ReliabilityScore,
-} from "../types";
-import { UnifiedCommunityService } from "../services/UnifiedCommunityService";
-import { CommunityInsightsService } from "../services/CommunityInsightsService";
-import Animated, { FadeInUp, FadeInDown, SlideInRight } from "react-native-reanimated";
-import { format } from "date-fns";
+import { useProfileStore } from "../state/stores/useProfileStore";
+import { devConsole } from "../utils/consoleCleanup";
+import { getCurrentUserId } from "../utils/authUtils";
+import { selectEngagementState } from "../utils/communityEngagementSelectors";
+import { communityService, type UnifiedFeedItem } from "../services/facade/communityService";
 
-const { width } = Dimensions.get("window");
+type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
-// Enhanced community categories with better organization
-const ENHANCED_CATEGORIES = [
-  { id: "all", label: "All", icon: "grid", color: "#3B82F6", description: "View all community content" },
-  { id: "feed", label: "Feed", icon: "home", color: "#10B981", description: "Community posts and updates" },
-  { id: "marketplace", label: "Marketplace", icon: "bag", color: "#F59E0B", description: "Buy and sell items" },
-  { id: "housing", label: "Housing", icon: "home", color: "#8B5CF6", description: "Room listings and searches" },
-  { id: "roommates", label: "Roommates", icon: "people", color: "#EC4899", description: "Find roommates" },
-  { id: "events", label: "Events", icon: "calendar", color: "#06B6D4", description: "Community events" },
-  { id: "insights", label: "Insights", icon: "analytics", color: "#84CC16", description: "Community analytics" },
-];
+const AnimatedFlatList = Animated.createAnimatedComponent(FlatList);
 
-// Enhanced marketplace categories
-const ENHANCED_MARKETPLACE_CATEGORIES = [
-  { id: "furniture", label: "Furniture", icon: "bed", color: "#10B981", count: 0 },
-  { id: "electronics", label: "Electronics", icon: "laptop", color: "#3B82F6", count: 0 },
-  { id: "kitchen", label: "Kitchen", icon: "restaurant", color: "#F59E0B", count: 0 },
-  { id: "bedding", label: "Bedding", icon: "bed-outline", color: "#8B5CF6", count: 0 },
-  { id: "decor", label: "Decor", icon: "color-palette", color: "#EC4899", count: 0 },
-  { id: "books", label: "Books", icon: "library", color: "#06B6D4", count: 0 },
-  { id: "clothing", label: "Clothing", icon: "shirt", color: "#84CC16", count: 0 },
-  { id: "other", label: "Other", icon: "cube", color: "#6B7280", count: 0 },
-];
+const CONTENT_HORIZONTAL_PADDING = 8;
 
-// Enhanced room types
-const ENHANCED_ROOM_TYPES = [
-  { id: "private", label: "Private Room", icon: "person", description: "Your own space" },
-  { id: "shared", label: "Shared Room", icon: "people", description: "Split with roommate" },
-  { id: "studio", label: "Studio", icon: "home", description: "Self-contained unit" },
-  { id: "apartment", label: "Full Apartment", icon: "business", description: "Complete apartment" },
-  { id: "house", label: "House", icon: "business", description: "Shared house" },
-];
-
-// Enhanced insights sections
-const INSIGHTS_SECTIONS = [
-  { id: "overview", label: "Overview", icon: "stats-chart", color: "#3B82F6" },
-  { id: "spending", label: "Spending", icon: "trending-down", color: "#EF4444" },
-  { id: "savings", label: "Savings", icon: "trending-up", color: "#10B981" },
-  { id: "goals", label: "Goals", icon: "flag", color: "#F59E0B" },
-  { id: "community", label: "Community", icon: "people", color: "#8B5CF6" },
-];
-
-export default function EnhancedCommunityScreen() {
-  const navigation = useNavigation();
-  const insets = useSafeAreaInsets();
+const EnhancedCommunityScreen = memo(function EnhancedCommunityScreen() {
+  const navigation = useNavigation<NavigationProp>();
+  const route = useRoute();
   const { colors, isDark } = useTheme();
-  const { currentUser, settings, users, expenses, budgets, goals } = useUserStore();
+  const insets = useSafeAreaInsets();
+  const { currentUser } = useProfileStore();
+  
+  // ✅ SECURITY: Use getCurrentUserId() helper for consistent, secure user ID retrieval
+  const userId = getCurrentUserId();
 
-  const [refreshing, setRefreshing] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
-  const [selectedCategory, setSelectedCategory] = useState("all");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [showCreateModal, setShowCreateModal] = useState(false);
-  const [createType, setCreateType] = useState<"post" | "marketplace" | "room" | "roommate">("post");
-  const [showFilters, setShowFilters] = useState(false);
-  const [showInsights, setShowInsights] = useState(false);
-
-  // Data states
-  const [communityPosts, setCommunityPosts] = useState<CommunityPost[]>([]);
-  const [roomListings, setRoomListings] = useState<RoomListing[]>([]);
-  const [marketplaceItems, setMarketplaceItems] = useState<MarketplaceItem[]>([]);
-  const [roommateSearches, setRoommateSearches] = useState<RoommateSearch[]>([]);
-  const [communityMembers, setCommunityMembers] = useState<CommunityMember[]>([]);
-  const [communityStats, setCommunityStats] = useState<any>(null);
-  const [communityInsights, setCommunityInsights] = useState<any>(null);
-
-  // Services
-  const communityService = UnifiedCommunityService.getInstance();
-  const insightsService = CommunityInsightsService.getInstance();
-
+  // Log mount only once on initial mount (not on every render)
+  const hasLoggedMountRef = useRef(false);
   useEffect(() => {
-    loadCommunityData();
+    if (!hasLoggedMountRef.current && userId) {
+      devConsole.log('🔍 EnhancedCommunityScreen mounted:', {
+        hasCurrentUser: !!currentUser,
+        currentUserId: currentUser?.id,
+        currentUserName: currentUser?.name,
+        effectiveUserId: userId,
+        hasUserId: !!userId,
+      });
+      hasLoggedMountRef.current = true;
+    }
+  }, [userId, currentUser?.id, currentUser?.name]);
+
+  // Get incoming tab from navigation params
+  const incomingTab = (route.params as { initialTab?: string } | undefined)?.initialTab;
+  const initialTab = !incomingTab || incomingTab === "all" ? "feed" : incomingTab;
+
+  // UI State
+  const [selectedCategory, setSelectedCategory] = useState(initialTab || 'feed');
+  const [searchQuery, setSearchQuery] = useState("");
+  const [sortBy, setSortBy] = useState<'newest' | 'most_liked' | 'trending'>('newest');
+  const [showSortMenu, setShowSortMenu] = useState(false);
+  const [showCreationMenu, setShowCreationMenu] = useState(false);
+  const [showFABPanel, setShowFABPanel] = useState(false);
+  const [showInsightsModal, setShowInsightsModal] = useState(false);
+  const [showOwnerActionsModal, setShowOwnerActionsModal] = useState(false);
+  const [showQuickPreview, setShowQuickPreview] = useState(false);
+  const [showShareModal, setShowShareModal] = useState(false);
+  const [showQuickComment, setShowQuickComment] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [visibleItems, setVisibleItems] = useState<Set<string>>(new Set()); // ✅ PERFORMANCE: Track visible items for lazy loading
+  
+  // Selected item state
+  const [selectedItem, setSelectedItem] = useState<{id: string, type: string, userId: string} | null>(null);
+  const [previewItem, setPreviewItem] = useState<CommunityPost | MarketplaceItem | RoomListing | RoommateSearch | CommunityEvent | null>(null);
+  const [previewType, setPreviewType] = useState<string>('post');
+  const [shareItem, setShareItem] = useState<CommunityPost | MarketplaceItem | RoomListing | RoommateSearch | CommunityEvent | null>(null);
+  const [shareItemType, setShareItemType] = useState<'post' | 'marketplace' | 'room' | 'roommate' | 'event'>('post');
+  
+  // Comment state
+  const [commentItemId, setCommentItemId] = useState('');
+  const [commentItemType, setCommentItemType] = useState('post');
+  const [commentItemTitle, setCommentItemTitle] = useState('');
+  
+  // Removed redundant filter state - filters available in search
+  
+  const updateRouteScroll = useNavigationChromeStore((state) => state.updateRouteScroll);
+  const routeName = route.name;
+  const lastOffsetRef = useRef(0);
+  const directionRef = useRef<'up' | 'down' | 'idle'>('idle');
+
+  const handleOpenSearch = useCallback(() => {
+    navigation.navigate("CommunitySearch" as any);
+  }, [navigation]);
+
+  const handleJoinCommunity = useCallback(
+    () => {
+      Alert.alert("Join Community", "This feature is not yet implemented.");
+    },
+    []
+  );
+
+  // Animation state
+  const slideAnim = useState(new RNAnimated.Value(0))[0];
+  const rotateAnim = useState(new RNAnimated.Value(0))[0];
+  const collapseProgress = useSharedValue(0);
+  const [storiesCollapsed, setStoriesCollapsed] = useState(false);
+
+  const storyRailAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateY: interpolate(collapseProgress.value, [0, 1], [0, -12]) },
+      { scale: interpolate(collapseProgress.value, [0, 1], [1, 0.94]) },
+    ],
+    opacity: interpolate(collapseProgress.value, [0, 1], [1, 0.92]),
+  }));
+
+  const tabsAnimatedStyle = useAnimatedStyle(() => ({
+    marginTop: interpolate(collapseProgress.value, [0, 1], [12, 6]),
+    transform: [{ translateY: interpolate(collapseProgress.value, [0, 1], [0, -8]) }],
+    opacity: interpolate(collapseProgress.value, [0, 1], [1, 0.95]),
+  }));
+
+  // Use modular data manager
+  const {
+    communityPosts,
+    marketplaceItems,
+    roomListings,
+    roommateSearches,
+    communityEvents,
+    isLoading,
+    refreshing,
+    error: dataError,
+    communityStats,
+    stories, // Real story data
+    markStoryViewed,
+    markPostViewed,
+    loadCommunityData,
+    handleRefresh,
+    getUserBudgetForCategory,
+    postViews,
+    storyWindowMs,
+  } = useCommunityDataManager();
+  
+  // Use dataError from data manager, or local error state
+  const displayError = error || dataError;
+  
+  // ✅ PERFORMANCE: Use FeedAssemblyService to extract feed assembly logic
+  const unifiedFeedData = React.useMemo(() => {
+    const result = communityService.feed.assembleLocal(
+      {
+        communityPosts,
+        marketplaceItems,
+        roomListings,
+        roommateSearches,
+        communityEvents,
+      },
+      {
+        postViews,
+        storyWindowMs,
+        userId,
+      }
+    );
+    return result.items;
+  }, [communityPosts, marketplaceItems, roomListings, roommateSearches, communityEvents, postViews, storyWindowMs, userId]);
+  
+  // ✅ PERFORMANCE: Use FeedAssemblyService for filtering and sorting
+  const filteredFeedData = React.useMemo(() => {
+    // ✅ SAFETY: Ensure unifiedFeedData is always an array
+    const safeUnifiedFeedData = Array.isArray(unifiedFeedData) ? unifiedFeedData : [];
+    const filtered = communityService.feed.filter(safeUnifiedFeedData, selectedCategory, userId);
+    return communityService.feed.sort(filtered, sortBy);
+  }, [unifiedFeedData, selectedCategory, userId, sortBy]);
+  
+  // Use modular actions
+  const actions = useCommunityActions(
+    currentUser,
+    selectedItem,
+    setSelectedItem,
+    setShowOwnerActionsModal,
+    setShowQuickComment,
+    setCommentItemId,
+    setCommentItemType,
+    setCommentItemTitle,
+    setShowShareModal,
+    setShareItem,
+    (type: string) => setShareItemType(type as any)
+  );
+  
+  // Load data on mount - use ref to prevent infinite loops
+  const hasLoadedRef = useRef<string | null>(null); // Track which userId we've loaded for
+  const loadDataRef = useRef(loadCommunityData);
+  loadDataRef.current = loadCommunityData;
+  
+  useEffect(() => {
+    if (!userId) {
+      return;
+    }
+    
+    // Only load if we haven't loaded for this userId yet
+    if (hasLoadedRef.current === userId) {
+      return;
+    }
+    
+    hasLoadedRef.current = userId;
+    loadDataRef.current();
+  }, [userId]); // Only depend on userId, not loadCommunityData
+  
+  // ✅ PERFORMANCE: Mark first few items as visible for immediate loading
+  useEffect(() => {
+    // ✅ SAFETY: Ensure filteredFeedData is an array before accessing length
+    if (Array.isArray(filteredFeedData) && filteredFeedData.length > 0) {
+      // Mark first 5 items as visible immediately for initial render
+      const initialVisible = new Set<string>();
+      filteredFeedData.slice(0, 5).forEach(item => {
+        if (item?.id) {
+          initialVisible.add(item.id);
+        }
+      });
+      // Only update if we have new items
+      setVisibleItems(prev => {
+        const merged = new Set(prev);
+        initialVisible.forEach(id => merged.add(id));
+        // Only update if there are new items
+        if (merged.size > prev.size) {
+          return merged;
+        }
+        return prev;
+      });
+    }
+  }, [filteredFeedData?.length || 0]); // Only depend on length to avoid infinite loops
+  
+  // ✅ MEMORY FIX: Clean up visibleItems Set periodically to prevent memory leaks
+  useEffect(() => {
+    // ✅ SAFETY: Ensure filteredFeedData is an array before accessing
+    if (!Array.isArray(filteredFeedData)) {
+      return;
+    }
+    
+    // Clean up when feed data changes significantly
+    const feedIds = new Set(filteredFeedData.map(item => item.id));
+    
+    setVisibleItems(prev => {
+      const cleaned = new Set<string>();
+      
+      // Keep only items that are still in the filtered feed
+      prev.forEach(id => {
+        if (feedIds.has(id)) {
+          cleaned.add(id);
+        }
+      });
+      
+      // Limit to max 50 visible items to prevent memory issues (reduced from 100)
+      if (cleaned.size > 50) {
+        const limited = Array.from(cleaned).slice(-50);
+        return new Set(limited);
+      }
+      
+      return cleaned;
+    });
+  }, [filteredFeedData?.length || 0]); // Clean up when feed size changes
+
+  // Event handlers
+  const handleCreateContent = (type: string) => {
+    setShowCreationMenu(false);
+    navigation.navigate('CommunityCreation' as any, { initialTab: type });
+  };
+
+  const handleFABPress = () => {
+    if (showFABPanel) {
+      // Close panel
+      setShowFABPanel(false);
+      RNAnimated.parallel([
+        RNAnimated.timing(slideAnim, {
+          toValue: 0,
+          duration: 200,
+          useNativeDriver: true,
+        }),
+        RNAnimated.timing(rotateAnim, {
+          toValue: 0,
+          duration: 200,
+          useNativeDriver: true,
+        }),
+      ]).start();
+    } else {
+      // Open panel
+      setShowFABPanel(true);
+      RNAnimated.parallel([
+        RNAnimated.timing(slideAnim, {
+          toValue: 1,
+          duration: 200,
+          useNativeDriver: true,
+        }),
+        RNAnimated.timing(rotateAnim, {
+          toValue: 1,
+          duration: 200,
+          useNativeDriver: true,
+        }),
+      ]).start();
+    }
+  };
+
+  const handleFABActionPress = (action: 'messages' | 'create' | 'saved' | 'quick' | 'ride') => {
+    setShowFABPanel(false);
+    RNAnimated.parallel([
+      RNAnimated.timing(slideAnim, {
+        toValue: 0,
+        duration: 200,
+        useNativeDriver: true,
+      }),
+      RNAnimated.timing(rotateAnim, {
+        toValue: 0,
+        duration: 200,
+        useNativeDriver: true,
+      }),
+    ]).start();
+
+    switch (action) {
+      case 'create':
+        // Navigate to post creation screen
+        navigation.navigate('CommunityCreation' as any, { initialTab: 'post' });
+        break;
+      case 'messages':
+        navigation.navigate('Chat' as any);
+        break;
+      case 'saved':
+        // Navigate to saved items
+        setSelectedCategory('saved');
+        break;
+      case 'quick':
+        // Show quick actions modal
+        setShowCreationMenu(true);
+        break;
+      case 'ride':
+        // Navigate to ride creation with community context
+        navigation.navigate('CreateRide' as any, { 
+          rideDescription: 'Ride available in community',
+        });
+        break;
+    }
+  };
+
+  const handleSearch = () => {
+    navigation.navigate('Search' as any, { 
+      query: searchQuery,
+      type: 'community'
+    });
+  };
+
+  // Removed redundant filter functions - filters available in search
+
+  const handleLongPress = (item: any, type: string) => {
+    setPreviewItem(item);
+    setPreviewType(type);
+    setShowQuickPreview(true);
+  };
+
+  // Render functions
+
+  const renderUnifiedFeedCard = React.useCallback((item: UnifiedFeedItem) => {
+    // ✅ SECURITY: Use authenticated userId for owner check and like/save state
+    const ownerId =
+      (item.data as any).userId ??
+      (item.data as any).ownerId ??
+      (item.data as any).sellerId ??
+      (item.data as any).hostId ??
+      null;
+    const isOwner = !!userId && !!ownerId && userId === ownerId;
+    
+    // ✅ Use centralized selectors for consistent engagement state
+    const engagement = selectEngagementState(item.data, userId);
+    const { isLiked, isSaved } = engagement;
+
+    // ✅ PERFORMANCE: Check if item is visible for lazy loading
+    const isVisible = visibleItems.has(item.id);
+
+    const handleCardPress = () => {
+      markPostViewed(item.id, item.timestamp.getTime());
+      navigation.navigate('UnifiedCommunityDetail' as any, {
+        contentId: item.id,
+        contentType: item.type,
+      });
+    };
+
+    return (
+      <InstagramStyleFeedCard
+        item={item}
+        onPress={handleCardPress}
+        onLongPress={() => handleLongPress(item.data, item.type)}
+        onLike={async () => {
+          await actions.handleLike(item.id, item.type);
+          // Refresh feed to show updated like state
+          loadCommunityData();
+        }}
+        onSave={async () => {
+          await actions.handleSave(item.id, item.type);
+          // Refresh feed to show updated save state
+          loadCommunityData();
+        }}
+        onShare={() => actions.handleShare(item.data, item.type)}
+        onComment={() => {
+          // ✅ Navigate to detail screen with comments open instead of modal
+          navigation.navigate('UnifiedCommunityDetail' as any, {
+            contentId: item.id,
+            contentType: item.type,
+            openComments: true, // Signal to detail screen to open comments
+          });
+        }}
+        onOwnerActions={() => actions.handleOwnerActions(item.id, item.type, ownerId || (item.data as any).author?.id)}
+        onViewerActions={() => actions.handleViewerActions(item.id, item.type, ownerId || (item.data as any).author?.id)}
+        isLiked={isLiked}
+        isSaved={isSaved}
+        isOwner={isOwner}
+        isVisible={isVisible} // ✅ PERFORMANCE: Pass visibility for lazy loading
+      />
+    );
+  }, [currentUser, navigation, actions, markPostViewed, userId, visibleItems]);
+
+  const renderFeedItem = React.useCallback(({ item, index }: { item: UnifiedFeedItem | any; index: number }) => 
+    isLoading && (!Array.isArray(filteredFeedData) || filteredFeedData.length === 0) ? (
+      <FeedCardSkeleton key={`skeleton-${index}`} />
+    ) : (
+      renderUnifiedFeedCard(item as UnifiedFeedItem)
+    )
+  , [isLoading, filteredFeedData?.length || 0, renderUnifiedFeedCard]);
+
+  const extractKey = React.useCallback((item: UnifiedFeedItem | any, index: number) => {
+    if (isLoading && (!Array.isArray(filteredFeedData) || filteredFeedData.length === 0)) {
+      return `skeleton-${index}`;
+    }
+    // Keys must be stable and based on real IDs
+    const key = item?.id ? `${item.type}-${item.id}` : `skip-${index}`;
+    if (!item?.id) {
+      devConsole.warn('⚠️ Feed item missing id encountered during key extraction. Item will be skipped.');
+    }
+    return key;
+  }, [isLoading, filteredFeedData?.length || 0]);
+
+  // ✅ PERFORMANCE: Track visible items for lazy image loading
+  const viewabilityConfig = React.useRef({
+    itemVisiblePercentThreshold: 50, // Item is considered visible when 50% is visible
+    minimumViewTime: 100, // Minimum time item must be visible (ms)
+    waitForInteraction: false, // Don't wait for interaction to mark as visible
+  }).current;
+
+  const onViewableItemsChanged = React.useCallback(({ viewableItems }: { 
+    viewableItems: Array<{ item: UnifiedFeedItem | any; key: string; index: number | null }>; 
+    changed?: Array<{ item: UnifiedFeedItem | any; key: string; index: number | null; isViewable: boolean }> 
+  }) => {
+    // ✅ MEMORY FIX: Only track currently visible items, limit to 50
+    const visibleIds = new Set<string>();
+    
+    // Add all currently viewable items (limit to first 50 for memory efficiency)
+    viewableItems.slice(0, 50).forEach(({ item }) => {
+      if (item && item.id) {
+        visibleIds.add(item.id);
+      }
+    });
+    
+    // ✅ MEMORY FIX: Update visible items set, replacing old set instead of merging
+    setVisibleItems(visibleIds);
   }, []);
 
-  const loadCommunityData = async () => {
-    setRefreshing(true);
-    setIsLoading(true);
-    try {
-      // Load all community data in parallel with better error handling
-      const [posts, rooms, marketplace, roommates, members, stats] = await Promise.allSettled([
-        communityService.getCommunityPosts({ limit: 50 }),
-        communityService.getRoomListings({ limit: 20 }),
-        communityService.getMarketplaceItems({ limit: 30 }),
-        communityService.getRoommateSearches({ limit: 15 }),
-        communityService.getCommunityMembers({ limit: 25 }),
-        communityService.getCommunityStats(),
-      ]);
-
-      // Handle successful results
-      if (posts.status === "fulfilled") setCommunityPosts(posts.value);
-      if (rooms.status === "fulfilled") setRoomListings(rooms.value);
-      if (marketplace.status === "fulfilled") setMarketplaceItems(marketplace.value);
-      if (roommates.status === "fulfilled") setRoommateSearches(roommates.value);
-      if (members.status === "fulfilled") setCommunityMembers(members.value);
-      if (stats.status === "fulfilled") setCommunityStats(stats.value);
-
-      // Load insights if user has data
-      if (currentUser && expenses.length > 0) {
-        try {
-          const insights = await communityService.getCommunityInsights(
-            currentUser.id,
-            "community-1", // Default community ID
-            users,
-            expenses,
-            budgets,
-            goals,
-            posts.status === "fulfilled" ? posts.value : [],
-            rooms.status === "fulfilled" ? rooms.value : [],
-            marketplace.status === "fulfilled" ? marketplace.value : [],
-          );
-          setCommunityInsights(insights);
-        } catch (error) {
-          console.log("Insights not available yet:", error);
-        }
-      }
-    } catch (error) {
-      console.error("Error loading community data:", error);
-      // Don't show alert for network errors, just log them
-      if (error instanceof Error && error.message.includes("network")) {
-        console.log("Network error, will retry on refresh");
-      }
-    } finally {
-      setRefreshing(false);
-      setIsLoading(false);
+  const handleScroll = useAnimatedScrollHandler((event) => {
+    const offsetY = event.contentOffset.y;
+    const target = offsetY > 120 ? 1 : 0;
+    if (collapseProgress.value !== target) {
+      collapseProgress.value = withTiming(target, { duration: 260 });
+      runOnJS(setStoriesCollapsed)(target === 1);
     }
-  };
-
-  const handleRefresh = () => {
-    loadCommunityData();
-  };
-
-  const handleSearch = useCallback(async () => {
-    if (!searchQuery.trim()) return;
-
-    try {
-      const results = await communityService.searchCommunity(searchQuery, {
-        limit: 20,
-      });
-
-      // Update relevant state based on results
-      if (results.posts?.length > 0) setCommunityPosts(results.posts);
-      if (results.rooms?.length > 0) setRoomListings(results.rooms);
-      if (results.marketplace?.length > 0) setMarketplaceItems(results.marketplace);
-      if (results.roommates?.length > 0) setRoommateSearches(results.roommates);
-    } catch (error) {
-      console.error("Search failed:", error);
-      // Don't show error to user for search failures
+    const delta = offsetY - lastOffsetRef.current;
+    if (Math.abs(delta) > 2) {
+      directionRef.current = delta > 0 ? 'down' : 'up';
+      lastOffsetRef.current = offsetY;
     }
-  }, [searchQuery]);
+    const { contentSize, layoutMeasurement } = event;
+    const maxScrollable = Math.max(1, contentSize.height - layoutMeasurement.height);
+    const progress = maxScrollable <= 1 ? 0 : Math.min(1, Math.max(0, offsetY / maxScrollable));
+    runOnJS(updateRouteScroll)(routeName, {
+      scrollY: offsetY,
+      direction: directionRef.current,
+      progress,
+    });
+  });
 
-  const handleLikePost = async (postId: string) => {
-    if (!currentUser) return;
+  const renderEnhancedContent = () => {
+    return (
+      <View style={styles.container}>
+        <TopBar
+          title="Community"
+          variant="community"
+          showChatButton={true}
+          onChatPress={() => navigation.navigate('Inbox' as any)}
+          rightIcon="options-outline"
+          onRightPress={() => setShowSortMenu(true)}
+        />
 
-    try {
-      await communityService.likePost(postId, currentUser.id);
-      // Update local state
-      setCommunityPosts((prev) =>
-        prev.map((post) => (post.id === postId ? { ...post, likes: (post.likes || 0) + 1, userLiked: true } : post)),
-      );
-    } catch (error) {
-      console.error("Failed to like post:", error);
-      // Revert optimistic update on error
-      setCommunityPosts((prev) =>
-        prev.map((post) =>
-          post.id === postId ? { ...post, likes: Math.max(0, (post.likes || 0) - 1), userLiked: false } : post,
-        ),
-      );
-    }
-  };
+        <View style={styles.storySection}>
+          <Animated.View style={[styles.storyRailWrapper, storyRailAnimatedStyle]}>
+            <PurposeDrivenStories
+              stories={stories}
+              onStoryPress={(story) => {
+                if (story.postData) {
+                  navigation.navigate('UnifiedCommunityDetail' as any, {
+                    contentId: story.id,
+                    contentType: 'post',
+                  });
+                } else {
+                  navigation.navigate('UnifiedCommunityDetail' as any, {
+                    contentId: story.id,
+                    contentType: story.type,
+                  });
+                }
+              }}
+              onCreateStory={() => {
+                navigation.navigate('CommunityCreation' as any, { type: 'post' });
+              }}
+              onNavigateToCreation={(type, context) => {
+                navigation.navigate('CommunityCreation' as any, {
+                  type: type as any,
+                  context: context,
+                });
+              }}
+              onStoryViewed={(story) => markStoryViewed(story.id, story.timestamp.getTime())}
+              collapsed={storiesCollapsed}
+            />
+          </Animated.View>
 
-  const handleCommentPost = async (postId: string, comment: string) => {
-    if (!currentUser) return;
+          <Animated.View style={[styles.tabsWrapper, tabsAnimatedStyle]}>
+            {renderCategoryTabs(selectedCategory, setSelectedCategory, isDark)}
+          </Animated.View>
+        </View>
 
-    try {
-      await communityService.commentOnPost(postId, currentUser.id, comment);
-      // Update local state
-      setCommunityPosts((prev) =>
-        prev.map((post) =>
-          post.id === postId ? { ...post, comments: (post.comments || 0) + 1, userCommented: true } : post,
-        ),
-      );
-    } catch (error) {
-      console.error("Failed to comment on post:", error);
-      // Revert optimistic update on error
-      setCommunityPosts((prev) =>
-        prev.map((post) =>
-          post.id === postId
-            ? { ...post, comments: Math.max(0, (post.comments || 0) - 1), userCommented: false }
-            : post,
-        ),
-      );
-    }
-  };
+        {/* Removed redundant filter chips and search bar - now in topbar */}
 
-  const handleSharePost = async (post: CommunityPost) => {
-    try {
-      await Share.share({
-        message: `${post.title}\n\n${post.content}\n\nShared from BillChop Community`,
-        title: post.title,
-      });
+        {/* Leaderboard - Compact View */}
+        {selectedCategory === 'leaderboard' && (
+          <View style={{ flex: 1 }}>
+            <CompactLeaderboard category="overall" />
+            <Pressable
+              style={{
+                margin: 16,
+                padding: 16,
+                backgroundColor: colors.primary,
+                borderRadius: 12,
+                alignItems: 'center',
+              }}
+              onPress={() => navigation.navigate('Leaderboard' as any)}
+            >
+              <Text style={{ color: colors.textInverse, fontSize: 16, fontWeight: '600' }}>
+                View Full Leaderboard
+              </Text>
+            </Pressable>
+          </View>
+        )}
 
-      // Update share count
-      await communityService.sharePost(post.id, currentUser?.id || "");
-      setCommunityPosts((prev) =>
-        prev.map((p) => (p.id === post.id ? { ...p, shares: (p.shares || 0) + 1, userShared: true } : p)),
-      );
-    } catch (error) {
-      console.error("Failed to share post:", error);
-      // Don't revert share count as the native share was successful
-    }
-  };
-
-  // Render enhanced category tabs
-  const renderCategoryTabs = () => (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      style={styles.categoryTabs}
-      contentContainerStyle={styles.categoryTabsContent}
-    >
-      {ENHANCED_CATEGORIES.map((category) => (
-        <TouchableOpacity
-          key={category.id}
-          style={[styles.categoryTab, selectedCategory === category.id && { backgroundColor: category.color }]}
-          onPress={() => setSelectedCategory(category.id)}
-        >
-          <Ionicons
-            name={category.icon as keyof typeof Ionicons.glyphMap}
-            size={20}
-            color={selectedCategory === category.id ? "white" : category.color}
+        {/* Feed - Only show for content categories */}
+        {selectedCategory !== 'leaderboard' && (
+          <AnimatedFlatList
+            data={isLoading && (!Array.isArray(filteredFeedData) || filteredFeedData.length === 0) ? Array(5).fill({}) : (filteredFeedData || [])}
+            renderItem={renderFeedItem}
+            keyExtractor={extractKey}
+            onScroll={handleScroll}
+            scrollEventThrottle={16}
+            // ✅ PERFORMANCE: Add FlatList optimizations to reduce visual lag
+            removeClippedSubviews={true}
+            maxToRenderPerBatch={10}
+            windowSize={10}
+            initialNumToRender={5}
+            updateCellsBatchingPeriod={50}
+            // ✅ PERFORMANCE: Track visible items for lazy image loading
+            viewabilityConfig={viewabilityConfig}
+            onViewableItemsChanged={onViewableItemsChanged}
+            // Note: getItemLayout removed - feed cards have variable heights based on content
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={handleRefresh}
+                colors={[colors.primary]}
+                tintColor={colors.primary}
+              />
+            }
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={[
+              styles.feedContainer,
+              { paddingHorizontal: CONTENT_HORIZONTAL_PADDING },
+              (!Array.isArray(filteredFeedData) || filteredFeedData.length === 0) && !isLoading && !displayError && styles.emptyContainer
+            ]}
+            ListEmptyComponent={
+              !isLoading && (!Array.isArray(filteredFeedData) || filteredFeedData.length === 0) ? (
+                <View style={styles.emptyContainer}>
+                  {displayError ? (
+                    // ✅ ERROR STATE: Show error with retry button
+                    <EmptyState
+                      title="Unable to load content"
+                      description={displayError}
+                      icon="alert-circle-outline"
+                      actionText="Try Again"
+                      onAction={() => {
+                        setError(null);
+                        loadCommunityData();
+                      }}
+                    />
+                  ) : (
+                    // ✅ EMPTY STATE: Add action button to create content
+                    <EmptyState
+                      title="No content yet"
+                      description="Be the first to share something with the community!"
+                      icon="add-circle-outline"
+                      actionText="Create Post"
+                      onAction={() => {
+                        navigation.navigate('CommunityCreation' as any, { initialTab: 'post' });
+                      }}
+                    />
+                  )}
+                </View>
+              ) : null
+            }
           />
-          <Text
-            style={[styles.categoryTabText, { color: selectedCategory === category.id ? "white" : category.color }]}
+        )}
+
+        {/* Sort Menu Modal */}
+        <Modal
+          visible={showSortMenu}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setShowSortMenu(false)}
+        >
+          <Pressable
+            style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }}
+            onPress={() => setShowSortMenu(false)}
           >
-            {category.label}
-          </Text>
-          {category.description && (
-            <Text
+            <Pressable
+              style={{
+                backgroundColor: colors.surface,
+                borderTopLeftRadius: 24,
+                borderTopRightRadius: 24,
+                padding: 20,
+                paddingBottom: Math.max(insets.bottom + 20, 20),
+              }}
+              onPress={(e) => e.stopPropagation()}
+            >
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
+                <Text style={{ fontSize: 20, fontWeight: '700', color: colors.textPrimary }}>
+                  Sort Feed
+                </Text>
+                <Pressable onPress={() => setShowSortMenu(false)}>
+                  <Ionicons name="close" size={24} color={colors.textSecondary} />
+                </Pressable>
+              </View>
+              
+              {[
+                { id: 'newest' as const, label: 'Newest First', icon: 'time-outline', description: 'Show most recent posts' },
+                { id: 'most_liked' as const, label: 'Most Liked', icon: 'heart-outline', description: 'Show posts with most likes' },
+                { id: 'trending' as const, label: 'Trending', icon: 'trending-up-outline', description: 'Show trending posts' },
+              ].map((option) => (
+                <Pressable
+                  key={option.id}
+                  onPress={() => {
+                    setSortBy(option.id);
+                    setShowSortMenu(false);
+                  }}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    padding: 16,
+                    borderRadius: 12,
+                    backgroundColor: sortBy === option.id ? colors.primary + '15' : colors.surfaceVariant,
+                    marginBottom: 12,
+                    borderWidth: 1,
+                    borderColor: sortBy === option.id ? colors.primary : colors.border,
+                  }}
+                >
+                  <View style={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: 20,
+                    backgroundColor: sortBy === option.id ? colors.primary + '20' : colors.surfaceVariant,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginRight: 12,
+                  }}>
+                    <Ionicons
+                      name={option.icon as any}
+                      size={20}
+                      color={sortBy === option.id ? colors.primary : colors.textSecondary}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{
+                      fontSize: 16,
+                      fontWeight: '600',
+                      color: colors.textPrimary,
+                    }}>
+                      {option.label}
+                    </Text>
+                    <Text style={{
+                      fontSize: 12,
+                      color: colors.textSecondary,
+                      marginTop: 2,
+                    }}>
+                      {option.description}
+                    </Text>
+                  </View>
+                  {sortBy === option.id && (
+                    <Ionicons name="checkmark-circle" size={24} color={colors.primary} />
+                  )}
+                </Pressable>
+              ))}
+            </Pressable>
+          </Pressable>
+        </Modal>
+
+        {/* Enhanced FAB */}
+        <View style={[styles.fabContainer, { bottom: Math.max(100, (insets?.bottom || 0) + 100) }]}>
+          {/* FAB Panel */}
+          {showFABPanel && (
+            <RNAnimated.View
               style={[
-                styles.categoryDescription,
-                { color: selectedCategory === category.id ? "rgba(255,255,255,0.8)" : colors.textSecondary },
+                styles.fabPanel,
+                {
+                  backgroundColor: colors.card,
+                  transform: [{
+                    translateY: slideAnim.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [100, 0],
+                    }),
+                  }],
+                },
               ]}
             >
-              {category.description}
-            </Text>
+              <TouchableOpacity
+                style={styles.fabAction}
+                onPress={() => handleFABActionPress('create')}
+                activeOpacity={0.7}
+              >
+                <View style={[styles.fabActionIcon, { backgroundColor: colors.primary + '20' }]}>
+                  <Ionicons name="create-outline" size={22} color={colors.primary} />
+                </View>
+                <Text style={[styles.fabActionText, { color: colors.textPrimary }]}>Create Post</Text>
+              </TouchableOpacity>
+              
+              <TouchableOpacity
+                style={styles.fabAction}
+                onPress={() => handleFABActionPress('messages')}
+                activeOpacity={0.7}
+              >
+                <View style={[styles.fabActionIcon, { backgroundColor: '#10B981' + '20' }]}>
+                  <Ionicons name="chatbubbles-outline" size={22} color="#10B981" />
+                </View>
+                <Text style={[styles.fabActionText, { color: colors.textPrimary }]}>Messages</Text>
+              </TouchableOpacity>
+              
+              <TouchableOpacity
+                style={styles.fabAction}
+                onPress={() => {
+                  setShowFABPanel(false);
+                  navigation.navigate('CommunityCreation' as any, { initialTab: 'marketplace' });
+                }}
+                activeOpacity={0.7}
+              >
+                <View style={[styles.fabActionIcon, { backgroundColor: '#F59E0B' + '20' }]}>
+                  <Ionicons name="bag-outline" size={22} color="#F59E0B" />
+                </View>
+                <Text style={[styles.fabActionText, { color: colors.textPrimary }]}>Marketplace</Text>
+              </TouchableOpacity>
+              
+              <TouchableOpacity
+                style={styles.fabAction}
+                onPress={() => {
+                  setShowFABPanel(false);
+                  navigation.navigate('CommunityCreation' as any, { initialTab: 'room' });
+                }}
+                activeOpacity={0.7}
+              >
+                <View style={[styles.fabActionIcon, { backgroundColor: '#8B5CF6' + '20' }]}>
+                  <Ionicons name="home-outline" size={22} color="#8B5CF6" />
+                </View>
+                <Text style={[styles.fabActionText, { color: colors.textPrimary }]}>Room Listing</Text>
+              </TouchableOpacity>
+              
+              <TouchableOpacity
+                style={styles.fabAction}
+                onPress={() => handleFABActionPress('ride')}
+                activeOpacity={0.7}
+              >
+                <View style={[styles.fabActionIcon, { backgroundColor: '#EF4444' + '20' }]}>
+                  <Ionicons name="car-outline" size={22} color="#EF4444" />
+                </View>
+                <Text style={[styles.fabActionText, { color: colors.textPrimary }]}>Ride Available</Text>
+              </TouchableOpacity>
+            </RNAnimated.View>
           )}
-        </TouchableOpacity>
-      ))}
-    </ScrollView>
-  );
-
-  // Render community stats overview
-  const renderCommunityStats = () => (
-    <View style={[styles.statsContainer, { backgroundColor: colors.surface }]}>
-      <Text style={[styles.statsTitle, { color: colors.textPrimary }]}>Community Overview</Text>
-      <View style={styles.statsGrid}>
-        {communityStats &&
-          [
-            { label: "Members", value: communityStats.totalMembers, icon: "people", color: "#3B82F6" },
-            { label: "Posts", value: communityStats.totalPosts, icon: "chatbubble", color: "#10B981" },
-            { label: "Rooms", value: communityStats.totalRooms, icon: "home", color: "#F59E0B" },
-            { label: "Items", value: communityStats.totalMarketplaceItems, icon: "bag", color: "#8B5CF6" },
-          ].map((stat, index) => (
-            <View key={index} style={[styles.statCard, { backgroundColor: colors.surfaceVariant }]}>
-              <Ionicons name={stat.icon as keyof typeof Ionicons.glyphMap} size={24} color={stat.color} />
-              <Text style={[styles.statValue, { color: colors.textPrimary }]}>{stat.value}</Text>
-              <Text style={[styles.statLabel, { color: colors.textSecondary }]}>{stat.label}</Text>
-            </View>
-          ))}
-      </View>
-    </View>
-  );
-
-  // Render community insights
-  const renderCommunityInsights = () => {
-    if (!communityInsights) return null;
-
-    return (
-      <View style={[styles.insightsContainer, { backgroundColor: colors.surface }]}>
-        <Text style={[styles.insightsTitle, { color: colors.textPrimary }]}>Your Community Insights</Text>
-
-        {/* Peer Benchmarks */}
-        <View style={styles.insightSection}>
-          <Text style={[styles.insightSectionTitle, { color: colors.textPrimary }]}>How You Compare</Text>
-          <View style={styles.benchmarkCards}>
-            <View style={[styles.benchmarkCard, { backgroundColor: colors.surfaceVariant }]}>
-              <Text style={[styles.benchmarkLabel, { color: colors.textSecondary }]}>Spending</Text>
-              <Text style={[styles.benchmarkValue, { color: colors.textPrimary }]}>
-                {communityInsights.peerBenchmarks.spendingComparison.peerPercentile.toFixed(0)}%
-              </Text>
-              <Text style={[styles.benchmarkDescription, { color: colors.textSecondary }]}>
-                {communityInsights.peerBenchmarks.spendingComparison.peerPercentile > 50 ? "Above" : "Below"} average
-              </Text>
-            </View>
-            <View style={[styles.benchmarkCard, { backgroundColor: colors.surfaceVariant }]}>
-              <Text style={[styles.benchmarkLabel, { color: colors.textSecondary }]}>Savings</Text>
-              <Text style={[styles.benchmarkValue, { color: colors.textPrimary }]}>
-                {communityInsights.peerBenchmarks.savingsComparison.peerPercentile.toFixed(0)}%
-              </Text>
-              <Text style={[styles.benchmarkDescription, { color: colors.textSecondary }]}>
-                {communityInsights.peerBenchmarks.savingsComparison.peerPercentile > 50 ? "Above" : "Below"} average
-              </Text>
-            </View>
-          </View>
+          
+          {/* Main FAB Button */}
+          <TouchableOpacity
+            style={[styles.fab, { backgroundColor: colors.primary }]}
+            onPress={handleFABPress}
+            activeOpacity={0.8}
+            accessible={true}
+            accessibilityRole="button"
+            accessibilityLabel="Create new content"
+            accessibilityHint="Tap to create a new post, marketplace item, room listing, or event"
+          >
+            <LinearGradient
+              colors={['#60A5FA', '#3B82F6', '#2563EB']}
+              style={styles.fabGradient}
+            >
+              <RNAnimated.View
+                style={{
+                  transform: [{
+                    rotate: rotateAnim.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: ['0deg', '45deg'],
+                    }),
+                  }],
+                }}
+              >
+                <Ionicons name={showFABPanel ? "close" : "add"} size={28} color="#FFFFFF" />
+              </RNAnimated.View>
+            </LinearGradient>
+          </TouchableOpacity>
         </View>
 
-        {/* Recommendations */}
-        {communityInsights.recommendations.length > 0 && (
-          <View style={styles.insightSection}>
-            <Text style={[styles.insightSectionTitle, { color: colors.textPrimary }]}>Recommendations</Text>
-            {communityInsights.recommendations.slice(0, 3).map((rec: any, index: number) => (
-              <View key={index} style={[styles.recommendationCard, { backgroundColor: colors.surfaceVariant }]}>
-                <Text style={[styles.recommendationTitle, { color: colors.textPrimary }]}>{rec.title}</Text>
-                <Text style={[styles.recommendationDescription, { color: colors.textSecondary }]}>
-                  {rec.description}
-                </Text>
-              </View>
-            ))}
-          </View>
-        )}
-      </View>
-    );
-  };
-
-  // Render content based on selected category
-  const renderContent = () => {
-    switch (selectedCategory) {
-      case "feed":
-        return (
-          <View style={styles.contentSection}>
-            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Community Feed</Text>
-            {communityPosts.length > 0 ? (
-              <FlatList
-                data={communityPosts}
-                keyExtractor={(item) => item.id}
-                renderItem={({ item }) => renderPostCard(item)}
-                showsVerticalScrollIndicator={false}
-                style={styles.postsList}
-              />
-            ) : (
-              <View style={styles.emptyState}>
-                <Ionicons name="chatbubble-outline" size={48} color={colors.textSecondary} />
-                <Text style={[styles.emptyStateText, { color: colors.textSecondary }]}>
-                  No posts yet. Be the first to share something!
-                </Text>
-              </View>
-            )}
-          </View>
-        );
-
-      case "marketplace":
-        return (
-          <View style={styles.contentSection}>
-            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Marketplace</Text>
-            {marketplaceItems.length > 0 ? (
-              <FlatList
-                data={marketplaceItems}
-                keyExtractor={(item) => item.id}
-                renderItem={({ item }) => renderMarketplaceItem(item)}
-                showsVerticalScrollIndicator={false}
-                numColumns={2}
-                style={styles.marketplaceGrid}
-              />
-            ) : (
-              <View style={styles.emptyState}>
-                <Ionicons name="bag-outline" size={48} color={colors.textSecondary} />
-                <Text style={[styles.emptyStateText, { color: colors.textSecondary }]}>No items for sale yet.</Text>
-              </View>
-            )}
-          </View>
-        );
-
-      case "housing":
-        return (
-          <View style={styles.contentSection}>
-            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Housing</Text>
-            {roomListings.length > 0 ? (
-              <FlatList
-                data={roomListings}
-                keyExtractor={(item) => item.id}
-                renderItem={({ item }) => renderRoomListing(item)}
-                showsVerticalScrollIndicator={false}
-                style={styles.roomsList}
-              />
-            ) : (
-              <View style={styles.emptyState}>
-                <Ionicons name="home-outline" size={48} color={colors.textSecondary} />
-                <Text style={[styles.emptyStateText, { color: colors.textSecondary }]}>
-                  No room listings available.
-                </Text>
-              </View>
-            )}
-          </View>
-        );
-
-      case "roommates":
-        return (
-          <View style={styles.contentSection}>
-            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Roommate Search</Text>
-            {roommateSearches.length > 0 ? (
-              <FlatList
-                data={roommateSearches}
-                keyExtractor={(item) => item.id}
-                renderItem={({ item }) => renderRoommateSearch(item)}
-                showsVerticalScrollIndicator={false}
-                style={styles.roommatesList}
-              />
-            ) : (
-              <View style={styles.emptyState}>
-                <Ionicons name="people-outline" size={48} color={colors.textSecondary} />
-                <Text style={[styles.emptyStateText, { color: colors.textSecondary }]}>
-                  No roommate searches active.
-                </Text>
-              </View>
-            )}
-          </View>
-        );
-
-      case "insights":
-        return (
-          <View style={styles.contentSection}>
-            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Community Insights</Text>
-            {renderCommunityInsights()}
-          </View>
-        );
-
-      default:
-        return (
-          <View style={styles.contentSection}>
-            {renderCommunityStats()}
-            {renderCommunityInsights()}
-            <View style={styles.quickActions}>
-              <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Quick Actions</Text>
-              <View style={styles.quickActionsGrid}>
-                {[
-                  { label: "Create Post", icon: "add-circle", action: () => setShowCreateModal(true) },
-                  {
-                    label: "List Item",
-                    icon: "bag-add",
-                    action: () => {
-                      setCreateType("marketplace");
-                      setShowCreateModal(true);
-                    },
-                  },
-                  { label: "Find Room", icon: "search", action: () => setSelectedCategory("housing") },
-                  { label: "View Insights", icon: "analytics", action: () => setSelectedCategory("insights") },
-                ].map((action, index) => (
-                  <TouchableOpacity
-                    key={index}
-                    style={[styles.quickActionCard, { backgroundColor: colors.surfaceVariant }]}
-                    onPress={action.action}
-                  >
-                    <Ionicons name={action.icon as keyof typeof Ionicons.glyphMap} size={32} color={colors.primary} />
-                    <Text style={[styles.quickActionLabel, { color: colors.textPrimary }]}>{action.label}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
-          </View>
-        );
-    }
-  };
-
-  // Render post card
-  const renderPostCard = (post: CommunityPost) => (
-    <Animated.View entering={FadeInUp} style={[styles.postCard, { backgroundColor: colors.surface }]}>
-      <View style={styles.postHeader}>
-        <Image
-          source={{ uri: post.userProfilePicture || "https://via.placeholder.com/40" }}
-          style={styles.postAvatar}
+        {/* Modals */}
+        <QuickPreviewModal
+          visible={showQuickPreview}
+          item={previewItem}
+          type={previewType}
+          onClose={() => setShowQuickPreview(false)}
+          onViewFull={() => {
+            if (previewItem) {
+              setShowQuickPreview(false);
+              navigation.navigate('UnifiedCommunityDetail' as any, {
+                contentId: previewItem.id,
+                contentType: previewType,
+              });
+            }
+          }}
+          onMessage={() => {
+            if (previewItem) {
+              setShowQuickPreview(false);
+              const userId = (previewItem as any).userId || (previewItem as any).sellerId || (previewItem as any).ownerId;
+              const userName = (previewItem as any).userName || (previewItem as any).sellerName || (previewItem as any).ownerName;
+              const userAvatar = (previewItem as any).userProfilePicture || (previewItem as any).userAvatar || (previewItem as any).sellerAvatar;
+              navigation.navigate('Chat' as any, {
+                userId,
+                userName: userName || 'User',
+                userAvatar,
+              });
+            }
+          }}
+          onSave={() => {
+            if (previewItem && currentUser) {
+              actions.handleSave(previewItem.id, previewType);
+            }
+          }}
         />
-        <View style={styles.postHeaderInfo}>
-          <Text style={[styles.postUserName, { color: colors.textPrimary }]}>{post.userName}</Text>
-          <Text style={[styles.postTime, { color: colors.textSecondary }]}>
-            {format(new Date(post.createdAt), "MMM d, h:mm a")}
-          </Text>
-        </View>
-        <View style={styles.postReliability}>
-          <Ionicons name="star" size={16} color="#F59E0B" />
-          <Text style={[styles.reliabilityScore, { color: colors.textSecondary }]}>
-            {post.userReliabilityScore.toFixed(1)}
-          </Text>
-        </View>
-      </View>
 
-      <Text style={[styles.postTitle, { color: colors.textPrimary }]}>{post.title}</Text>
-      <Text style={[styles.postContent, { color: colors.textSecondary }]}>{post.content}</Text>
+        <ShareModal
+          visible={showShareModal}
+          item={shareItem}
+          itemType={shareItemType}
+          onClose={() => setShowShareModal(false)}
+        />
 
-      {post.images && post.images.length > 0 && <Image source={{ uri: post.images[0] }} style={styles.postImage} />}
+        <QuickCommentModal
+          visible={showQuickComment}
+          itemId={commentItemId}
+          itemType={commentItemType}
+          itemTitle={commentItemTitle}
+          onSubmit={async (text) => {
+            try {
+            await actions.handleSubmitComment(text);
+            setShowQuickComment(false);
+              // ✅ Unified helper already refreshes store, but refresh feed UI to reflect updated counts
+            loadCommunityData();
+            } catch (error) {
+              // Error already handled by handleSubmitComment
+              devConsole.warn('⚠️ Comment submission error handled:', error);
+            }
+          }}
+          onClose={() => setShowQuickComment(false)}
+        />
 
-      <View style={styles.postActions}>
-        <TouchableOpacity
-          style={[styles.postAction, post.userLiked && { backgroundColor: colors.primary + "20" }]}
-          onPress={() => handleLikePost(post.id)}
-        >
-          <Ionicons
-            name={post.userLiked ? "heart" : "heart-outline"}
-            size={20}
-            color={post.userLiked ? colors.primary : colors.textSecondary}
-          />
-          <Text style={[styles.postActionText, { color: post.userLiked ? colors.primary : colors.textSecondary }]}>
-            {post.likes || 0}
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity style={styles.postAction}>
-          <Ionicons name="chatbubble-outline" size={20} color={colors.textSecondary} />
-          <Text style={[styles.postActionText, { color: colors.textSecondary }]}>{post.comments || 0}</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity style={styles.postAction} onPress={() => handleSharePost(post)}>
-          <Ionicons name="share-outline" size={20} color={colors.textSecondary} />
-          <Text style={[styles.postActionText, { color: colors.textSecondary }]}>{post.shares || 0}</Text>
-        </TouchableOpacity>
-      </View>
-    </Animated.View>
-  );
-
-  // Render marketplace item
-  const renderMarketplaceItem = (item: MarketplaceItem) => (
-    <Animated.View entering={FadeInUp} style={[styles.marketplaceCard, { backgroundColor: colors.surface }]}>
-      {item.photos && item.photos.length > 0 && (
-        <Image source={{ uri: item.photos[0] }} style={styles.marketplaceImage} />
-      )}
-      <View style={styles.marketplaceInfo}>
-        <Text style={[styles.marketplaceTitle, { color: colors.textPrimary }]} numberOfLines={2}>
-          {item.title}
-        </Text>
-        <Text style={[styles.marketplacePrice, { color: colors.primary }]}>${item.price}</Text>
-        <Text style={[styles.marketplaceCategory, { color: colors.textSecondary }]}>{item.category}</Text>
-      </View>
-    </Animated.View>
-  );
-
-  // Render room listing
-  const renderRoomListing = (listing: RoomListing) => (
-    <Animated.View entering={FadeInUp} style={[styles.roomCard, { backgroundColor: colors.surface }]}>
-      {listing.photos && listing.photos.length > 0 && (
-        <Image source={{ uri: listing.photos[0] }} style={styles.roomImage} />
-      )}
-      <View style={styles.roomInfo}>
-        <Text style={[styles.roomTitle, { color: colors.textPrimary }]} numberOfLines={2}>
-          {listing.title}
-        </Text>
-        <Text style={[styles.roomPrice, { color: colors.primary }]}>${listing.rent}/month</Text>
-        <Text style={[styles.roomType, { color: colors.textSecondary }]}>
-          {listing.roomType} • {listing.city}
-        </Text>
-      </View>
-    </Animated.View>
-  );
-
-  // Render roommate search
-  const renderRoommateSearch = (search: RoommateSearch) => (
-    <Animated.View entering={FadeInUp} style={[styles.roommateCard, { backgroundColor: colors.surface }]}>
-      <View style={styles.roommateInfo}>
-        <Text style={[styles.roommateTitle, { color: colors.textPrimary }]} numberOfLines={2}>
-          {search.title}
-        </Text>
-        <Text style={[styles.roommateBudget, { color: colors.primary }]}>
-          Budget: ${search.budget?.min}-${search.budget?.max}/month
-        </Text>
-        <Text style={[styles.roommateLocation, { color: colors.textSecondary }]}>
-          {search.location?.city} • Move-in: {format(new Date(search.moveInDate), "MMM d, yyyy")}
-        </Text>
-      </View>
-    </Animated.View>
-  );
-
-  if (isLoading) {
-    return (
-      <View
-        style={[
-          styles.container,
-          { backgroundColor: colors.background, justifyContent: "center", alignItems: "center" },
-        ]}
-      >
-        <Text style={[styles.loadingText, { color: colors.textPrimary }]}>Loading Community...</Text>
+        {/* Owner Actions Modal */}
+        <OwnerActionsModal
+          visible={showOwnerActionsModal}
+          onClose={() => {
+            setShowOwnerActionsModal(false);
+            setSelectedItem(null);
+          }}
+          onEdit={() => {
+            if (selectedItem) {
+              navigation.navigate('CommunityCreation' as any, {
+                type: selectedItem.type,
+                initialTab: selectedItem.type,
+                editItemId: selectedItem.id,
+              });
+            }
+          }}
+          onDelete={() => {
+            if (selectedItem) {
+              actions.handleDeleteContent();
+            }
+          }}
+          onMarkAsSold={() => {
+            if (selectedItem) {
+              actions.handleMarkAsSold();
+            }
+          }}
+          onDuplicate={() => {
+            if (selectedItem) {
+              actions.handleDuplicateContent();
+            }
+          }}
+          contentType={selectedItem?.type || 'post'}
+          isMarketplace={selectedItem?.type === 'marketplace'}
+        />
       </View>
     );
-  }
+  };
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
-      {/* Header */}
-      <View style={[styles.header, { paddingTop: insets.top + 10 }]}>
-        <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>Community</Text>
-        <View style={styles.headerActions}>
-          <TouchableOpacity
-            style={[styles.headerButton, { backgroundColor: colors.surfaceVariant }]}
-            onPress={() => setShowInsights(!showInsights)}
-          >
-            <Ionicons name="analytics" size={20} color={colors.primary} />
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.createButton, { backgroundColor: colors.primary }]}
-            onPress={() => setShowCreateModal(true)}
-          >
-            <Ionicons name="add" size={24} color="white" />
-            <Ionicons name="flash" size={16} color="white" style={styles.createButtonIcon} />
-          </TouchableOpacity>
-        </View>
-      </View>
-
-      {/* Search Bar */}
-      <View style={[styles.searchContainer, { backgroundColor: colors.surface }]}>
-        <Ionicons name="search" size={20} color={colors.textSecondary} />
-        <TextInput
-          style={[styles.searchInput, { color: colors.textPrimary }]}
-          placeholder="Search posts, items, rooms..."
-          placeholderTextColor={colors.textSecondary}
-          value={searchQuery}
-          onChangeText={setSearchQuery}
-          onSubmitEditing={handleSearch}
-        />
-        {searchQuery.length > 0 && (
-          <TouchableOpacity onPress={() => setSearchQuery("")}>
-            <Ionicons name="close-circle" size={20} color={colors.textSecondary} />
-          </TouchableOpacity>
-        )}
-      </View>
-
-      {/* Category Tabs */}
-      {renderCategoryTabs()}
-
-      {/* Content */}
-      <ScrollView
-        style={styles.content}
-        showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} colors={[colors.primary]} />}
-      >
-        {renderContent()}
-      </ScrollView>
-
-      {/* Create Modal - Simplified for now */}
-      <Modal visible={showCreateModal} animationType="slide" presentationStyle="pageSheet">
-        <View style={[styles.modalContainer, { backgroundColor: colors.background }]}>
-          <View style={styles.modalHeader}>
-            <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>
-              Create{" "}
-              {createType === "post"
-                ? "Post"
-                : createType === "marketplace"
-                  ? "Item"
-                  : createType === "room"
-                    ? "Listing"
-                    : "Search"}
-            </Text>
-            <TouchableOpacity onPress={() => setShowCreateModal(false)}>
-              <Ionicons name="close" size={24} color={colors.textSecondary} />
-            </TouchableOpacity>
-          </View>
-          <View style={styles.modalContent}>
-            <Text style={[styles.modalPlaceholder, { color: colors.textSecondary }]}>Creation form coming soon...</Text>
-          </View>
-        </View>
-      </Modal>
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
+      {renderEnhancedContent()}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  loadingText: {
-    fontSize: 18,
-    fontWeight: "600",
+  storySection: {
+    paddingTop: 12,
+    paddingBottom: 16,
+    paddingHorizontal: CONTENT_HORIZONTAL_PADDING,
+    backgroundColor: 'transparent',
   },
-  header: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingHorizontal: 20,
-    paddingBottom: 15,
+  storyRailWrapper: {
+    marginTop: 12,
+    overflow: 'visible',
   },
-  headerTitle: {
-    fontSize: 28,
-    fontWeight: "bold",
-  },
-  headerActions: {
-    flexDirection: "row",
-    gap: 12,
-  },
-  headerButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  createButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    justifyContent: "center",
-    alignItems: "center",
-    position: "relative",
-  },
-  createButtonIcon: {
-    position: "absolute",
-    top: -2,
-    right: -2,
+  tabsWrapper: {
+    marginTop: 12,
   },
   searchContainer: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginHorizontal: 20,
-    marginBottom: 15,
-    paddingHorizontal: 15,
-    paddingVertical: 12,
-    borderRadius: 12,
-    maxWidth: width > 768 ? 600 : "100%",
-    alignSelf: width > 768 ? "center" : "stretch",
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: 16,
+    marginVertical: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 8,
   },
   searchInput: {
     flex: 1,
-    marginLeft: 10,
     fontSize: 16,
+    marginRight: 8,
   },
-  categoryTabs: {
-    marginBottom: 20,
+  feedContainer: {
+    paddingBottom: 120, // Increased to account for FAB positioning
   },
-  categoryTabsContent: {
-    paddingHorizontal: 20,
-    alignItems: "flex-start",
+  emptyContainer: {
+    flexGrow: 1,
+    justifyContent: 'center',
   },
-  categoryTab: {
-    paddingHorizontal: 16,
+  fabContainer: {
+    position: 'absolute',
+    // Positioned above bottom navigation (68px nav + safe area + padding)
+    right: 20,
+    zIndex: 1000,
+    alignItems: 'flex-end',
+  },
+  fab: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    justifyContent: 'center',
+    alignItems: 'center',
+    elevation: 12,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.4,
+    shadowRadius: 12,
+    overflow: 'hidden',
+  },
+  fabGradient: {
+    width: '100%',
+    height: '100%',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  fabPanel: {
+    position: 'absolute',
+    bottom: 80,
+    right: 0,
+    borderRadius: 16,
+    padding: 12,
+    minWidth: 200,
+    elevation: 12,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.3,
+    shadowRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+  },
+  fabAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingVertical: 12,
-    marginRight: 12,
+    paddingHorizontal: 8,
     borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
-    minWidth: 100,
-    maxWidth: 120,
-    height: 80,
-  },
-  categoryTabText: {
-    fontSize: 14,
-    fontWeight: "600",
-    marginTop: 6,
-    textAlign: "center",
-  },
-  categoryDescription: {
-    fontSize: 10,
-    textAlign: "center",
-    marginTop: 4,
-    lineHeight: 12,
-  },
-  content: {
-    flex: 1,
-    paddingHorizontal: 20,
-    maxWidth: width > 768 ? 800 : "100%",
-    alignSelf: width > 768 ? "center" : "stretch",
-  },
-  contentSection: {
-    marginBottom: 30,
-  },
-  sectionTitle: {
-    fontSize: 20,
-    fontWeight: "bold",
-    marginBottom: 15,
-  },
-  statsContainer: {
-    padding: 20,
-    borderRadius: 16,
-    marginBottom: 20,
-    maxWidth: width > 768 ? 800 : "100%",
-    alignSelf: width > 768 ? "center" : "stretch",
-  },
-  statsTitle: {
-    fontSize: 18,
-    fontWeight: "bold",
-    marginBottom: 15,
-  },
-  statsGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 16,
-    justifyContent: "space-between",
-  },
-  statCard: {
-    flex: 1,
-    minWidth: width > 768 ? "22%" : "45%",
-    maxWidth: width > 768 ? "22%" : "45%",
-    padding: 16,
-    borderRadius: 12,
-    alignItems: "center",
-    marginBottom: 8,
-  },
-  statValue: {
-    fontSize: 24,
-    fontWeight: "bold",
-    marginTop: 8,
-  },
-  statLabel: {
-    fontSize: 12,
-    marginTop: 4,
-  },
-  insightsContainer: {
-    padding: 20,
-    borderRadius: 16,
-    marginBottom: 20,
-    maxWidth: width > 768 ? 800 : "100%",
-    alignSelf: width > 768 ? "center" : "stretch",
-  },
-  insightsTitle: {
-    fontSize: 18,
-    fontWeight: "bold",
-    marginBottom: 15,
-  },
-  insightSection: {
-    marginBottom: 20,
-  },
-  insightSectionTitle: {
-    fontSize: 16,
-    fontWeight: "600",
-    marginBottom: 12,
-  },
-  benchmarkCards: {
-    flexDirection: "row",
-    gap: 16,
-    justifyContent: "space-between",
-  },
-  benchmarkCard: {
-    flex: 1,
-    minWidth: width > 768 ? "48%" : "45%",
-    padding: 16,
-    borderRadius: 12,
-    alignItems: "center",
-  },
-  benchmarkLabel: {
-    fontSize: 12,
     marginBottom: 4,
   },
-  benchmarkValue: {
-    fontSize: 20,
-    fontWeight: "bold",
-    marginBottom: 4,
-  },
-  benchmarkDescription: {
-    fontSize: 10,
-    textAlign: "center",
-  },
-  recommendationCard: {
-    padding: 16,
-    borderRadius: 12,
-    marginBottom: 12,
-  },
-  recommendationTitle: {
-    fontSize: 14,
-    fontWeight: "600",
-    marginBottom: 4,
-  },
-  recommendationDescription: {
-    fontSize: 12,
-  },
-  quickActions: {
-    marginTop: 20,
-  },
-  quickActionsGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 16,
-    justifyContent: "space-between",
-  },
-  quickActionCard: {
-    width: width > 768 ? "22%" : "45%",
-    padding: 20,
-    borderRadius: 16,
-    alignItems: "center",
-    marginBottom: 16,
-  },
-  quickActionLabel: {
-    fontSize: 14,
-    fontWeight: "600",
-    marginTop: 8,
-    textAlign: "center",
-  },
-  postsList: {
-    marginBottom: 20,
-  },
-  postCard: {
-    padding: 16,
-    borderRadius: 16,
-    marginBottom: 16,
-  },
-  postHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginBottom: 12,
-  },
-  postAvatar: {
+  fabActionIcon: {
     width: 40,
     height: 40,
     borderRadius: 20,
+    justifyContent: 'center',
+    alignItems: 'center',
     marginRight: 12,
   },
-  postHeaderInfo: {
+  fabActionText: {
+    fontSize: 15,
+    fontWeight: '600',
     flex: 1,
-  },
-  postUserName: {
-    fontSize: 16,
-    fontWeight: "600",
-  },
-  postTime: {
-    fontSize: 12,
-    marginTop: 2,
-  },
-  postReliability: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-  },
-  reliabilityScore: {
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  postTitle: {
-    fontSize: 18,
-    fontWeight: "bold",
-    marginBottom: 8,
-  },
-  postContent: {
-    fontSize: 14,
-    lineHeight: 20,
-    marginBottom: 12,
-  },
-  postImage: {
-    width: "100%",
-    height: 200,
-    borderRadius: 12,
-    marginBottom: 12,
-  },
-  postActions: {
-    flexDirection: "row",
-    gap: 20,
-  },
-  postAction: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: 8,
-  },
-  postActionText: {
-    fontSize: 14,
-    fontWeight: "500",
-  },
-  marketplaceGrid: {
-    marginBottom: 20,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 12,
-    justifyContent: "space-between",
-  },
-  marketplaceCard: {
-    width: width > 768 ? "23%" : "48%",
-    marginBottom: 12,
-    borderRadius: 12,
-    overflow: "hidden",
-  },
-  marketplaceImage: {
-    width: "100%",
-    height: 120,
-  },
-  marketplaceInfo: {
-    padding: 12,
-  },
-  marketplaceTitle: {
-    fontSize: 14,
-    fontWeight: "600",
-    marginBottom: 4,
-  },
-  marketplacePrice: {
-    fontSize: 16,
-    fontWeight: "bold",
-    marginBottom: 2,
-  },
-  marketplaceCategory: {
-    fontSize: 12,
-  },
-  roomsList: {
-    marginBottom: 20,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 16,
-    justifyContent: "space-between",
-  },
-  roomCard: {
-    flexDirection: width > 768 ? "column" : "row",
-    padding: 16,
-    borderRadius: 16,
-    marginBottom: 16,
-    width: width > 768 ? "48%" : "100%",
-  },
-  roomImage: {
-    width: width > 768 ? "100%" : 80,
-    height: width > 768 ? 120 : 80,
-    borderRadius: 8,
-    marginRight: width > 768 ? 0 : 12,
-    marginBottom: width > 768 ? 12 : 0,
-  },
-  roomInfo: {
-    flex: 1,
-    justifyContent: width > 768 ? "flex-start" : "center",
-    paddingLeft: width > 768 ? 0 : 0,
-  },
-  roomTitle: {
-    fontSize: 16,
-    fontWeight: "600",
-    marginBottom: 4,
-  },
-  roomPrice: {
-    fontSize: 18,
-    fontWeight: "bold",
-    marginBottom: 2,
-  },
-  roomType: {
-    fontSize: 12,
-  },
-  roommatesList: {
-    marginBottom: 20,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 16,
-    justifyContent: "space-between",
-  },
-  roommateCard: {
-    width: width > 768 ? "48%" : "100%",
-    padding: 16,
-    borderRadius: 16,
-    marginBottom: 16,
-  },
-  roommateInfo: {
-    flex: 1,
-  },
-  roommateTitle: {
-    fontSize: 16,
-    fontWeight: "600",
-    marginBottom: 4,
-  },
-  roommateBudget: {
-    fontSize: 16,
-    fontWeight: "bold",
-    marginBottom: 2,
-  },
-  roommateLocation: {
-    fontSize: 12,
-  },
-  emptyState: {
-    alignItems: "center",
-    paddingVertical: 40,
-  },
-  emptyStateText: {
-    fontSize: 16,
-    textAlign: "center",
-    marginTop: 12,
-  },
-  modalContainer: {
-    flex: 1,
-  },
-  modalHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    padding: 20,
-    borderBottomWidth: 1,
-    borderBottomColor: "#E5E7EB",
-  },
-  modalTitle: {
-    fontSize: 20,
-    fontWeight: "bold",
-  },
-  modalContent: {
-    flex: 1,
-    padding: 20,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  modalPlaceholder: {
-    fontSize: 16,
-    textAlign: "center",
   },
 });
+
+export default EnhancedCommunityScreen;

@@ -1,15 +1,21 @@
 import React, { useState } from 'react';
-import { View, Text, Pressable, ScrollView } from 'react-native';
+import { View, Text, Pressable, ScrollView, Switch } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import AppIcon from '../components/AppIcon';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
-import { useUserStore } from '../state/useUserStore';
+import { useProfileStore } from '../state/stores/useProfileStore';
 import Animated, { FadeInUp } from 'react-native-reanimated';
+import { LinearGradient } from 'expo-linear-gradient';
+import TopBar from '../components/TopBar';
+import { BoldActionButton, BoldMetricCard } from '../components/UIComponents';
+import { useNavigation } from '@react-navigation/native';
 
 export default function AccessibilitySettingsScreen() {
   const { colors, isDark } = useTheme();
-  const { settings, setSettings } = useUserStore();
+  const { settings, setSettings } = useProfileStore();
   const insets = useSafeAreaInsets();
+  const navigation = useNavigation();
   
   const a11y = settings.accessibility || { 
     fontScale: 'medium', 
@@ -18,123 +24,122 @@ export default function AccessibilitySettingsScreen() {
     haptics: true 
   };
 
+  // Collapsible sections state
+  const [expandedSections, setExpandedSections] = useState({
+    display: true,
+    interaction: true,
+    reading: true,
+    vision: true
+  });
+
+  const toggleSection = (section: keyof typeof expandedSections) => {
+    setExpandedSections(prev => ({
+      ...prev,
+      [section]: !prev[section]
+    }));
+  };
+
   function toggle(key: keyof typeof a11y) {
-    setSettings({ accessibility: { ...a11y, [key]: !a11y[key] } as any });
+    setSettings({ accessibility: { ...a11y, [key]: !a11y[key] } });
   }
 
-  const AccessibilitySection = ({ 
+  const CollapsibleSectionHeader = ({
     title, 
+    subtitle,
     icon, 
-    children, 
-    color = colors.primary 
-  }: {
-    title: string;
-    icon: keyof typeof Ionicons.glyphMap;
-    children: React.ReactNode;
-    color?: string;
-  }) => (
-    <Animated.View 
-      entering={FadeInUp}
-      className="mb-4"
-      style={{ backgroundColor: colors.surface, borderRadius: 16 }}
-    >
-      <View className="p-4 flex-row items-center">
-        <View 
-          className="w-10 h-10 rounded-full items-center justify-center mr-3"
-          style={{ backgroundColor: color + '20' }}
-        >
-          <Ionicons name={icon} size={20} color={color} />
-        </View>
-        <Text className="text-lg font-semibold" style={{ color: colors.textPrimary }}>
-          {title}
-        </Text>
-      </View>
-      
-      <View className="px-4 pb-4">
-        {children}
-      </View>
-    </Animated.View>
-  );
-
-  const AccessibilityItem = ({ 
-    title, 
-    description, 
-    value, 
+    isExpanded,
     onToggle,
-    type = 'toggle',
-    icon,
-    iconColor = colors.primary
+    color = colors.primary,
+    style
   }: {
     title: string;
-    description?: string;
-    value?: boolean;
-    onToggle?: (value: boolean) => void;
-    type?: 'toggle' | 'button';
-    icon?: keyof typeof Ionicons.glyphMap;
-    iconColor?: string;
+    subtitle: string;
+    icon: string;
+    isExpanded: boolean;
+    onToggle: () => void;
+    color?: string;
+    style?: object;
   }) => (
-    <View className="flex-row items-center justify-between py-3 border-b border-gray-200 dark:border-gray-700" style={{ borderColor: colors.border }}>
-      <View className="flex-row items-center flex-1">
-        {icon && (
-          <View 
-            className="w-8 h-8 rounded-full items-center justify-center mr-3"
-            style={{ backgroundColor: iconColor + '20' }}
-          >
-            <Ionicons name={icon} size={16} color={iconColor} />
+    <Pressable onPress={onToggle} style={[{ marginHorizontal: 16, marginBottom: 16 }, style]}>
+    <View style={{ 
+      flexDirection: 'row', 
+      alignItems: 'center', 
+      justifyContent: 'space-between', 
+        padding: 16,
+        backgroundColor: color,
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: color,
+    }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+          <View style={{
+              width: 32, 
+              height: 32, 
+              borderRadius: 16, 
+            backgroundColor: 'rgba(255,255,255,0.2)',
+              alignItems: 'center', 
+              justifyContent: 'center',
+              marginRight: 12,
+          }}>
+            <AppIcon name={icon as any} size={18} color="white" />
           </View>
-        )}
-        <View className="flex-1">
-          <Text className="font-medium" style={{ color: colors.textPrimary }}>
+        <View style={{ flex: 1 }}>
+          <Text style={{ 
+              fontWeight: '600',
+              fontSize: 16,
+              color: 'white'
+          }}>
             {title}
           </Text>
-          {description && (
-            <Text className="text-sm mt-1" style={{ color: colors.textSecondary }}>
-              {description}
+            <Text style={{ 
+              fontSize: 14, 
+              marginTop: 2,
+              color: 'rgba(255,255,255,0.8)'
+            }}>
+              {subtitle}
             </Text>
-          )}
+          </View>
         </View>
-      </View>
-      
-      {type === 'toggle' && onToggle && (
-        <View 
-          className="w-12 h-6 rounded-full items-center justify-center"
-          style={{ 
-            backgroundColor: value ? colors.primary : colors.border,
-            paddingHorizontal: 2
-          }}
-        >
-          <View 
-            className="w-5 h-5 rounded-full"
-            style={{ 
-              backgroundColor: 'white',
-              transform: [{ translateX: value ? 14 : 0 }]
-            }}
-          />
-        </View>
-      )}
+        <AppIcon
+          name={(isExpanded ? 'chevron-up' : 'chevron-down') as any}
+          size={20}
+          color="white"
+        />
     </View>
+    </Pressable>
   );
 
   const FontSizeSelector = () => (
-    <View className="mb-4">
-      <Text className="text-sm font-medium mb-3" style={{ color: colors.textSecondary }}>
+    <View style={{ marginBottom: 16 }}>
+      <Text style={{ 
+        fontSize: 14, 
+        fontWeight: '500', 
+        marginBottom: 12, 
+        color: colors.textSecondary 
+      }}>
         Text Size
       </Text>
-      <View className="flex-row gap-3">
+      <View style={{ flexDirection: 'row', gap: 12 }}>
         {(['small', 'medium', 'large'] as const).map(size => (
           <Pressable 
             key={size} 
             onPress={() => setSettings({ accessibility: { ...a11y, fontScale: size } })}
-            className="flex-1 py-3 px-4 rounded-xl items-center"
-            style={{ 
-              backgroundColor: a11y.fontScale === size ? colors.primary : colors.surface,
+            style={({ pressed }) => [
+              {
+              flex: 1, 
+              paddingVertical: 12, 
+              paddingHorizontal: 16, 
+              borderRadius: 12, 
+              alignItems: 'center',
+                backgroundColor: pressed ? colors.ripple : (a11y.fontScale === size ? colors.primary : colors.surface),
               borderWidth: 1,
               borderColor: a11y.fontScale === size ? colors.primary : colors.border
-            }}
+              }
+            ]}
           >
             <Text 
-              className="font-semibold"
               style={{ 
+                fontWeight: '600',
                 color: a11y.fontScale === size ? colors.textInverse : colors.textPrimary,
                 fontSize: size === 'small' ? 14 : size === 'medium' ? 16 : 18
               }}
@@ -150,165 +155,419 @@ export default function AccessibilitySettingsScreen() {
   return (
     <View style={{ 
       flex: 1, 
-      backgroundColor: colors.background,
-      paddingTop: insets.top 
+      backgroundColor: colors.background
     }}>
-      {/* Header */}
-      <View className="flex-row items-center px-6 py-4">
-        <Pressable 
-          onPress={() => {/* navigation.goBack() */}} 
-          className="mr-4 p-2 rounded-full"
-          style={{ backgroundColor: colors.surface }}
-        >
-          <Ionicons name="arrow-back" size={24} color={colors.textPrimary} />
-        </Pressable>
-        <View className="flex-1">
-          <Text className="text-2xl font-bold" style={{ color: colors.textPrimary }}>
-            Accessibility
-          </Text>
-          <Text className="text-sm mt-1" style={{ color: colors.textSecondary }}>
-            Adjust visual and interaction preferences
-          </Text>
-        </View>
-      </View>
+      <TopBar
+        variant="screen"
+        title="Accessibility"
+        subtitle="Adjust visual and interaction preferences"
+      />
 
       <ScrollView 
-        className="flex-1 px-6" 
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingBottom: 100, paddingHorizontal: 16 }}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 100 }}
       >
         {/* Display Settings */}
-        <AccessibilitySection
+        <Animated.View entering={FadeInUp} style={{ marginTop: 24 }}>
+          <CollapsibleSectionHeader
           title="Display"
+            subtitle="Visual appearance and text settings"
           icon="eye"
-          color={colors.primary}
-        >
-          <FontSizeSelector />
-          
-          <AccessibilityItem
-            title="High Contrast"
-            description="Increase contrast for better visibility"
-            value={a11y.highContrast}
-            onToggle={(value) => toggle('highContrast')}
-            type="toggle"
-            icon="contrast"
-            iconColor={colors.primary}
+            isExpanded={expandedSections.display}
+            onToggle={() => toggleSection('display')}
+            color="#3B82F6"
           />
           
-          <AccessibilityItem
-            title="Dark Mode"
-            description="Use dark theme for better readability"
-            value={settings.theme === 'dark'}
-            onToggle={(value) => setSettings({ theme: value ? 'dark' : 'light' })}
-            type="toggle"
-            icon="moon"
-            iconColor={colors.primary}
-          />
-        </AccessibilitySection>
+          {expandedSections.display && (
+            <View style={{
+              backgroundColor: colors.surface,
+              borderRadius: 16,
+              marginHorizontal: 16,
+              padding: 16,
+            }}>
+              <FontSizeSelector />
+              
+              {[
+                {
+                  title: "High Contrast",
+                  subtitle: "Increase contrast for better visibility",
+                  value: a11y.highContrast,
+                  onToggle: (value: boolean) => toggle('highContrast'),
+                  type: "switch" as const,
+                  icon: "contrast" as keyof typeof Ionicons.glyphMap,
+                  color: "#3B82F6"
+                },
+                {
+                  title: "Dark Mode",
+                  subtitle: "Use dark theme for better readability",
+                  value: settings.theme === 'dark',
+                  onToggle: (value: boolean) => setSettings({ theme: value ? 'dark' : 'light' }),
+                  type: "switch" as const,
+                  icon: "moon" as keyof typeof Ionicons.glyphMap,
+                  color: "#3B82F6"
+                }
+              ].map((item, index, array) => (
+                <Pressable
+                  key={item.title}
+                  style={({ pressed }) => [
+                    {
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      paddingVertical: 12,
+                      backgroundColor: pressed ? colors.ripple : 'transparent',
+                    },
+                    index < array.length - 1 && {
+                      borderBottomWidth: 1,
+                      borderBottomColor: colors.border,
+                    }
+                  ]}
+                  onPress={() => item.onToggle(!item.value)}
+                >
+                  <View style={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: 20,
+                    backgroundColor: colors.surfaceVariant,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginRight: 12,
+                  }}>
+                    <AppIcon name={item.icon as any} size={18} color={item.color} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{
+                      fontSize: 14,
+                      fontWeight: '600',
+                      color: colors.textPrimary
+                    }}>
+                      {item.title}
+                    </Text>
+                    <Text style={{
+                      fontSize: 12,
+                      color: colors.textSecondary,
+                      marginTop: 2
+                    }}>
+                      {item.subtitle}
+                    </Text>
+                  </View>
+                  {item.type === 'switch' && (
+                    <Switch
+                      value={item.value}
+                      onValueChange={item.onToggle}
+                      trackColor={{ false: colors.border, true: item.color + '40' }}
+                      thumbColor={item.value ? item.color : colors.textTertiary}
+                    />
+                  )}
+                </Pressable>
+              ))}
+            </View>
+          )}
+        </Animated.View>
 
         {/* Interaction Settings */}
-        <AccessibilitySection
+        <Animated.View entering={FadeInUp} style={{ marginTop: 24 }}>
+          <CollapsibleSectionHeader
           title="Interaction"
+            subtitle="Touch and feedback preferences"
           icon="hand-left"
-          color={colors.secondary}
-        >
-          <AccessibilityItem
-            title="Reduce Motion"
-            description="Minimize animations and transitions"
-            value={a11y.reduceMotion}
-            onToggle={(value) => toggle('reduceMotion')}
-            type="toggle"
-            icon="pause-circle"
-            iconColor={colors.secondary}
+            isExpanded={expandedSections.interaction}
+            onToggle={() => toggleSection('interaction')}
+            color="#10B981"
           />
           
-          <AccessibilityItem
-            title="Haptic Feedback"
-            description="Provide tactile feedback for interactions"
-            value={a11y.haptics}
-            onToggle={(value) => toggle('haptics')}
-            type="toggle"
-            icon="phone-portrait"
-            iconColor={colors.secondary}
-          />
-          
-          <AccessibilityItem
-            title="Sound Effects"
-            description="Play sounds for important actions"
-            value={true}
-            onToggle={() => {}}
-            type="toggle"
-            icon="volume-high"
-            iconColor={colors.secondary}
-          />
-        </AccessibilitySection>
+          {expandedSections.interaction && (
+            <View style={{
+              backgroundColor: colors.surface,
+              borderRadius: 16,
+              marginHorizontal: 16,
+              padding: 16,
+            }}>
+              {[
+                {
+                  title: "Reduce Motion",
+                  subtitle: "Minimize animations and transitions",
+                  value: a11y.reduceMotion,
+                  onToggle: (value: boolean) => toggle('reduceMotion'),
+                  type: "switch" as const,
+                  icon: "pause-circle" as keyof typeof Ionicons.glyphMap,
+                  color: "#10B981"
+                },
+                {
+                  title: "Haptic Feedback",
+                  subtitle: "Provide tactile feedback for interactions",
+                  value: a11y.haptics,
+                  onToggle: (value: boolean) => toggle('haptics'),
+                  type: "switch" as const,
+                  icon: "phone-portrait" as keyof typeof Ionicons.glyphMap,
+                  color: "#10B981"
+                },
+                {
+                  title: "Sound Effects",
+                  subtitle: "Play sounds for important actions",
+                  value: true,
+                  onToggle: (_value: boolean) => {},
+                  type: "switch" as const,
+                  icon: "volume-high" as keyof typeof Ionicons.glyphMap,
+                  color: "#10B981"
+                }
+              ].map((item, index, array) => (
+                <Pressable
+                  key={item.title}
+                  style={({ pressed }) => [
+                    {
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      paddingVertical: 12,
+                      backgroundColor: pressed ? colors.ripple : 'transparent',
+                    },
+                    index < array.length - 1 && {
+                      borderBottomWidth: 1,
+                      borderBottomColor: colors.border,
+                    }
+                  ]}
+                  onPress={() => item.onToggle(!item.value)}
+                >
+                  <View style={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: 20,
+                    backgroundColor: colors.surfaceVariant,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginRight: 12,
+                  }}>
+                    <AppIcon name={item.icon as any} size={18} color={item.color} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{
+                      fontSize: 14,
+                      fontWeight: '600',
+                      color: colors.textPrimary
+                    }}>
+                      {item.title}
+                    </Text>
+                    <Text style={{
+                      fontSize: 12,
+                      color: colors.textSecondary,
+                      marginTop: 2
+                    }}>
+                      {item.subtitle}
+                    </Text>
+                  </View>
+                  {item.type === 'switch' && (
+                    <Switch
+                      value={item.value}
+                      onValueChange={item.onToggle}
+                      trackColor={{ false: colors.border, true: item.color + '40' }}
+                      thumbColor={item.value ? item.color : colors.textTertiary}
+                    />
+                  )}
+                </Pressable>
+              ))}
+            </View>
+          )}
+        </Animated.View>
 
         {/* Reading & Navigation */}
-        <AccessibilitySection
+        <Animated.View entering={FadeInUp} style={{ marginTop: 24 }}>
+          <CollapsibleSectionHeader
           title="Reading & Navigation"
+            subtitle="Screen reader and navigation support"
           icon="book"
-          color={colors.success}
-        >
-          <AccessibilityItem
-            title="Screen Reader Support"
-            description="Optimize for screen readers"
-            value={true}
-            onToggle={() => {}}
-            type="toggle"
-            icon="accessibility"
-            iconColor={colors.success}
+            isExpanded={expandedSections.reading}
+            onToggle={() => toggleSection('reading')}
+            color="#F59E0B"
           />
           
-          <AccessibilityItem
-            title="Large Touch Targets"
-            description="Increase size of interactive elements"
-            value={false}
-            onToggle={() => {}}
-            type="toggle"
-            icon="hand-left"
-            iconColor={colors.success}
-          />
-          
-          <AccessibilityItem
-            title="Auto-Play Prevention"
-            description="Prevent automatic media playback"
-            value={true}
-            onToggle={() => {}}
-            type="toggle"
-            icon="play-circle"
-            iconColor={colors.success}
-          />
-        </AccessibilitySection>
+          {expandedSections.reading && (
+            <View style={{
+              backgroundColor: colors.surface,
+              borderRadius: 16,
+              marginHorizontal: 16,
+              padding: 16,
+            }}>
+              {[
+                {
+                  title: "Screen Reader Support",
+                  subtitle: "Optimize for screen readers",
+                  value: true,
+                  onToggle: (_value: boolean) => {},
+                  type: "switch" as const,
+                  icon: "accessibility" as keyof typeof Ionicons.glyphMap,
+                  color: "#F59E0B"
+                },
+                {
+                  title: "Large Touch Targets",
+                  subtitle: "Increase size of interactive elements",
+                  value: false,
+                  onToggle: (_value: boolean) => {},
+                  type: "switch" as const,
+                  icon: "hand-left" as keyof typeof Ionicons.glyphMap,
+                  color: "#F59E0B"
+                },
+                {
+                  title: "Auto-Play Prevention",
+                  subtitle: "Prevent automatic media playback",
+                  value: true,
+                  onToggle: (_value: boolean) => {},
+                  type: "switch" as const,
+                  icon: "play-circle" as keyof typeof Ionicons.glyphMap,
+                  color: "#F59E0B"
+                }
+              ].map((item, index, array) => (
+                <Pressable
+                  key={item.title}
+                  style={({ pressed }) => [
+                    {
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      paddingVertical: 12,
+                      backgroundColor: pressed ? colors.ripple : 'transparent',
+                    },
+                    index < array.length - 1 && {
+                      borderBottomWidth: 1,
+                      borderBottomColor: colors.border,
+                    }
+                  ]}
+                  onPress={() => item.onToggle(!item.value)}
+                >
+                  <View style={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: 20,
+                    backgroundColor: colors.surfaceVariant,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginRight: 12,
+                  }}>
+                    <AppIcon name={item.icon as any} size={18} color={item.color} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{
+                      fontSize: 14,
+                      fontWeight: '600',
+                      color: colors.textPrimary
+                    }}>
+                      {item.title}
+                    </Text>
+                    <Text style={{
+                      fontSize: 12,
+                      color: colors.textSecondary,
+                      marginTop: 2
+                    }}>
+                      {item.subtitle}
+                    </Text>
+                  </View>
+                  {item.type === 'switch' && (
+                    <Switch
+                      value={item.value}
+                      onValueChange={item.onToggle}
+                      trackColor={{ false: colors.border, true: item.color + '40' }}
+                      thumbColor={item.value ? item.color : colors.textTertiary}
+                    />
+                  )}
+                </Pressable>
+              ))}
+            </View>
+          )}
+        </Animated.View>
 
         {/* Color & Vision */}
-        <AccessibilitySection
+        <Animated.View entering={FadeInUp} style={{ marginTop: 24 }}>
+          <CollapsibleSectionHeader
           title="Color & Vision"
+            subtitle="Color accessibility and vision support"
           icon="color-palette"
-          color={colors.accent}
-        >
-          <AccessibilityItem
-            title="Color Blind Support"
-            description="Optimize colors for color vision deficiency"
-            value={false}
-            onToggle={() => {}}
-            type="toggle"
-            icon="eye-outline"
-            iconColor={colors.accent}
+            isExpanded={expandedSections.vision}
+            onToggle={() => toggleSection('vision')}
+            color="#EF4444"
           />
           
-          <AccessibilityItem
-            title="Custom Color Themes"
-            description="Choose your preferred color scheme"
-            value={false}
-            onToggle={() => {}}
-            type="toggle"
-            icon="brush"
-            iconColor={colors.accent}
-          />
-        </AccessibilitySection>
+          {expandedSections.vision && (
+            <View style={{
+              backgroundColor: colors.surface,
+              borderRadius: 16,
+              marginHorizontal: 16,
+              padding: 16,
+            }}>
+              {[
+                {
+                  title: "Color Blind Support",
+                  subtitle: "Optimize colors for color vision deficiency",
+                  value: false,
+                  onToggle: (_value: boolean) => {},
+                  type: "switch" as const,
+                  icon: "eye-outline" as keyof typeof Ionicons.glyphMap,
+                  color: "#EF4444"
+                },
+                {
+                  title: "Custom Color Themes",
+                  subtitle: "Choose your preferred color scheme",
+                  value: false,
+                  onToggle: (_value: boolean) => {},
+                  type: "switch" as const,
+                  icon: "brush" as keyof typeof Ionicons.glyphMap,
+                  color: "#EF4444"
+                }
+              ].map((item, index, array) => (
+                <Pressable
+                  key={item.title}
+                  style={({ pressed }) => [
+                    {
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      paddingVertical: 12,
+                      backgroundColor: pressed ? colors.ripple : 'transparent',
+                    },
+                    index < array.length - 1 && {
+                      borderBottomWidth: 1,
+                      borderBottomColor: colors.border,
+                    }
+                  ]}
+                  onPress={() => item.onToggle(!item.value)}
+                >
+                  <View style={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: 20,
+                    backgroundColor: colors.surfaceVariant,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginRight: 12,
+                  }}>
+                    <AppIcon name={item.icon as any} size={18} color={item.color} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{
+                      fontSize: 14,
+                      fontWeight: '600',
+                      color: colors.textPrimary
+                    }}>
+                      {item.title}
+                    </Text>
+                    <Text style={{
+                      fontSize: 12,
+                      color: colors.textSecondary,
+                      marginTop: 2
+                    }}>
+                      {item.subtitle}
+                    </Text>
+                  </View>
+                  {item.type === 'switch' && (
+                    <Switch
+                      value={item.value}
+                      onValueChange={item.onToggle}
+                      trackColor={{ false: colors.border, true: item.color + '40' }}
+                      thumbColor={item.value ? item.color : colors.textTertiary}
+                    />
+                  )}
+                </Pressable>
+              ))}
+            </View>
+          )}
+        </Animated.View>
       </ScrollView>
     </View>
   );
 }
-
-
