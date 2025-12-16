@@ -72,7 +72,7 @@ export default function FinancialCoachingCard({
               Object.values(userBalance.owes ?? {}).reduce((sum, amount) => sum + Number(amount), 0),
           }
         : undefined;
-      const coachingInsights = aiService.generateCoachingInsights(
+      const coachingInsights = await aiService.generateCoachingInsights(
         personalExpenses.filter((e) => e.userId === currentUser?.id),
         budgets.filter((b) => b.userId === currentUser?.id),
         financialGoals.filter((g) => g.userId === currentUser?.id),

@@ -96,6 +96,12 @@ export interface NotificationSettings {
       endTime: string;
     };
   };
+  reminders: {
+    defaultReminderHours: number;  // Default hours before due date (e.g., 24)
+    defaultSnoozeHours: number;    // Default snooze duration (e.g., 24)
+    autoRemind: boolean;            // Auto-remind if not paid
+    maxReminders: number;           // Max reminders per payment (e.g., 3)
+  };
 }
 
 interface NotificationState {
@@ -169,6 +175,12 @@ const defaultSettings: NotificationSettings = {
       startTime: '22:00',
       endTime: '08:00'
     }
+  },
+  reminders: {
+    defaultReminderHours: 24,  // Remind 24 hours before due
+    defaultSnoozeHours: 24,     // Snooze for 24 hours
+    autoRemind: true,          // Auto-remind if not paid
+    maxReminders: 3             // Max 3 reminders per payment
   }
 };
 
@@ -296,7 +308,10 @@ export const useNotificationStore = create<NotificationState>()(
           case 'settlement':
             return settings.settlements[category as keyof typeof settings.settlements] ?? true;
           case 'reminder':
-            return settings.settlements[category as keyof typeof settings.settlements] ?? true;
+            // Reminders use a different settings structure (reminders object)
+            // For now, check if reminders are enabled in general settings
+            // Category-specific reminder settings can be added later if needed
+            return settings.reminders?.autoRemind ?? true;
           default:
             return true;
         }

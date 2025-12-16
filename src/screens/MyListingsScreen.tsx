@@ -1,11 +1,12 @@
 import React from 'react';
-import { View, Text, FlatList, TouchableOpacity } from 'react-native';
+import { View, Text, TouchableOpacity } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../context/ThemeContext';
 import { useProfileStore } from '../state/stores/useProfileStore';
 import { useCommunityRoomsStore } from '../state/stores/useCommunityRoomsStore';
 import { useCommunityMarketplaceStore } from '../state/stores/useCommunityMarketplaceStore';
 import TopBar from '../components/TopBar';
+import { OptimizedFlatList } from '../components/OptimizedFlatList';
 
 export default function MyListingsScreen() {
   const { colors } = useTheme();
@@ -27,7 +28,7 @@ export default function MyListingsScreen() {
         variant="screen"
         title="My Listings"
       />
-      <FlatList
+      <OptimizedFlatList
         data={data}
         keyExtractor={(it) => `${it.type}-${it.id}`}
         renderItem={({ item }) => (

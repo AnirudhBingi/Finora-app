@@ -9,13 +9,15 @@
  */
 
 import React from 'react';
-import { View, Text, StyleSheet, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Switch, TextInput } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, { FadeInUp } from 'react-native-reanimated';
+import { isAfter } from 'date-fns';
 import { useTheme } from '../../context/ThemeContext';
 import { SPACING, RADIUS, FONT_SIZES } from '../../constants/designTokens';
 import { RideWizardState } from '../../hooks/useRideWizard';
 import { BoldActionButton, BoldCard } from '../UIComponents';
+import ReminderConfig from '../ReminderConfig';
 
 interface Step3Props {
   state: RideWizardState;
@@ -273,6 +275,179 @@ export const Step3_ReviewAndConfirm: React.FC<Step3Props> = ({
         </Animated.View>
       )}
 
+      {/* Optional: Ride Reminder */}
+      {state.rideDate && isAfter(new Date(state.rideDate), new Date()) && (
+        <Animated.View entering={FadeInUp.delay(540)}>
+          <View style={styles.section}>
+            <View style={styles.optionalHeader}>
+              <Text style={[styles.optionalLabel, { color: colors.textPrimary }]}>
+                ⏰ Ride Reminder
+              </Text>
+              <Text style={[styles.optionalTag, { color: colors.textTertiary }]}>
+                Optional
+              </Text>
+            </View>
+
+            <ReminderConfig
+              enabled={state.enableReminder}
+              onToggle={(enabled) => {
+                onUpdateField('enableReminder', enabled);
+                if (enabled && state.rideDate) {
+                  // Calculate reminder date: ride date minus hours before
+                  const rideDateTime = new Date(state.rideDate);
+                  if (state.rideTime) {
+                    const [hours, minutes] = state.rideTime.split(':').map(Number);
+                    rideDateTime.setHours(hours, minutes, 0, 0);
+                  }
+                  const reminderDate = new Date(rideDateTime);
+                  reminderDate.setHours(reminderDate.getHours() - state.reminderHoursBefore);
+                  onUpdateField('reminderDate', reminderDate);
+                }
+              }}
+              date={state.reminderDate}
+              onDateChange={(date) => {
+                onUpdateField('reminderDate', date);
+                // Recalculate hours before if ride date/time changes
+                if (state.rideDate) {
+                  const rideDateTime = new Date(state.rideDate);
+                  if (state.rideTime) {
+                    const [hours, minutes] = state.rideTime.split(':').map(Number);
+                    rideDateTime.setHours(hours, minutes, 0, 0);
+                  }
+                  const hoursBefore = Math.round((rideDateTime.getTime() - date.getTime()) / (1000 * 60 * 60));
+                  if (hoursBefore > 0) {
+                    onUpdateField('reminderHoursBefore', hoursBefore);
+                  }
+                }
+              }}
+              amount={state.totalCost}
+              currency="USD"
+            />
+          </View>
+        </Animated.View>
+      )}
+
+      {/* Optional: Recurring Ride */}
+      {state.rideDate && isAfter(new Date(state.rideDate), new Date()) && (
+        <Animated.View entering={FadeInUp.delay(545)}>
+          <View style={styles.section}>
+            <View style={[styles.saveTemplateCard, { 
+              backgroundColor: state.isRecurring ? colors.primary + '15' : colors.surface,
+              borderColor: state.isRecurring ? colors.primary : colors.border,
+            }]}>
+              <View style={styles.saveTemplateHeader}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.saveTemplateTitle, { color: colors.textPrimary }]}>
+                    🔁 Make This Recurring
+                  </Text>
+                  <Text style={[styles.saveTemplateDesc, { color: colors.textSecondary }]}>
+                    Automatically create this ride on a schedule
+                  </Text>
+                </View>
+                <Switch
+                  value={state.isRecurring}
+                  onValueChange={(value) => onUpdateField('isRecurring', value)}
+                  trackColor={{ false: colors.surfaceVariant, true: colors.primary + '80' }}
+                  thumbColor={state.isRecurring ? colors.primary : colors.textTertiary}
+                />
+              </View>
+              
+              {state.isRecurring && (
+                <View style={{ marginTop: SPACING.md, gap: SPACING.md }}>
+                  {/* Pattern Selection */}
+                  <View>
+                    <Text style={[styles.label, { color: colors.textSecondary, marginBottom: SPACING.sm }]}>
+                      Repeat Frequency
+                    </Text>
+                    <View style={{ flexDirection: 'row', gap: SPACING.sm }}>
+                      {(['daily', 'weekly', 'monthly'] as const).map((pattern) => (
+                        <Pressable
+                          key={pattern}
+                          onPress={() => onUpdateField('recurringPattern', pattern)}
+                          style={[
+                            styles.patternButton,
+                            {
+                              backgroundColor: state.recurringPattern === pattern
+                                ? colors.primary + '20'
+                                : colors.surfaceVariant,
+                              borderColor: state.recurringPattern === pattern
+                                ? colors.primary
+                                : colors.border,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.patternButtonText,
+                              {
+                                color: state.recurringPattern === pattern
+                                  ? colors.primary
+                                  : colors.textSecondary,
+                                fontWeight: state.recurringPattern === pattern ? '700' : '500',
+                              },
+                            ]}
+                          >
+                            {pattern.charAt(0).toUpperCase() + pattern.slice(1)}
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  </View>
+                  
+                  {state.recurringPattern && (
+                    <Text style={[styles.infoText, { color: colors.textSecondary }]}>
+                      This ride will be automatically created {state.recurringPattern === 'daily' ? 'every day' : state.recurringPattern === 'weekly' ? 'every week' : 'every month'} starting from {state.rideDate?.toLocaleDateString()}.
+                    </Text>
+                  )}
+                </View>
+              )}
+            </View>
+          </View>
+        </Animated.View>
+      )}
+
+      {/* Optional: Save as Template */}
+      <Animated.View entering={FadeInUp.delay(550)}>
+        <View style={[styles.saveTemplateCard, { 
+          backgroundColor: state.saveAsTemplate ? colors.primary + '15' : colors.surface,
+          borderColor: state.saveAsTemplate ? colors.primary : colors.border,
+        }]}>
+          <View style={styles.saveTemplateHeader}>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.saveTemplateTitle, { color: colors.textPrimary }]}>
+                💾 Save as Template
+              </Text>
+              <Text style={[styles.saveTemplateDesc, { color: colors.textSecondary }]}>
+                Reuse this ride configuration later
+              </Text>
+            </View>
+            <Switch
+              value={state.saveAsTemplate}
+              onValueChange={(value) => onUpdateField('saveAsTemplate', value)}
+              trackColor={{ false: colors.surfaceVariant, true: colors.primary + '80' }}
+              thumbColor={state.saveAsTemplate ? colors.primary : colors.textTertiary}
+            />
+          </View>
+          
+          {state.saveAsTemplate && (
+            <TextInput
+              value={state.templateName}
+              onChangeText={(text) => onUpdateField('templateName', text)}
+              placeholder={state.description || "Enter template name (e.g., Home to Work)"}
+              placeholderTextColor={colors.textTertiary}
+              style={[
+                styles.templateNameInput,
+                {
+                  backgroundColor: colors.surfaceVariant,
+                  borderColor: colors.border,
+                  color: colors.textPrimary,
+                },
+              ]}
+            />
+          )}
+        </View>
+      </Animated.View>
+
       {/* Navigation Buttons */}
       <Animated.View entering={FadeInUp.delay(600)} style={styles.navContainer}>
         <BoldActionButton
@@ -411,6 +586,33 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: FONT_SIZES.xs,
     marginLeft: SPACING.xs,
+  },
+  saveTemplateCard: {
+    borderRadius: RADIUS.lg,
+    padding: SPACING.lg,
+    borderWidth: 1,
+    marginBottom: SPACING.lg,
+  },
+  saveTemplateHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: SPACING.md,
+  },
+  saveTemplateTitle: {
+    fontSize: FONT_SIZES.md,
+    fontWeight: '700',
+    marginBottom: 4,
+  },
+  saveTemplateDesc: {
+    fontSize: FONT_SIZES.sm,
+  },
+  templateNameInput: {
+    borderRadius: RADIUS.md,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.md,
+    fontSize: FONT_SIZES.md,
+    borderWidth: 1,
   },
   navContainer: {
     marginTop: SPACING.xl,

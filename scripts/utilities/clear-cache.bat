@@ -17,11 +17,12 @@ if exist .expo (
 )
 
 echo.
-echo [2/2] Starting Metro with clear cache...
+echo [2/2] Starting Metro with clear cache and increased heap size...
 echo      This will open the Expo dev tools in your browser
+echo      Using 8GB heap size for better performance
 echo.
 
-npx expo start --clear
+node --max-old-space-size=8192 node_modules/@expo/cli/build/bin/cli start --clear
 
 echo.
 echo ✓ Metro cache cleared and dev server started!

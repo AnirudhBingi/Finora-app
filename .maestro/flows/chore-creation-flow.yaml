@@ -1,0 +1,133 @@
+# Chore Flow: Create → Assign → Complete
+# Tests the complete chore creation and completion flow
+
+appId: ${APP_ID}
+---
+# Prerequisites: User must be logged in
+- launchApp
+
+# Wait for main app
+- assertVisible:
+    - ".*dashboard.*|.*home.*|.*billchop.*|.*chores.*"
+    timeout: 10000
+
+# Navigate to Chores
+- tapOn:
+    text: ".*chores.*|.*tasks.*"
+    optional: true
+- tapOn:
+    id: ".*chores.*tab.*|.*tasks.*tab.*"
+    optional: true
+
+# Wait for chores screen
+- assertVisible:
+    - ".*chores.*|.*tasks.*"
+    timeout: 5000
+
+# Tap create/add chore button
+- tapOn:
+    text: ".*add.*|.*create.*|.*new.*chore.*|.*new.*task.*"
+    optional: true
+- tapOn:
+    id: ".*add.*button.*|.*create.*button.*|.*fab.*"
+    optional: true
+
+# Wait for chore creation form
+- assertVisible:
+    - ".*title.*|.*description.*|.*create.*chore.*"
+    timeout: 5000
+
+# Fill chore form
+- inputText: "Test Chore"
+- tapOn:
+    id: ".*title.*|.*name.*|.*what.*"
+    optional: true
+
+- inputText: "Test chore description"
+- tapOn:
+    id: ".*description.*|.*notes.*"
+    optional: true
+
+# Select assignment (if visible)
+- runFlow:
+    when:
+      visible: ".*assign.*|.*who.*|.*assignment.*"
+    commands:
+      - tapOn:
+          text: ".*assign.*|.*select.*|.*choose.*"
+          optional: true
+      - tapOn:
+          text: ".*select.*|.*choose.*"
+          optional: true
+
+# Select category (if visible)
+- runFlow:
+    when:
+      visible: ".*category.*|.*type.*"
+    commands:
+      - tapOn:
+          text: ".*category.*|.*type.*"
+          optional: true
+      - tapOn:
+          text: ".*select.*|.*choose.*"
+          optional: true
+
+# Submit chore
+- tapOn:
+    text: ".*save.*|.*create.*|.*add.*chore.*|.*add.*task.*"
+    optional: true
+- tapOn:
+    id: ".*submit.*|.*save.*button.*"
+    optional: true
+
+# Wait for chore to be created and return to list
+- assertVisible:
+    - ".*chores.*|.*tasks.*|.*Test Chore.*"
+    timeout: 10000
+
+# Verify chore appears in list
+- assertVisible:
+    - ".*Test Chore.*"
+    timeout: 5000
+
+---
+# Flow: Complete Chore
+- launchApp
+
+# Navigate to Chores
+- tapOn:
+    text: ".*chores.*|.*tasks.*"
+    optional: true
+
+# Find and tap on the test chore
+- tapOn:
+    text: ".*Test Chore.*"
+    optional: true
+
+# Wait for chore detail screen
+- assertVisible:
+    - ".*Test Chore.*|.*complete.*|.*done.*"
+    timeout: 5000
+
+# Mark as complete
+- tapOn:
+    text: ".*complete.*|.*done.*|.*finish.*|.*mark.*complete.*"
+    optional: true
+- tapOn:
+    id: ".*complete.*button.*|.*done.*button.*"
+    optional: true
+
+# Confirm completion if dialog appears
+- runFlow:
+    when:
+      visible: ".*confirm.*|.*are.*you.*sure.*"
+    commands:
+      - tapOn:
+          text: ".*complete.*|.*confirm.*|.*yes.*"
+          optional: true
+
+# Verify chore is marked complete
+- assertVisible:
+    - ".*complete.*|.*done.*|.*finished.*"
+    timeout: 5000
+

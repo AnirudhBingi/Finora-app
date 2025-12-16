@@ -7,14 +7,17 @@
  * - Date picker
  */
 
-import React, { useState } from 'react';
-import { View, Text, TextInput, Pressable, StyleSheet, ScrollView, Platform } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import { View, Text, TextInput, Pressable, StyleSheet, ScrollView, Platform, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useTheme } from '../../context/ThemeContext';
 import { SPACING, RADIUS, FONT_SIZES } from '../../constants/designTokens';
 import { PersonalFinanceWizardState } from '../../hooks/usePersonalFinanceWizard';
 import { BoldActionButton } from '../UIComponents';
+import { templatesService, PersonalFinanceTemplate } from '../../services/facade/templatesService';
+import { getCurrentUserId } from '../../utils/authUtils';
+import AppIcon from '../AppIcon';
 
 // Quick amount suggestions
 const EXPENSE_QUICK_AMOUNTS = [5, 10, 20, 50, 100, 200];
@@ -33,6 +36,14 @@ export const PFStep1_AmountAndBasicInfo: React.FC<PFStep1Props> = ({
 }) => {
   const { colors, isDark } = useTheme();
   const [showDatePicker, setShowDatePicker] = useState(false);
+  const [templates, setTemplates] = useState<PersonalFinanceTemplate[]>([]);
+  const [templatesLoading, setTemplatesLoading] = useState(false);
+  const userId = getCurrentUserId();
+  
+  // Load templates when component mounts or transactionType changes
+  useEffect(() => {
+    loadTemplateSuggestions();
+  }, [state.transactionType]);
 
   const isExpense = state.transactionType === 'expense';
   const quickAmounts = isExpense ? EXPENSE_QUICK_AMOUNTS : INCOME_QUICK_AMOUNTS;
@@ -48,6 +59,94 @@ export const PFStep1_AmountAndBasicInfo: React.FC<PFStep1Props> = ({
 
   const handleQuickAmount = (amount: number) => {
     onUpdateField('amount', amount.toString());
+  };
+
+  // Load template suggestions
+  const loadTemplateSuggestions = async () => {
+    if (!userId) return;
+    
+    setTemplatesLoading(true);
+    try {
+      // Get suggested templates for personal finance (filter by transaction type)
+      const allTemplates = await templatesService.getSuggestedTemplates(userId, 'personal_finance', 10);
+      
+      // Filter by transaction type
+      const filtered = allTemplates.filter((t): t is PersonalFinanceTemplate => {
+        if (t.type !== 'personal_finance') return false;
+        return t.transactionType === state.transactionType;
+      });
+      
+      setTemplates(filtered.slice(0, 3)); // Show top 3
+    } catch (error) {
+      console.error('Failed to load templates:', error);
+      setTemplates([]);
+    } finally {
+      setTemplatesLoading(false);
+    }
+  };
+
+  // Apply template to wizard state
+  const applyTemplate = async (template: PersonalFinanceTemplate) => {
+    onUpdateField('title', template.name);
+    if (template.amount) {
+      onUpdateField('amount', template.amount.toString());
+    }
+    if (template.category) {
+      onUpdateField('category', template.category);
+    }
+    if (template.description) {
+      onUpdateField('description', template.description);
+    }
+    if (template.isRecurring !== undefined) {
+      onUpdateField('isRecurring', template.isRecurring);
+    }
+    if (template.recurringPattern) {
+      // Parse recurring pattern if needed
+      // For now, just set isRecurring to true
+      onUpdateField('isRecurring', true);
+    }
+    
+    // Increment usage count
+    try {
+      await templatesService.incrementUsage(template.id);
+    } catch (error) {
+      console.error('Failed to increment template usage:', error);
+    }
+  };
+
+  // Get category icon
+  const getCategoryIcon = (category: string): string => {
+    const iconMap: Record<string, string> = {
+      food: '🍽️',
+      groceries: '🥬',
+      transportation: '🚗',
+      entertainment: '🎬',
+      healthcare: '🏥',
+      education: '📚',
+      utilities: '💡',
+      rent: '🏠',
+      subscriptions: '📱',
+      coffee: '☕',
+      gifts: '🎁',
+      travel: '✈️',
+      personal_care: '💄',
+      fitness: '💪',
+      salary: '💼',
+      freelance: '💻',
+      part_time: '⏰',
+      family_support: '👨‍👩‍👧',
+      scholarship: '🎓',
+      investment: '📈',
+      bonus: '🎯',
+      refund: '💰',
+      side_hustle: '🚀',
+      rental_income: '🏘️',
+      online_sales: '🛍️',
+      tutoring: '📝',
+      gig_work: '🚗',
+      other: '📦',
+    };
+    return iconMap[category] || '📦';
   };
 
   const canProceed = state.title.trim() && state.amount && parseFloat(state.amount) > 0;
@@ -196,6 +295,54 @@ export const PFStep1_AmountAndBasicInfo: React.FC<PFStep1Props> = ({
         )}
       </View>
 
+      {/* Template Suggestions */}
+      {(templates.length > 0 || templatesLoading) && (
+        <View style={styles.section}>
+          <Text style={[styles.label, { color: colors.textPrimary }]}>
+            ⚡ Quick Templates
+          </Text>
+          {templatesLoading ? (
+            <View style={[styles.templateLoadingContainer, { backgroundColor: colors.surface }]}>
+              <ActivityIndicator size="small" color={colors.primary} />
+              <Text style={[styles.templateLoadingText, { color: colors.textSecondary }]}>
+                Loading templates...
+              </Text>
+            </View>
+          ) : (
+            <View style={styles.templateGrid}>
+              {templates.map((template) => (
+                <Pressable
+                  key={template.id}
+                  onPress={() => applyTemplate(template)}
+                  style={[
+                    styles.templateCard,
+                    {
+                      backgroundColor: colors.surface,
+                      borderColor: colors.border,
+                    },
+                  ]}
+                >
+                  <Text style={styles.templateIcon}>
+                    {getCategoryIcon(template.category || 'other')}
+                  </Text>
+                  <Text 
+                    style={[styles.templateName, { color: colors.textPrimary }]}
+                    numberOfLines={2}
+                  >
+                    {template.name}
+                  </Text>
+                  {template.amount && (
+                    <Text style={[styles.templateMeta, { color: colors.textSecondary }]}>
+                      {currencySymbol}{template.amount.toFixed(2)}
+                    </Text>
+                  )}
+                </Pressable>
+              ))}
+            </View>
+          )}
+        </View>
+      )}
+
       {/* Next Button */}
       <View style={styles.section}>
         <BoldActionButton
@@ -314,6 +461,44 @@ const styles = StyleSheet.create({
     fontSize: FONT_SIZES.sm,
     textAlign: 'center',
     marginTop: SPACING.sm,
+  },
+  templateGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: SPACING.md,
+  },
+  templateCard: {
+    width: '31%',
+    minWidth: 100,
+    padding: SPACING.md,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    alignItems: 'center',
+  },
+  templateIcon: {
+    fontSize: 32,
+    marginBottom: SPACING.sm,
+  },
+  templateName: {
+    fontSize: FONT_SIZES.sm,
+    fontWeight: '600',
+    textAlign: 'center',
+    marginBottom: SPACING.xs,
+  },
+  templateMeta: {
+    fontSize: FONT_SIZES.xs,
+    textAlign: 'center',
+  },
+  templateLoadingContainer: {
+    padding: SPACING.lg,
+    borderRadius: RADIUS.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexDirection: 'row',
+    gap: SPACING.sm,
+  },
+  templateLoadingText: {
+    fontSize: FONT_SIZES.sm,
   },
 });
 

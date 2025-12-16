@@ -98,6 +98,8 @@ export const createCoreAuthActions = (
             isAuthenticated: true,
             currentUser: result.user,
             isLoading: false,
+            // @ts-ignore - internal flag not in public interface
+            authReady: true,
           });
           
           // Initialize UserGuide store for returning user
@@ -123,6 +125,9 @@ export const createCoreAuthActions = (
               devConsole.warn('⚠️ Core Auth: Failed to setup real-time listeners:', error);
             }
           }, 0);
+        } else {
+          // If signIn didn't succeed, ensure isLoading is false
+          set({ isLoading: false });
         }
         return result;
       } catch (error) {
@@ -203,6 +208,8 @@ export const createCoreAuthActions = (
             currentUser: result.user,
             isLoading: false,
             onboardingCompleted: false,
+            // @ts-ignore - internal flag not in public interface
+            authReady: true,
           });
           
           try {
@@ -226,6 +233,9 @@ export const createCoreAuthActions = (
               devConsole.warn('⚠️ Core Auth: Failed to setup real-time listeners:', error);
             }
           }, 0);
+        } else {
+          // If signUp didn't succeed, ensure isLoading is false
+          set({ isLoading: false });
         }
         
         return result;

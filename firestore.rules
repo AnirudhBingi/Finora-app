@@ -34,29 +34,8 @@ service cloud.firestore {
       (request.auth.uid == resource.data.createdBy);
     }
     
-    // Allow read access to chores by group membership when querying by groupId
-    // Uses resource-based check to be query-safe
-    // Handles cases where group document might not exist or be accessible
-    function isGroupMemberByGroupIdResource() {
-      return isAuthenticated() &&
-             resource.data.groupId != null && (
-               // Try to check group membership, but fail gracefully if group doesn't exist
-               (
-                 exists(/databases/$(database)/documents/groups/$(resource.data.groupId)) &&
-                 (
-                   // User is the group creator
-                   request.auth.uid == get(/databases/$(database)/documents/groups/$(resource.data.groupId)).data.createdBy ||
-                   // User is in members array (supports various field names)
-                   containsUser(get(/databases/$(database)/documents/groups/$(resource.data.groupId)).data.members) ||
-                   containsUser(get(/databases/$(database)/documents/groups/$(resource.data.groupId)).data.memberIds) ||
-                   containsUser(get(/databases/$(database)/documents/groups/$(resource.data.groupId)).data.memberUids) ||
-                   containsUser(get(/databases/$(database)/documents/groups/$(resource.data.groupId)).data.groupMembers) ||
-                   // Group is public
-                   (get(/databases/$(database)/documents/groups/$(resource.data.groupId)).data.isPublic == true)
-                 )
-               )
-             );
-    }
+    // Note: Group membership check for chores is handled directly in the chores rules
+    // to keep rules query-safe and avoid document lookups that aren't query-compatible
     
     // Check if user is involved in a ride
     function isRideParticipant(rideId) {
@@ -230,28 +209,71 @@ service cloud.firestore {
         request.auth.uid == request.resource.data.fromUserId;
     }
     
-    // Chores - assigned users and creators can access
-    // Also allow access if user is a member of the group (for group chores)
-    // Note: For queries by groupId, isGroupMemberByGroupIdResource() fails because it uses get()
-    // So we allow authenticated users to read chores with groupId (query-safe)
-    // Client-side code only queries groups the user belongs to, so this is safe
+    // Chores - assigned users, creators, and group members can access
+    // Query-safe rules that work with where() queries
     match /chores/{choreId} {
       allow read: if isAuthenticated() && (
         // Direct participant checks (query-safe - these work with all query types)
+        // Query: where('assignedTo', '==', userId)
         (resource.data.assignedTo != null && request.auth.uid == resource.data.assignedTo) ||
+        // Query: where('createdBy', '==', userId)
         (resource.data.createdBy != null && request.auth.uid == resource.data.createdBy) ||
+        // Query: where('participants', 'array-contains', userId)
         containsUser(resource.data.participants) ||
+        // Query: where('assignees', 'array-contains', userId)
         containsUser(resource.data.assignees) ||
-        // For group chores: Allow authenticated users (query-safe)
-        // Client-side code only queries groups the user belongs to via listByGroup()
-        (resource.data.groupId != null)
+        // For group chores: Allow reading if groupId exists and is not empty (query-safe)
+        // Works with queries: where('groupId', '==', groupId)
+        // Note: Empty string groupId means individual chore, which should only be readable by creator/assignee (checked above)
+        // So we check that groupId exists AND is not empty string
+        (resource.data.groupId != null && resource.data.groupId != '')
       );
       allow create: if isAuthenticated();
-      allow update, delete: if isAuthenticated() && (
+      allow update: if isAuthenticated() && (
         (resource.data.assignedTo != null && request.auth.uid == resource.data.assignedTo) ||
         (resource.data.createdBy != null && request.auth.uid == resource.data.createdBy) ||
         containsUser(resource.data.participants) ||
         containsUser(resource.data.assignees)
+      );
+      allow delete: if isAuthenticated() && (
+        (resource.data.createdBy != null && request.auth.uid == resource.data.createdBy)
+      );
+    }
+    
+    // Templates collection - users can read default templates and their own templates
+    // Query-safe: rules work with where() queries on userId and isDefault
+    match /templates/{templateId} {
+      allow read: if isAuthenticated() && (
+        // Default templates (isDefault: true) are readable by all authenticated users
+        // This works with queries: where('isDefault', '==', true)
+        resource.data.isDefault == true ||
+        // User's own templates - works with queries: where('userId', '==', userId)
+        (resource.data.userId != null && resource.data.userId == request.auth.uid)
+      );
+      allow create: if isAuthenticated() && (
+        // Users can create their own templates (userId must match authenticated user)
+        (request.resource.data.userId != null && request.resource.data.userId == request.auth.uid) ||
+        // Allow creating default templates (for seeding) - requires isDefault flag
+        (request.resource.data.isDefault == true)
+      );
+      allow update, delete: if isAuthenticated() && (
+        // Users can only update/delete their own templates (not default ones)
+        (resource.data.userId != null && resource.data.userId == request.auth.uid && resource.data.isDefault != true)
+      );
+    }
+    
+    // Legacy choreTemplates collection (for backward compatibility)
+    match /choreTemplates/{templateId} {
+      allow read: if isAuthenticated() && (
+        resource.data.isDefault == true ||
+        (resource.data.userId != null && resource.data.userId == request.auth.uid)
+      );
+      allow create: if isAuthenticated() && (
+        (request.resource.data.userId != null && request.resource.data.userId == request.auth.uid) ||
+        (request.resource.data.isDefault == true)
+      );
+      allow update, delete: if isAuthenticated() && (
+        (resource.data.userId != null && resource.data.userId == request.auth.uid && resource.data.isDefault != true)
       );
     }
     
@@ -316,6 +338,13 @@ service cloud.firestore {
     // Notifications - stored under users/{userId}/notifications subcollection
     // Users can only access their own notifications
     match /users/{userId}/notifications/{notificationId} {
+      allow read, write: if isAuthenticated() && request.auth.uid == userId;
+      allow create: if isAuthenticated() && request.auth.uid == userId;
+    }
+    
+    // Push tokens - stored under users/{userId}/pushTokens subcollection
+    // Users can only access their own push tokens
+    match /users/{userId}/pushTokens/{deviceId} {
       allow read, write: if isAuthenticated() && request.auth.uid == userId;
       allow create: if isAuthenticated() && request.auth.uid == userId;
     }

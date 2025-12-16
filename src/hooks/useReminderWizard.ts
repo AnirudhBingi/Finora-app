@@ -24,6 +24,8 @@ export interface ReminderWizardState {
   isHomeCountry: boolean;
   linkedBudgetId?: string;
   linkedBudgetName?: string;
+  saveAsTemplate: boolean;
+  templateName: string;
 }
 
 export interface ReminderWizardActions {
@@ -60,6 +62,8 @@ function buildDefaultState(mode: "local" | "home"): ReminderWizardState {
     isHomeCountry,
     linkedBudgetId: undefined,
     linkedBudgetName: undefined,
+    saveAsTemplate: false,
+    templateName: "",
   };
 }
 
@@ -182,6 +186,8 @@ export function useReminderWizard(
       isHomeCountry: reminder.mode === "home",
       linkedBudgetId: reminder.linkedBudgetId,
       linkedBudgetName: reminder.linkedBudgetName,
+      saveAsTemplate: false,
+      templateName: "",
     });
   }, []);
 

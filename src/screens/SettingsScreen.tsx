@@ -122,6 +122,16 @@ export default function SettingsScreen() {
     }
   };
 
+  const handleFinancialCoachingToggle = (value: boolean) => {
+    const prev = settings.aiAssistant ?? { allowLLM: true, persistConversations: false, allowFinancialCoaching: false };
+    setSettings({
+      aiAssistant: {
+        ...prev,
+        allowFinancialCoaching: value,
+      },
+    });
+  };
+
   const appPreferencesItems = [
     {
       title: "Dark Mode",
@@ -173,6 +183,17 @@ export default function SettingsScreen() {
   ];
 
   const dataPrivacyItems = [
+    {
+      title: "Financial Coaching",
+      subtitle: settings.aiAssistant?.allowFinancialCoaching 
+        ? "AI-powered personalized financial advice enabled"
+        : "Enable AI-powered financial coaching and advice",
+      icon: "sparkles" as any,
+      color: colors.warning,
+      type: "switch" as const,
+      value: settings.aiAssistant?.allowFinancialCoaching ?? false,
+      onToggle: handleFinancialCoachingToggle
+    },
     {
       title: "Export Data",
       subtitle: "Download all your data",

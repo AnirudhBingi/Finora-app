@@ -181,7 +181,20 @@ export default function ChatScreen() {
     };
   };
   
-  const chatId = params?.chatId || 'default';
+  // ✅ FIX: Generate consistent chatId from participant IDs for direct messages
+  // This ensures both users access the same room
+  const generateDirectChatId = (userId1: string, userId2: string): string => {
+    // Sort IDs to ensure consistency (same room ID regardless of who initiates)
+    const sorted = [userId1, userId2].sort();
+    return `direct_${sorted[0]}_${sorted[1]}`;
+  };
+  
+  const resolvedChatId = params?.chatId || 
+    (params?.otherUserId && effectiveUserId 
+      ? generateDirectChatId(effectiveUserId, params.otherUserId)
+      : 'default');
+  
+  const chatId = resolvedChatId;
   const otherUserId: string | undefined = params?.otherUserId;
   const chatType = params?.chatType || 'direct';
   const communityContext = params?.communityContext;
@@ -190,6 +203,9 @@ export default function ChatScreen() {
   // State for other user's name
   const [otherUserName, setOtherUserName] = useState<string>('');
   const [otherUserAvatar, setOtherUserAvatar] = useState<string | undefined>(undefined);
+  
+  // Track the actual room ID (may differ from chatId if room is created)
+  const [actualRoomId, setActualRoomId] = useState<string>(chatId);
   
   const scrollViewRef = useRef<ScrollView>(null);
   // ✅ PHASE 2: unsubscribeRef removed - cleanup now handled by useFirebaseListener hook
@@ -252,7 +268,51 @@ export default function ChatScreen() {
       setIsLoading(true);
       console.log('🔄 Loading chat room:', chatId);
       
-      // Get or create chat room
+      // For direct messages, try to find room by participants first
+      // Note: Firestore doesn't support exact array match, so we query by array-contains and filter
+      if (chatType === 'direct' && otherUserId && effectiveUserId) {
+        const chatRoomRef = collection(db, "chatRooms");
+        
+        // Query rooms where current user is a participant and type is direct
+        const q = query(
+          chatRoomRef,
+          where("participants", "array-contains", effectiveUserId),
+          where("type", "==", "direct")
+        );
+        
+        try {
+          const querySnapshot = await getDocs(q);
+          // Filter to find room with both participants
+          const participants = [effectiveUserId, otherUserId].sort();
+          const matchingRoom = querySnapshot.docs.find(doc => {
+            const data = doc.data();
+            const roomParticipants = (data.participants || []).sort();
+            return roomParticipants.length === 2 && 
+                   roomParticipants[0] === participants[0] &&
+                   roomParticipants[1] === participants[1];
+          });
+          
+          if (matchingRoom) {
+            // Found existing room
+            const chatRoomData = matchingRoom.data();
+            const roomId = matchingRoom.id;
+            setActualRoomId(roomId);
+            setChatRoom({
+              id: roomId,
+              ...chatRoomData,
+              createdAt: chatRoomData.createdAt?.toDate() || new Date(),
+              updatedAt: chatRoomData.updatedAt?.toDate() || new Date(),
+            } as ChatRoom);
+            setIsLoading(false);
+            return;
+          }
+        } catch (queryErr: any) {
+          // If query fails, fall through to create
+          console.warn('⚠️ Query by participants failed, will try to create room:', queryErr);
+        }
+      }
+      
+      // Try to find room by ID
       const chatRoomRef = collection(db, "chatRooms");
       const q = query(
         chatRoomRef,
@@ -260,20 +320,22 @@ export default function ChatScreen() {
       );
       
       try {
-      const querySnapshot = await getDocs(q);
-      if (querySnapshot.empty) {
-        // Create new chat room if it doesn't exist
-        await createChatRoom();
-      } else {
-        // Load existing chat room
-        const chatRoomDoc = querySnapshot.docs[0];
-        const chatRoomData = chatRoomDoc.data();
-        setChatRoom({
-          id: chatRoomDoc.id,
-          ...chatRoomData,
-          createdAt: chatRoomData.createdAt?.toDate() || new Date(),
-          updatedAt: chatRoomData.updatedAt?.toDate() || new Date(),
-        } as ChatRoom);
+        const querySnapshot = await getDocs(q);
+        if (querySnapshot.empty) {
+          // Create new chat room if it doesn't exist
+          await createChatRoom();
+        } else {
+          // Load existing chat room
+          const chatRoomDoc = querySnapshot.docs[0];
+          const chatRoomData = chatRoomDoc.data();
+          const roomId = chatRoomDoc.id;
+          setActualRoomId(roomId);
+          setChatRoom({
+            id: roomId,
+            ...chatRoomData,
+            createdAt: chatRoomData.createdAt?.toDate() || new Date(),
+            updatedAt: chatRoomData.updatedAt?.toDate() || new Date(),
+          } as ChatRoom);
         }
       } catch (permErr: any) {
         // If read is denied because room doesn't exist yet (no participants), create it
@@ -297,13 +359,19 @@ export default function ChatScreen() {
     try {
       console.log('🔄 Creating new chat room');
       
+      // Ensure participants are sorted for consistency
+      const participants = otherUserId && effectiveUserId 
+        ? [effectiveUserId, otherUserId].sort()
+        : [effectiveUserId || '', otherUserId || ''].filter(Boolean);
+      
       const newChatRoom: Omit<ChatRoom, 'id' | 'createdAt' | 'updatedAt'> = {
-        participants: [effectiveUserId || '', otherUserId || ''],
+        participants,
         unreadCount: 0,
         type: 'direct',
         name: otherUser?.userName || 'New Chat',
         description: `Direct message with ${otherUser?.userName || 'user'}`,
-        avatar: otherUser?.profilePicture
+        avatar: otherUser?.profilePicture,
+        id: chatId, // Store the generated chatId for consistency
       };
 
       const chatRoomRef = collection(db, "chatRooms");
@@ -322,8 +390,10 @@ export default function ChatScreen() {
         updatedAt: new Date()
       };
 
+      // Update the actual room ID to match the created room
+      setActualRoomId(docRef.id);
       setChatRoom(createdChatRoom);
-      console.log('✅ New chat room created');
+      console.log('✅ New chat room created with ID:', docRef.id);
       
     } catch (error) {
       console.error('❌ Failed to create chat room:', error);
@@ -333,12 +403,13 @@ export default function ChatScreen() {
 
   // ✅ PHASE 2: Migrated to useFirebaseListener with ListenerManager
   // This provides listener pooling, debouncing, and automatic cleanup
+  // ✅ FIX: Use actualRoomId instead of chatId for message listener
   useFirebaseListener(
     () => {
       const messagesRef = collection(db, "chatMessages");
       return query(
         messagesRef,
-        where("chatId", "==", chatId),
+        where("chatId", "==", actualRoomId),
         orderBy("timestamp", "desc"),
         limit(100)
       );
@@ -364,12 +435,12 @@ export default function ChatScreen() {
       // Mark messages as read
       markMessagesAsRead(newMessages);
     },
-    {
-      key: `chat-messages-${chatId}`,
+      {
+      key: `chat-messages-${actualRoomId}`,
       debounce: true,
       debounceDelay: 300,
       priority: 'critical',
-      enabled: !!chatId && !!effectiveUserId,
+      enabled: !!actualRoomId && !!effectiveUserId,
       onError: (error) => {
         console.error('❌ Failed to setup message listener:', error);
       }
@@ -1184,9 +1255,10 @@ export default function ChatScreen() {
     setIsSearching(true);
     try {
       const messagesRef = collection(db, "chatMessages");
+      const roomIdToSearch = chatRoom?.id || actualRoomId || chatId;
       const q = query(
         messagesRef,
-        where("chatId", "==", chatId),
+        where("chatId", "==", roomIdToSearch),
         orderBy("timestamp", "desc"),
         limit(100)
       );

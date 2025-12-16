@@ -1,39 +1,18 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
-  ScrollView,
-  Pressable,
-  Dimensions,
   StyleSheet,
   StatusBar,
-  Alert,
   TouchableOpacity
 } from 'react-native';
-import { PanGestureHandler } from 'react-native-gesture-handler';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import TopBar from '../components/TopBar';
 import Animated, {
-  FadeInUp,
-  FadeInDown,
-  SlideInRight,
-  SlideOutLeft,
-  FadeOutUp,
-  SlideInUp,
-  SlideOutUp
+  FadeInUp
 } from 'react-native-reanimated';
-import { BlurView } from 'expo-blur';
-import { useAuthStore } from '../state/useAuthStore';
 import { useTheme } from '../context/ThemeContext';
-import { 
-  BoldCard,
-  BoldActionButton,
-  BoldMetricCard
-} from '../components/UIComponents';
 import FinoraLoginCharacter from '../components/FinoraLoginCharacter';
-
-const { width, height } = Dimensions.get('window');
 
 interface OnboardingScreenProps {
   onComplete?: () => void;
@@ -56,7 +35,6 @@ interface OnboardingStep {
 
 export default function WelcomeOnboardingScreen({ onComplete }: OnboardingScreenProps) {
   const [currentStep, setCurrentStep] = useState(0);
-  const { completeOnboarding } = useAuthStore();
   const { colors, isDark } = useTheme();
   
   console.log('🎯 WelcomeOnboardingScreen rendering');
@@ -137,14 +115,10 @@ export default function WelcomeOnboardingScreen({ onComplete }: OnboardingScreen
   ];
 
   const handleComplete = async () => {
-    try {
-      await completeOnboarding();
-      if (onComplete) {
-        onComplete();
-      }
-    } catch (error) {
-      console.error('Failed to complete onboarding:', error);
-      Alert.alert('Error', 'Failed to complete onboarding. Please try again.');
+    // Welcome onboarding completion is handled by AuthNavigator via onComplete callback
+    // This is separate from post-login onboarding (which uses completeOnboarding from auth store)
+    if (onComplete) {
+      onComplete();
     }
   };
 

@@ -29,11 +29,14 @@ async function getGroupsService() {
 interface GroupState {
   groups: Group[];
   loading: boolean;
+  groupsLastDoc: any | null;
+  groupsHasMore: boolean;
 
   addGroup: (group: Group) => Promise<void>;
   updateGroup: (groupId: string, updates: Partial<Group>) => Promise<void>;
   deleteGroup: (groupId: string) => Promise<void>;
   loadGroupsFromFirebase: (userId: string) => Promise<void>;
+  loadMoreGroups: (userId: string) => Promise<void>;
   getGroupExpenses: (groupId: string) => any[];
   subscribeToGroups: (userId: string) => Promise<() => void>;
 }
@@ -41,6 +44,8 @@ interface GroupState {
 export const useGroupStore = create<GroupState>((set, get) => ({
   groups: [],
   loading: false,
+  groupsLastDoc: null,
+  groupsHasMore: false,
 
   addGroup: async (group) => {
     const prevGroups = get().groups;
@@ -122,15 +127,51 @@ export const useGroupStore = create<GroupState>((set, get) => ({
         return;
       }
       const groupsService = await getGroupsService();
-      const allGroups = await groupsService.records.list(userId);
-      // ✅ FIX: Filter out test/demo groups to prevent continuous warnings
-      const groups = allGroups.filter(g => {
-        const isTestGroup = g.id === 'group1' || g.id === 'group2' || (g.id?.startsWith('group') && /^group\d+$/.test(g.id));
-        return !isTestGroup;
-      });
-      set({ groups, loading: false });
+      const result = await groupsService.records.list(userId, { pageSize: 20 });
+      // Handle paginated result
+      if (result && 'groups' in result) {
+        const groups = result.groups.filter(g => {
+          const isTestGroup = g.id === 'group1' || g.id === 'group2' || (g.id?.startsWith('group') && /^group\d+$/.test(g.id));
+          return !isTestGroup;
+        });
+        set({ groups, loading: false, groupsLastDoc: result.lastDoc, groupsHasMore: result.hasMore });
+      } else {
+        // Fallback for non-paginated result (backward compatibility)
+        const allGroups = Array.isArray(result) ? result : [];
+        const groups = allGroups.filter(g => {
+          const isTestGroup = g.id === 'group1' || g.id === 'group2' || (g.id?.startsWith('group') && /^group\d+$/.test(g.id));
+          return !isTestGroup;
+        });
+        set({ groups, loading: false, groupsLastDoc: null, groupsHasMore: false });
+      }
     } catch (error) {
       console.error("❌ Failed to load groups:", error);
+      set({ loading: false });
+    }
+  },
+
+  loadMoreGroups: async (userId) => {
+    const state = get();
+    if (!state.groupsHasMore || state.loading) return;
+    
+    set({ loading: true });
+    try {
+      const groupsService = await getGroupsService();
+      const result = await groupsService.records.list(userId, { pageSize: 20, lastDocSnapshot: state.groupsLastDoc });
+      if (result && 'groups' in result) {
+        const newGroups = result.groups.filter(g => {
+          const isTestGroup = g.id === 'group1' || g.id === 'group2' || (g.id?.startsWith('group') && /^group\d+$/.test(g.id));
+          return !isTestGroup;
+        });
+        set({ 
+          groups: [...state.groups, ...newGroups], 
+          loading: false, 
+          groupsLastDoc: result.lastDoc, 
+          groupsHasMore: result.hasMore 
+        });
+      }
+    } catch (error) {
+      console.error("❌ Failed to load more groups:", error);
       set({ loading: false });
     }
   },

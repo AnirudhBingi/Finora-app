@@ -1,0 +1,89 @@
+# Expense Flow: Create → Split → View
+# Tests the complete expense creation and viewing flow
+
+appId: ${APP_ID}
+---
+# Prerequisites: User must be logged in
+- launchApp
+
+# Wait for main app
+- assertVisible:
+    - ".*dashboard.*|.*home.*|.*billchop.*|.*chores.*"
+    timeout: 10000
+
+# Navigate to BillChop/Expenses
+- tapOn:
+    text: ".*billchop.*|.*expenses.*|.*split.*"
+    optional: true
+- tapOn:
+    id: ".*billchop.*tab.*|.*expenses.*tab.*"
+    optional: true
+
+# Wait for expenses screen
+- assertVisible:
+    - ".*expenses.*|.*billchop.*|.*split.*"
+    timeout: 5000
+
+# Tap create/add expense button
+- tapOn:
+    text: ".*add.*|.*create.*|.*new.*expense.*|.*split.*bill.*"
+    optional: true
+- tapOn:
+    id: ".*add.*button.*|.*create.*button.*|.*fab.*"
+    optional: true
+
+# Wait for expense creation form
+- assertVisible:
+    - ".*amount.*|.*description.*|.*create.*expense.*"
+    timeout: 5000
+
+# Fill expense form
+- inputText: "50.00"
+- tapOn:
+    id: ".*amount.*|.*price.*|.*cost.*"
+    optional: true
+
+- inputText: "Test Expense"
+- tapOn:
+    id: ".*description.*|.*title.*|.*what.*"
+    optional: true
+
+# Select group or friends (if required)
+- runFlow:
+    when:
+      visible: ".*group.*|.*friends.*|.*split.*with.*"
+    commands:
+      - tapOn:
+          text: ".*group.*|.*friends.*|.*select.*"
+          optional: true
+      - tapOn:
+          text: ".*select.*|.*choose.*"
+          optional: true
+
+# Select split method (if visible)
+- runFlow:
+    when:
+      visible: ".*split.*method.*|.*how.*to.*split.*"
+    commands:
+      - tapOn:
+          text: ".*equal.*|.*percentage.*|.*custom.*"
+          optional: true
+
+# Submit expense
+- tapOn:
+    text: ".*save.*|.*create.*|.*add.*expense.*|.*split.*"
+    optional: true
+- tapOn:
+    id: ".*submit.*|.*save.*button.*"
+    optional: true
+
+# Wait for expense to be created and return to list
+- assertVisible:
+    - ".*expenses.*|.*billchop.*|.*Test Expense.*"
+    timeout: 10000
+
+# Verify expense appears in list
+- assertVisible:
+    - ".*Test Expense.*|.*50.*"
+    timeout: 5000
+

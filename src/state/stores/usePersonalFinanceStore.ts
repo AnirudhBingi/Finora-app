@@ -970,9 +970,9 @@ export const usePersonalFinanceStore = create<PersonalFinanceState>((set, get) =
       }
 
       if (targetGoal.userId) {
-        invalidateFinancialInsights(targetGoal.userId, 'goal_progress').catch(err => 
-          console.warn('⚠️ Failed to invalidate cache for goal progress:', err)
-        );
+      invalidateFinancialInsights(targetGoal.userId, 'goal_progress').catch(err => 
+        console.warn('⚠️ Failed to invalidate cache for goal progress:', err)
+      );
       }
     } catch (error) {
       console.error('❌ Failed to persist goal progress:', error);

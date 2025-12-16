@@ -464,6 +464,23 @@ const AppContent = () => {
         await wait(2000); // allow auth state to hydrate
         const currentUser = useAuthStore.getState().currentUser;
         if (currentUser?.id) {
+          // ✅ Register for push notifications
+          if (NOTIFICATIONS_ENABLED) {
+            try {
+              bootstrapStage = "import-pushNotifications";
+              const { pushNotificationService } = await import('./src/services/pushNotifications');
+              bootstrapStage = "register-pushNotifications";
+              const token = await pushNotificationService.registerForPushNotifications();
+              if (token) {
+                devConsole.log('✅ Push notifications registered');
+              } else {
+                devConsole.log('ℹ️ Push notifications not available (permissions or device)');
+              }
+            } catch (pushError) {
+              devConsole.warn('⚠️ Push notification registration failed (non-blocking):', pushError);
+            }
+          }
+
           if (FINANCE_AUTOMATION_ENABLED) {
             setStartupMessage("Preparing personal finance automations...");
             let automationFinished = false;

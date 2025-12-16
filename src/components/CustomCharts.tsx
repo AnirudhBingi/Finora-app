@@ -1,8 +1,10 @@
 import React, { useCallback } from 'react';
-import { View, Text, Pressable, Share, StyleProp, ViewStyle } from 'react-native';
+import { View, Text, Pressable, Share, StyleProp, ViewStyle, Dimensions } from 'react-native';
 import Animated, { FadeInRight } from 'react-native-reanimated';
 import Svg, { Path, Circle, Line, Text as SvgText } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
+
+const { width: screenWidth } = Dimensions.get('window');
 
 interface LineChartData {
   labels: string[];
@@ -266,12 +268,12 @@ export const CustomPieChart: React.FC<PieChartProps> = ({
   title = 'Category Breakdown',
   description = 'Pie chart summarising category distribution.',
 }) => {
-  // Calculate safe dimensions to prevent overflow
-  const safeWidth = Math.min(width * 0.5, 150);
-  const safeHeight = Math.min(height, 200);
+  // Calculate safe dimensions - make chart much larger
+  const safeWidth = Math.min(width - 32, screenWidth - 80); // Use most of available width
+  const safeHeight = Math.min(height, 280); // Increased height
   const centerX = safeWidth / 2;
   const centerY = safeHeight / 2;
-  const radius = Math.min(safeWidth, safeHeight) / 3;
+  const radius = Math.min(safeWidth, safeHeight) / 2.5; // Larger radius for bigger chart
   
   const total = data.reduce((sum, item) => sum + item.amount, 0);
   
@@ -332,24 +334,35 @@ export const CustomPieChart: React.FC<PieChartProps> = ({
       }}
       shareIconColor={isDark ? '#E5E7EB' : '#6B7280'}
     >
-      <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' }}>
-        {/* Pie Chart - Fixed sizing to prevent overflow */}
-        <View style={{ width: Math.min(width * 0.5, 150), height: Math.min(height, 200), alignItems: 'center', justifyContent: 'center' }}>
-          <Svg width={Math.min(width * 0.5, 150)} height={Math.min(height, 200)} viewBox={`0 0 ${Math.min(width * 0.5, 150)} ${Math.min(height, 200)}`}>
+      <View>
+        {/* Pie Chart - Large and centered */}
+        <View style={{ 
+          width: safeWidth, 
+          height: safeHeight, 
+          alignItems: 'center', 
+          justifyContent: 'center',
+          marginBottom: 20,
+        }}>
+          <Svg width={safeWidth} height={safeHeight} viewBox={`0 0 ${safeWidth} ${safeHeight}`}>
             {slices.map((slice, index) => (
               <Path
                 key={index}
                 d={slice.pathData}
                 fill={slice.color}
                 stroke="#FFFFFF"
-                strokeWidth={2}
+                strokeWidth={3}
               />
             ))}
           </Svg>
         </View>
         
-        {/* Legend - Fixed to prevent text overflow */}
-        <View style={{ flex: 1, paddingLeft: 12, minWidth: 120 }}>
+        {/* Legend - Below chart, in a grid layout to prevent text overlay */}
+        <View style={{ 
+          flexDirection: 'row', 
+          flexWrap: 'wrap',
+          justifyContent: 'space-between',
+          gap: 12,
+        }}>
           {data.map((item, index) => (
             <Animated.View
               key={index}
@@ -357,25 +370,28 @@ export const CustomPieChart: React.FC<PieChartProps> = ({
               style={{
                 flexDirection: 'row',
                 alignItems: 'center',
-                marginBottom: 8
+                width: '48%', // Two columns
+                marginBottom: 12,
+                paddingVertical: 4,
               }}
             >
               <View
                 style={{
-                  width: 12,
-                  height: 12,
-                  borderRadius: 6,
+                  width: 16,
+                  height: 16,
+                  borderRadius: 8,
                   backgroundColor: item.color,
-                  marginRight: 8,
+                  marginRight: 10,
                   flexShrink: 0,
                 }}
               />
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text 
                   style={{
-                    fontSize: 12,
-                    fontWeight: '600',
-                    color: isDark ? '#FFFFFF' : '#111827'
+                    fontSize: 13,
+                    fontWeight: '700',
+                    color: isDark ? '#FFFFFF' : '#111827',
+                    marginBottom: 2,
                   }}
                   numberOfLines={1}
                   ellipsizeMode="tail"
@@ -384,12 +400,13 @@ export const CustomPieChart: React.FC<PieChartProps> = ({
                 </Text>
                 <Text 
                   style={{
-                    fontSize: 10,
-                    color: isDark ? '#9CA3AF' : '#6B7280'
+                    fontSize: 11,
+                    color: isDark ? '#9CA3AF' : '#6B7280',
+                    fontWeight: '500',
                   }}
                   numberOfLines={1}
                 >
-                  ${item.amount} • {((item.amount / total) * 100).toFixed(1)}%
+                  ${item.amount.toLocaleString()} • {((item.amount / total) * 100).toFixed(1)}%
                 </Text>
               </View>
             </Animated.View>

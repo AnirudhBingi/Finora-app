@@ -1,9 +1,10 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { View, Text, ScrollView, Alert, Pressable } from 'react-native';
 import { RouteProp, useRoute, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import TopBar from '../components/TopBar';
 import { formatSafe } from '../utils/dateSafe';
 import { RootStackParamList } from '../types';
@@ -16,6 +17,7 @@ import { useTheme } from '../context/ThemeContext';
 import { Expense } from '../types';
 import { useNavigationChromeStore } from '../state/useNavigationChromeStore';
 import { calculateIndividualAmounts } from '../utils/balanceCalculator';
+import { advancedFeaturesService } from '../services/facade/advancedFeaturesService';
 
 type ExpenseDetailRouteProp = RouteProp<RootStackParamList, 'ExpenseDetail'>;
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
@@ -32,6 +34,7 @@ const ExpenseDetailScreen = () => {
   const { colors, isDark } = useTheme();
   const registerContextActions = useNavigationChromeStore((state) => state.registerContextActions);
   const [expense, setExpense] = useState<Expense | null>(null);
+  const rideAcceptanceChecked = useRef(false);
 
   // Safely convert Firestore Timestamp | string | number | Date to Date
   const toDateSafe = (value: any): Date | null => {
@@ -49,6 +52,57 @@ const ExpenseDetailScreen = () => {
     const foundExpense = expenses.find(e => e.id === expenseId);
     setExpense(foundExpense || null);
   }, [expenseId, expenses]);
+
+  // Check for ride acceptance when expense is loaded
+  useEffect(() => {
+    const checkRideAcceptance = async () => {
+      if (!expense || !currentUser || rideAcceptanceChecked.current) return;
+      
+      // Only process ride expenses where current user is a passenger (not the driver)
+      if (expense.isRideShare && 
+          expense.paidBy !== currentUser.id && 
+          expense.splitBetween.includes(currentUser.id)) {
+        
+        rideAcceptanceChecked.current = true;
+        
+        // Check if we've already sent acceptance notification for this expense
+        const acceptanceKey = `ride_accepted_${expense.id}_${currentUser.id}`;
+        const alreadyAccepted = await AsyncStorage.getItem(acceptanceKey);
+        
+        if (!alreadyAccepted) {
+          // Get driver info
+          const driverId = expense.paidBy;
+          const driver = friends.find(f => f.id === driverId) || 
+                        (driverId === currentUser.id ? currentUser : null);
+          const driverName = driver?.name || 'Driver';
+          
+          // Get ride description
+          const rideDescription = expense.title.replace(/^🚗\s*/, '') || expense.description || 'Ride';
+          
+          try {
+            // Send ride accepted notification to driver
+            await advancedFeaturesService.notifications.sendRideAcceptedNotification(
+              driverId,
+              currentUser.name || 'Passenger',
+              rideDescription,
+              expense.id
+            );
+            
+            // Mark as accepted so we don't send again
+            await AsyncStorage.setItem(acceptanceKey, 'true');
+            
+            console.log(`✅ Ride acceptance notification sent for expense ${expense.id}`);
+          } catch (error) {
+            console.error('Failed to send ride acceptance notification:', error);
+            // Reset flag so we can try again
+            rideAcceptanceChecked.current = false;
+          }
+        }
+      }
+    };
+    
+    checkRideAcceptance();
+  }, [expense, currentUser, friends]);
 
   const handleEdit = useCallback(() => {
     if (!expense) {

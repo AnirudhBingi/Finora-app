@@ -32,11 +32,14 @@ import {
   BoldCard,
   BoldActionButton
 } from '../components/UIComponents';
+import SwipeableChoreCard from '../components/chores/SwipeableChoreCard';
 import { 
   safePickImageFromLibrary, 
   requestMediaLibraryPermissions,
   validateImageUri 
 } from '../utils/imageUtils';
+import AdvancedFiltersModal from '../components/search/AdvancedFiltersModal';
+import { SearchFilters, DateRange } from '../utils/searchAndFilter';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -51,6 +54,19 @@ const ChoresScreen = memo(function ChoresScreen() {
   
   // ✅ SECURITY: Use getCurrentUserId() helper for consistent, secure user ID retrieval
   const userId = getCurrentUserId();
+
+  // Calculate pending verifications count
+  const pendingVerificationsCount = useMemo(() => {
+    if (!userId) return 0;
+    const userGroups = groups.filter(g => g.members.includes(userId));
+    const groupIds = userGroups.map(g => g.id);
+    return chores.filter(chore => 
+      chore.verificationStatus === 'pending' &&
+      chore.status === 'completed' &&
+      (groupIds.includes(chore.groupId) || chore.createdBy === userId) &&
+      chore.completedBy !== userId
+    ).length;
+  }, [chores, groups, userId]);
   
   // NEW: Use theme context for consistent theming
   const { colors } = useTheme();
@@ -70,6 +86,17 @@ const ChoresScreen = memo(function ChoresScreen() {
   
   // NEW: Progressive disclosure state
   const [expandedChoreId, setExpandedChoreId] = useState<string | null>(null);
+  
+  // Advanced filters state
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+  const [advancedFilters, setAdvancedFilters] = useState<{
+    dateRange?: { start: Date; end: Date };
+    pointsRange?: { min: number; max: number };
+    assignees?: string[];
+  }>({});
+  
+  // Long press menu state
+  const [longPressMenuChore, setLongPressMenuChore] = useState<Chore | null>(null);
 
   // ✅ FIX: Helper function to get user name including current user
   const getUserName = useCallback((userId: string | undefined): string => {
@@ -140,9 +167,10 @@ const ChoresScreen = memo(function ChoresScreen() {
     );
   }, [safeChores, userId, groups]); // ✅ SECURITY: Use authenticated userId
   
-  // Enhanced filtering with better search (Memoized)
+  // Enhanced filtering with better search (Memoized) - includes advanced filters
   const getFilteredChores = useCallback((choreList: Chore[]) => {
     return choreList.filter(chore => {
+      // Basic filters
       const matchesStatus = selectedFilter === 'all' || chore.status === selectedFilter;
       const matchesCategory = selectedCategory === 'all' || chore.category === selectedCategory;
       const matchesSearch = searchQuery === '' || 
@@ -152,9 +180,29 @@ const ChoresScreen = memo(function ChoresScreen() {
         (chore.tags && chore.tags.some(tag => tag.toLowerCase().includes(searchQuery.toLowerCase())));
       const matchesCompletion = showCompleted ? true : chore.status !== 'completed';
       
-      return matchesStatus && matchesCategory && matchesSearch && matchesCompletion;
+      // Advanced filters
+      let matchesDateRange = true;
+      if (advancedFilters.dateRange && chore.dueDate) {
+        const dueDate = chore.dueDate instanceof Date ? chore.dueDate : new Date(chore.dueDate);
+        matchesDateRange = dueDate >= advancedFilters.dateRange.start && dueDate <= advancedFilters.dateRange.end;
+      } else if (advancedFilters.dateRange && !chore.dueDate) {
+        matchesDateRange = false; // If date range is set but chore has no due date, exclude it
+      }
+      
+      let matchesPointsRange = true;
+      if (advancedFilters.pointsRange) {
+        matchesPointsRange = chore.points >= advancedFilters.pointsRange.min && chore.points <= advancedFilters.pointsRange.max;
+      }
+      
+      let matchesAssignees = true;
+      if (advancedFilters.assignees && advancedFilters.assignees.length > 0) {
+        matchesAssignees = chore.assignedTo ? advancedFilters.assignees.includes(chore.assignedTo) : false;
+      }
+      
+      return matchesStatus && matchesCategory && matchesSearch && matchesCompletion && 
+             matchesDateRange && matchesPointsRange && matchesAssignees;
     });
-  }, [selectedFilter, selectedCategory, searchQuery, showCompleted]);
+  }, [selectedFilter, selectedCategory, searchQuery, showCompleted, advancedFilters]);
 
   const filteredTasks = getFilteredChores(allMyTasks);
 
@@ -191,12 +239,21 @@ const ChoresScreen = memo(function ChoresScreen() {
       : 0
   };
 
-  // Load chores once when this screen is focused (no long-lived listeners)
+  // ✅ CRITICAL: Set up real-time subscriptions and load chores
   useFocusEffect(
     React.useCallback(() => {
       if (!userId) return () => {};
+      
+      // Load initial chores
       useChoreStore.getState().loadChoresFromFirebase(userId);
-      return () => {};
+      
+      // Set up real-time subscriptions for live updates
+      const cleanup = useChoreStore.getState().subscribeToRealtimeChores(userId);
+      
+      // Cleanup subscriptions when screen loses focus
+      return () => {
+        cleanup();
+      };
     }, [userId])
   );
 
@@ -534,15 +591,29 @@ const ChoresScreen = memo(function ChoresScreen() {
         entering={FadeInUp.delay(index * 100)}
         style={{ marginBottom: 12 }}
       >
-        <BoldCard
-          color={colors.surface}
-          onPress={() => handleOpenChoreDetail(chore.id)}
-          style={{ 
-            padding: 12,
-            borderLeftWidth: 4,
-            borderLeftColor: getStatusColor(chore.status)
+        <SwipeableChoreCard
+          onSwipeComplete={() => {
+            const canComplete = chore.status !== 'completed' && (chore.assignedTo === userId || chore.choreType === 'grab');
+            if (canComplete) {
+              if (chore.status === 'in_progress') {
+                handleMarkComplete(chore);
+              } else {
+                handleCompleteChore(chore.id);
+              }
+            }
           }}
+          onLongPress={() => setLongPressMenuChore(chore)}
+          showCompleteAction={chore.status !== 'completed' && (chore.assignedTo === userId || chore.choreType === 'grab')}
         >
+          <BoldCard
+            color={colors.surface}
+            onPress={() => handleOpenChoreDetail(chore.id)}
+            style={{ 
+              padding: 12,
+              borderLeftWidth: 4,
+              borderLeftColor: getStatusColor(chore.status)
+            }}
+          >
           {/* Task Header - Always Visible */}
           <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' }}>
             <View style={{ flex: 1, marginRight: 12 }}>
@@ -588,15 +659,72 @@ const ChoresScreen = memo(function ChoresScreen() {
               )}
               
               {/* Due Date and Priority */}
-              <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
-                <AppIcon name={'calendar' as any} size={14} color={colors.textTertiary} />
-                <Text style={{
-                  fontSize: 12,
-                  color: colors.textTertiary,
-                  marginLeft: 4
-                }}>
-                  {formatDueDate(chore.dueDate || new Date())}
-                </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                  <AppIcon name={'calendar' as any} size={14} color={colors.textTertiary} />
+                  <Text style={{
+                    fontSize: 12,
+                    color: colors.textTertiary,
+                    marginLeft: 4
+                  }}>
+                    {formatDueDate(chore.dueDate || new Date())}
+                  </Text>
+                </View>
+                {/* Quick Snooze Button */}
+                {chore.status !== 'completed' && chore.dueDate && (
+                  <Pressable
+                    onPress={() => {
+                      Alert.alert(
+                        'Snooze Chore',
+                        'How long would you like to snooze this chore?',
+                        [
+                          { text: 'Cancel', style: 'cancel' },
+                          {
+                            text: '1 hour',
+                            onPress: () => {
+                              const newDueDate = new Date(chore.dueDate!);
+                              newDueDate.setHours(newDueDate.getHours() + 1);
+                              updateChore(chore.id, { dueDate: newDueDate });
+                              Alert.alert('✅ Snoozed', `"${chore.title}" has been snoozed for 1 hour.`);
+                            }
+                          },
+                          {
+                            text: '1 day',
+                            onPress: () => {
+                              const newDueDate = new Date(chore.dueDate!);
+                              newDueDate.setDate(newDueDate.getDate() + 1);
+                              updateChore(chore.id, { dueDate: newDueDate });
+                              Alert.alert('✅ Snoozed', `"${chore.title}" has been snoozed for 1 day.`);
+                            }
+                          },
+                          {
+                            text: '3 days',
+                            onPress: () => {
+                              const newDueDate = new Date(chore.dueDate!);
+                              newDueDate.setDate(newDueDate.getDate() + 3);
+                              updateChore(chore.id, { dueDate: newDueDate });
+                              Alert.alert('✅ Snoozed', `"${chore.title}" has been snoozed for 3 days.`);
+                            }
+                          }
+                        ]
+                      );
+                    }}
+                    style={{
+                      paddingHorizontal: 8,
+                      paddingVertical: 4,
+                      borderRadius: 8,
+                      backgroundColor: colors.surfaceVariant,
+                      marginLeft: 8
+                    }}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                      <AppIcon name="time-outline" size={14} color={colors.textSecondary} />
+                      <Text style={{ fontSize: 11, color: colors.textSecondary, marginLeft: 4, fontWeight: '600' }}>
+                        Snooze
+                      </Text>
+                    </View>
+                  </Pressable>
+                )}
               </View>
             </View>
             
@@ -906,6 +1034,7 @@ const ChoresScreen = memo(function ChoresScreen() {
             </Animated.View>
           )}
         </BoldCard>
+        </SwipeableChoreCard>
       </Animated.View>
     );
   };
@@ -956,6 +1085,20 @@ const ChoresScreen = memo(function ChoresScreen() {
           ]
         );
       }
+    },
+    {
+      title: "History & Analytics",
+      subtitle: "View stats & timeline",
+      icon: 'bar-chart' as any,
+      color: colors.accent,
+      onPress: () => navigation.navigate('ChoreHistory')
+    },
+    {
+      title: "Recurring Chores",
+      subtitle: "Manage recurring series",
+      icon: 'refresh' as any,
+      color: colors.accent,
+      onPress: () => navigation.navigate('RecurringChores')
     }
   ];
 
@@ -969,6 +1112,10 @@ const ChoresScreen = memo(function ChoresScreen() {
         pageContext="Chores"
         rightIcon="add"
         onRightPress={handleAddChore}
+        leftIcon={pendingVerificationsCount > 0 ? "checkmark-circle" : undefined}
+        onLeftPress={pendingVerificationsCount > 0 ? () => navigation.navigate('ChoreVerification') : undefined}
+        secondaryRightIcon={pendingVerificationsCount > 0 ? undefined : "checkmark-circle"}
+        onSecondaryRightPress={pendingVerificationsCount > 0 ? undefined : () => navigation.navigate('ChoreVerification')}
       />
       
       <ScrollView 
@@ -1067,6 +1214,33 @@ const ChoresScreen = memo(function ChoresScreen() {
               textAlign: 'center'
             }}>
               Common chores
+            </Text>
+          </Pressable>
+        </View>
+        
+        {/* Templates Button Row */}
+        <View style={{ marginTop: 12 }}>
+          <Pressable
+            onPress={() => navigation.navigate('ChoreTemplates')}
+            style={{
+              backgroundColor: colors.surface,
+              borderRadius: 12,
+              padding: 16,
+              borderWidth: 1,
+              borderColor: colors.border,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center'
+            }}
+          >
+            <AppIcon name="document-text" size={20} color={colors.primary} />
+            <Text style={{
+              fontSize: 15,
+              fontWeight: '600',
+              color: colors.textPrimary,
+              marginLeft: 8
+            }}>
+              Manage Templates
             </Text>
           </Pressable>
         </View>
@@ -1252,57 +1426,100 @@ const ChoresScreen = memo(function ChoresScreen() {
         </View>
       </View>
 
-      {/* Search and Filter - Streamlined UX */}
+      {/* Search and Filter - Improved UX */}
       <View style={{ marginBottom: 16 }}>
+        {/* Search Bar */}
+        <View style={{ marginBottom: 12 }}>
+          <View style={{
+            backgroundColor: colors.surface,
+            borderRadius: 12,
+            paddingHorizontal: 16,
+            paddingVertical: 12,
+            borderWidth: 1,
+            borderColor: colors.border,
+            flexDirection: 'row',
+            alignItems: 'center'
+          }}>
+            <AppIcon name="search" size={20} color={colors.textSecondary} />
+            <TextInput
+              placeholder="Search chores..."
+              placeholderTextColor={colors.textSecondary}
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              style={{
+                flex: 1,
+                marginLeft: 12,
+                fontSize: 15,
+                color: colors.textPrimary
+              }}
+            />
+            {searchQuery.length > 0 && (
+              <Pressable onPress={() => setSearchQuery('')} style={{ padding: 4 }}>
+                <AppIcon name="close-circle" size={20} color={colors.textSecondary} />
+              </Pressable>
+            )}
+          </View>
+        </View>
+        
+        {/* Filter Row - Status and Category */}
         <View style={{
           backgroundColor: colors.surface,
           borderRadius: 12,
           padding: 12,
           borderWidth: 1,
-          borderColor: colors.border
+          borderColor: colors.border,
+          marginBottom: 8
         }}>
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <View style={{ flex: 1 }}>
               <Pressable
-                onPress={() => setShowStatusDropdown(!showStatusDropdown)}
+                onPress={() => {
+                  setShowCategoryDropdown(false);
+                  setShowStatusDropdown(!showStatusDropdown);
+                }}
                 style={{
                   backgroundColor: colors.surfaceVariant,
-                  borderRadius: 12,
-                  paddingHorizontal: 16,
-                  paddingVertical: 12,
+                  borderRadius: 8,
+                  paddingHorizontal: 12,
+                  paddingVertical: 10,
                   flexDirection: 'row',
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   borderWidth: 1,
-                  borderColor: colors.border
+                  borderColor: selectedFilter !== 'all' ? colors.primary : colors.border
                 }}
               >
-                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <AppIcon name={'help-circle' as any} size={16} color={colors.textSecondary} />
+                <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                  <AppIcon name="time" size={16} color={selectedFilter !== 'all' ? colors.primary : colors.textSecondary} />
                   <Text style={{
-                    fontSize: 14,
-                    color: colors.textPrimary,
-                    marginLeft: 8
-                  }}>
+                    fontSize: 13,
+                    color: selectedFilter !== 'all' ? colors.primary : colors.textPrimary,
+                    marginLeft: 6,
+                    fontWeight: selectedFilter !== 'all' ? '600' : '400'
+                  }} numberOfLines={1}>
                     {selectedFilter === 'all' ? 'All Status' : selectedFilter.replace('_', ' ')}
                   </Text>
                 </View>
-                <AppIcon name={(showStatusDropdown ? 'chevron-up' : 'chevron-down') as any} size={16} color={colors.textSecondary} />
+                <AppIcon name={(showStatusDropdown ? 'chevron-up' : 'chevron-down') as any} size={14} color={colors.textSecondary} />
               </Pressable>
               
               {/* Status Dropdown */}
               {showStatusDropdown && (
                 <View style={{
                   position: 'absolute',
-                  top: 50,
+                  top: 45,
                   left: 0,
                   right: 0,
                   backgroundColor: colors.surface,
-                  borderRadius: 12,
+                  borderRadius: 8,
                   borderWidth: 1,
                   borderColor: colors.border,
                   zIndex: 1000,
-                  elevation: 5
+                  elevation: 5,
+                  shadowColor: '#000',
+                  shadowOffset: { width: 0, height: 2 },
+                  shadowOpacity: 0.25,
+                  shadowRadius: 3.84
                 }}>
                   {['all', 'pending', 'in_progress', 'completed', 'overdue'].map((status) => (
                     <Pressable
@@ -1312,14 +1529,14 @@ const ChoresScreen = memo(function ChoresScreen() {
                         setShowStatusDropdown(false);
                       }}
                       style={{
-                        paddingHorizontal: 16,
-                        paddingVertical: 12,
+                        paddingHorizontal: 12,
+                        paddingVertical: 10,
                         borderBottomWidth: status !== 'overdue' ? 1 : 0,
                         borderBottomColor: colors.border
                       }}
                     >
                       <Text style={{
-                        fontSize: 14,
+                        fontSize: 13,
                         color: selectedFilter === status ? colors.primary : colors.textPrimary,
                         fontWeight: selectedFilter === status ? '600' : '400'
                       }}>
@@ -1333,45 +1550,53 @@ const ChoresScreen = memo(function ChoresScreen() {
             
             <View style={{ flex: 1 }}>
               <Pressable
-                onPress={() => setShowCategoryDropdown(!showCategoryDropdown)}
+                onPress={() => {
+                  setShowStatusDropdown(false);
+                  setShowCategoryDropdown(!showCategoryDropdown);
+                }}
                 style={{
                   backgroundColor: colors.surfaceVariant,
-                  borderRadius: 12,
-                  paddingHorizontal: 16,
-                  paddingVertical: 12,
+                  borderRadius: 8,
+                  paddingHorizontal: 12,
+                  paddingVertical: 10,
                   flexDirection: 'row',
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   borderWidth: 1,
-                  borderColor: colors.border
+                  borderColor: selectedCategory !== 'all' ? colors.primary : colors.border
                 }}
               >
-                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <AppIcon name={'list' as any} size={16} color={colors.textSecondary} />
+                <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                  <AppIcon name="grid" size={16} color={selectedCategory !== 'all' ? colors.primary : colors.textSecondary} />
                   <Text style={{
-                    fontSize: 14,
-                    color: colors.textPrimary,
-                    marginLeft: 8
-                  }}>
+                    fontSize: 13,
+                    color: selectedCategory !== 'all' ? colors.primary : colors.textPrimary,
+                    marginLeft: 6,
+                    fontWeight: selectedCategory !== 'all' ? '600' : '400'
+                  }} numberOfLines={1}>
                     {selectedCategory === 'all' ? 'All Categories' : selectedCategory}
                   </Text>
                 </View>
-                <AppIcon name={(showCategoryDropdown ? 'chevron-up' : 'chevron-down') as any} size={16} color={colors.textSecondary} />
+                <AppIcon name={(showCategoryDropdown ? 'chevron-up' : 'chevron-down') as any} size={14} color={colors.textSecondary} />
               </Pressable>
               
               {/* Category Dropdown */}
               {showCategoryDropdown && (
                 <View style={{
                   position: 'absolute',
-                  top: 50,
+                  top: 45,
                   left: 0,
                   right: 0,
                   backgroundColor: colors.surface,
-                  borderRadius: 12,
+                  borderRadius: 8,
                   borderWidth: 1,
                   borderColor: colors.border,
                   zIndex: 1000,
-                  elevation: 5
+                  elevation: 5,
+                  shadowColor: '#000',
+                  shadowOffset: { width: 0, height: 2 },
+                  shadowOpacity: 0.25,
+                  shadowRadius: 3.84
                 }}>
                   {['all', 'cleaning', 'shopping', 'maintenance', 'cooking', 'other'].map((category) => (
                     <Pressable
@@ -1381,14 +1606,14 @@ const ChoresScreen = memo(function ChoresScreen() {
                         setShowCategoryDropdown(false);
                       }}
                       style={{
-                        paddingHorizontal: 16,
-                        paddingVertical: 12,
+                        paddingHorizontal: 12,
+                        paddingVertical: 10,
                         borderBottomWidth: category !== 'other' ? 1 : 0,
                         borderBottomColor: colors.border
                       }}
                     >
                       <Text style={{
-                        fontSize: 14,
+                        fontSize: 13,
                         color: selectedCategory === category ? colors.primary : colors.textPrimary,
                         fontWeight: selectedCategory === category ? '600' : '400'
                       }}>
@@ -1401,7 +1626,87 @@ const ChoresScreen = memo(function ChoresScreen() {
             </View>
           </View>
         </View>
+        
+        {/* Advanced Filters Button - Full Width */}
+        <Pressable
+          onPress={() => setShowAdvancedFilters(true)}
+          style={{
+            backgroundColor: colors.surface,
+            borderRadius: 12,
+            paddingHorizontal: 16,
+            paddingVertical: 12,
+            borderWidth: 1,
+            borderColor: (advancedFilters.dateRange || advancedFilters.pointsRange || (advancedFilters.assignees && advancedFilters.assignees.length > 0)) ? colors.primary : colors.border,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between'
+          }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+            <AppIcon name="options" size={18} color={(advancedFilters.dateRange || advancedFilters.pointsRange || (advancedFilters.assignees && advancedFilters.assignees.length > 0)) ? colors.primary : colors.textSecondary} />
+            <Text style={{
+              fontSize: 14,
+              color: (advancedFilters.dateRange || advancedFilters.pointsRange || (advancedFilters.assignees && advancedFilters.assignees.length > 0)) ? colors.primary : colors.textPrimary,
+              marginLeft: 10,
+              fontWeight: (advancedFilters.dateRange || advancedFilters.pointsRange || (advancedFilters.assignees && advancedFilters.assignees.length > 0)) ? '600' : '500'
+            }}>
+              Advanced Filters
+            </Text>
+            {(advancedFilters.dateRange || advancedFilters.pointsRange || (advancedFilters.assignees && advancedFilters.assignees.length > 0)) && (
+              <View style={{
+                width: 8,
+                height: 8,
+                borderRadius: 4,
+                backgroundColor: colors.primary,
+                marginLeft: 8
+              }} />
+            )}
+          </View>
+          {(advancedFilters.dateRange || advancedFilters.pointsRange || (advancedFilters.assignees && advancedFilters.assignees.length > 0)) ? (
+            <Pressable
+              onPress={(e) => {
+                e.stopPropagation();
+                setAdvancedFilters({});
+              }}
+              style={{ padding: 4, marginLeft: 8 }}
+            >
+              <AppIcon name="close-circle" size={20} color={colors.textSecondary} />
+            </Pressable>
+          ) : (
+            <AppIcon name="chevron-forward" size={16} color={colors.textSecondary} />
+          )}
+        </Pressable>
       </View>
+
+      {/* Advanced Filters Modal */}
+      <AdvancedFiltersModal
+        visible={showAdvancedFilters}
+        onClose={() => setShowAdvancedFilters(false)}
+        onApply={(filters: SearchFilters) => {
+          setAdvancedFilters({
+            dateRange: filters.dateRange,
+            pointsRange: filters.amountRange ? { min: filters.amountRange.min, max: filters.amountRange.max } : undefined,
+            assignees: filters.assignees || [],
+          });
+          setShowAdvancedFilters(false);
+        }}
+        initialFilters={{
+          dateRange: advancedFilters.dateRange,
+          amountRange: advancedFilters.pointsRange,
+          assignees: advancedFilters.assignees,
+        }}
+        availableCategories={['kitchen', 'bathroom', 'living_room', 'bedroom', 'general_cleaning', 'laundry', 'maintenance', 'outdoor', 'other']}
+        showDateRange={true}
+        showAmountRange={true}
+        amountRangeLabel="Points Range"
+        showCategoryFilter={false}
+        showStatusFilter={false}
+        showAssigneesFilter={true}
+        availableAssignees={[
+          ...(currentUser ? [{ id: currentUser.id, name: 'You' }] : []),
+          ...friends
+        ]}
+      />
 
       {/* Tasks Section - Progressive disclosure */}
       <View style={{ marginBottom: 24 }}>
@@ -1488,7 +1793,11 @@ const ChoresScreen = memo(function ChoresScreen() {
             </Pressable>
           </View>
         ) : (
-          filteredTasks.map((chore: Chore, index: number) => renderChoreCard(chore, index))
+          // ✅ FIX: Use a Map to ensure no duplicate IDs before rendering
+          // Deduplicate by ID to prevent duplicate key errors
+          Array.from(new Map(filteredTasks.map(chore => [chore.id, chore])).values())
+            .filter((chore): chore is Chore => chore != null && typeof chore.id === 'string')
+            .map((chore: Chore, index: number) => renderChoreCard(chore, index))
         )}
       </View>
         </ScrollView>
@@ -1624,6 +1933,144 @@ const ChoresScreen = memo(function ChoresScreen() {
         </View>
       </Modal>
       
+      {/* Long Press Menu Modal */}
+      <Modal
+        visible={!!longPressMenuChore}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setLongPressMenuChore(null)}
+      >
+        {longPressMenuChore && (
+          <Pressable
+            style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center' }}
+            onPress={() => setLongPressMenuChore(null)}
+          >
+            <Pressable
+              style={{ backgroundColor: colors.surface, borderRadius: 16, padding: 8, minWidth: 200 }}
+              onPress={(e) => e.stopPropagation()}
+            >
+              <Text style={{ fontSize: 18, fontWeight: '700', color: colors.textPrimary, padding: 16, paddingBottom: 8 }}>
+                {longPressMenuChore.title}
+              </Text>
+              <View style={{ borderTopWidth: 1, borderTopColor: colors.border, marginTop: 8 }}>
+                {longPressMenuChore.status === 'pending' && (
+                  <Pressable
+                    onPress={() => {
+                      updateChore(longPressMenuChore.id, { status: 'in_progress' });
+                      setLongPressMenuChore(null);
+                      Alert.alert('✨ Task Started!', `You've started working on "${longPressMenuChore.title}".`);
+                    }}
+                    style={{ padding: 16, flexDirection: 'row', alignItems: 'center' }}
+                  >
+                    <AppIcon name="play" size={20} color={colors.primary} />
+                    <Text style={{ fontSize: 16, color: colors.textPrimary, marginLeft: 12 }}>Start Task</Text>
+                  </Pressable>
+                )}
+                {canEdit && (
+                  <Pressable
+                    onPress={() => {
+                      handleEditChore(longPressMenuChore.id);
+                      setLongPressMenuChore(null);
+                    }}
+                    style={{ padding: 16, flexDirection: 'row', alignItems: 'center' }}
+                  >
+                    <AppIcon name="create" size={20} color={colors.info} />
+                    <Text style={{ fontSize: 16, color: colors.textPrimary, marginLeft: 12 }}>Edit</Text>
+                  </Pressable>
+                )}
+                {userId && longPressMenuChore.assignedTo && longPressMenuChore.assignedTo !== userId && (
+                  <Pressable
+                    onPress={() => {
+                      handleReassignChore(longPressMenuChore.id, longPressMenuChore.assignedTo || '');
+                      setLongPressMenuChore(null);
+                    }}
+                    style={{ padding: 16, flexDirection: 'row', alignItems: 'center' }}
+                  >
+                    <AppIcon name="people" size={20} color={colors.warning} />
+                    <Text style={{ fontSize: 16, color: colors.textPrimary, marginLeft: 12 }}>Reassign</Text>
+                  </Pressable>
+                )}
+                {longPressMenuChore.status !== 'completed' && (longPressMenuChore.assignedTo === userId || longPressMenuChore.choreType === 'grab') && (
+                  <Pressable
+                    onPress={() => {
+                      if (longPressMenuChore.status === 'in_progress') {
+                        handleMarkComplete(longPressMenuChore);
+                      } else {
+                        handleCompleteChore(longPressMenuChore.id);
+                      }
+                      setLongPressMenuChore(null);
+                    }}
+                    style={{ padding: 16, flexDirection: 'row', alignItems: 'center' }}
+                  >
+                    <AppIcon name="checkmark-circle" size={20} color={colors.success} />
+                    <Text style={{ fontSize: 16, color: colors.textPrimary, marginLeft: 12 }}>Complete</Text>
+                  </Pressable>
+                )}
+                {longPressMenuChore.dueDate && longPressMenuChore.status !== 'completed' && (
+                  <Pressable
+                    onPress={() => {
+                      Alert.alert(
+                        'Snooze Chore',
+                        'How long would you like to snooze this chore?',
+                        [
+                          { text: 'Cancel', style: 'cancel', onPress: () => setLongPressMenuChore(null) },
+                          {
+                            text: '1 hour',
+                            onPress: () => {
+                              const newDueDate = new Date(longPressMenuChore.dueDate!);
+                              newDueDate.setHours(newDueDate.getHours() + 1);
+                              updateChore(longPressMenuChore.id, { dueDate: newDueDate });
+                              setLongPressMenuChore(null);
+                              Alert.alert('✅ Snoozed', `"${longPressMenuChore.title}" has been snoozed for 1 hour.`);
+                            }
+                          },
+                          {
+                            text: '1 day',
+                            onPress: () => {
+                              const newDueDate = new Date(longPressMenuChore.dueDate!);
+                              newDueDate.setDate(newDueDate.getDate() + 1);
+                              updateChore(longPressMenuChore.id, { dueDate: newDueDate });
+                              setLongPressMenuChore(null);
+                              Alert.alert('✅ Snoozed', `"${longPressMenuChore.title}" has been snoozed for 1 day.`);
+                            }
+                          },
+                          {
+                            text: '3 days',
+                            onPress: () => {
+                              const newDueDate = new Date(longPressMenuChore.dueDate!);
+                              newDueDate.setDate(newDueDate.getDate() + 3);
+                              updateChore(longPressMenuChore.id, { dueDate: newDueDate });
+                              setLongPressMenuChore(null);
+                              Alert.alert('✅ Snoozed', `"${longPressMenuChore.title}" has been snoozed for 3 days.`);
+                            }
+                          }
+                        ]
+                      );
+                    }}
+                    style={{ padding: 16, flexDirection: 'row', alignItems: 'center' }}
+                  >
+                    <AppIcon name="time" size={20} color={colors.warning} />
+                    <Text style={{ fontSize: 16, color: colors.textPrimary, marginLeft: 12 }}>Snooze</Text>
+                  </Pressable>
+                )}
+                {userId && longPressMenuChore.createdBy === userId && (
+                  <Pressable
+                    onPress={() => {
+                      handleDeleteChore(longPressMenuChore.id, longPressMenuChore.title);
+                      setLongPressMenuChore(null);
+                    }}
+                    style={{ padding: 16, flexDirection: 'row', alignItems: 'center', borderTopWidth: 1, borderTopColor: colors.border, marginTop: 8 }}
+                  >
+                    <AppIcon name="trash" size={20} color={colors.error} />
+                    <Text style={{ fontSize: 16, color: colors.error, marginLeft: 12 }}>Delete</Text>
+                  </Pressable>
+                )}
+              </View>
+            </Pressable>
+          </Pressable>
+        )}
+      </Modal>
+
       {/* Photo Modal - Smooth Transition */}
       <Modal
         visible={showPhotoModal.visible}

@@ -17,7 +17,8 @@ import { ICONS, getCategoryIcon } from '../../utils/iconHelpers';
 import { BillchopWizardState } from '../../hooks/useBillchopWizard';
 import { ExpenseCategory } from '../../types';
 import { BoldActionButton } from '../UIComponents';
-import { billchopService, BillchopTemplate } from '../../services/facade/billchopService';
+import { billchopService } from '../../services/facade/billchopService';
+import { templatesService, ExpenseTemplate } from '../../services/facade/templatesService';
 import { smartSuggestionsService } from '../../utils/smartSuggestions';
 
 // Category detection
@@ -56,7 +57,8 @@ export const Step1_AmountAndTitle: React.FC<Step1Props> = ({
 }) => {
   const { colors, isDark } = useTheme();
   const [showCategoryModal, setShowCategoryModal] = useState(false);
-  const [templates, setTemplates] = useState<BillchopTemplate[]>([]);
+  const [templates, setTemplates] = useState<ExpenseTemplate[]>([]);
+  const [templatesLoading, setTemplatesLoading] = useState(false);
 
   // Auto-detect category when title changes
   const handleTitleChange = (text: string) => {
@@ -79,14 +81,22 @@ export const Step1_AmountAndTitle: React.FC<Step1Props> = ({
   const loadTemplateSuggestions = async () => {
     if (!userId) return;
     
+    setTemplatesLoading(true);
     try {
-      const suggestions = await billchopService.templates.suggestions({
-        userId,
-        category: state.category,
-      });
+      // Get suggested templates (includes user templates + default templates)
+      let suggestions = await templatesService.getSuggestedTemplates(userId, 'expense', 10);
+      
+      // Filter by category if provided
+      if (state.category) {
+        suggestions = suggestions.filter(t => t.category === state.category);
+      }
+      
       setTemplates(suggestions.slice(0, 3)); // Show top 3
     } catch (error) {
       console.error('Failed to load templates:', error);
+      setTemplates([]);
+    } finally {
+      setTemplatesLoading(false);
     }
   };
 
@@ -112,17 +122,33 @@ export const Step1_AmountAndTitle: React.FC<Step1Props> = ({
     }
   };
 
-  const applyTemplate = async (template: BillchopTemplate) => {
+  const applyTemplate = async (template: ExpenseTemplate) => {
     onUpdateField('title', template.name);
-    onUpdateField('category', template.category);
+    if (template.category) {
+      onUpdateField('category', template.category as any);
+    }
     if (template.description) {
       onUpdateField('description', template.description);
+    }
+    if (template.amount) {
+      onUpdateField('amount', template.amount.toString());
     }
     // Will pre-populate people in Step 2
     onUpdateField('selectedFriends', template.participants ?? []);
     onUpdateField('splitMethod', template.splitMethod as any);
+    if (template.splitPercentages) {
+      onUpdateField('splitPercentages', template.splitPercentages);
+    }
+    if (template.splitAmounts) {
+      onUpdateField('splitAmounts', template.splitAmounts);
+    }
     
-    await billchopService.templates.apply(template.id);
+    // Increment usage count
+    try {
+      await templatesService.incrementUsage(template.id);
+    } catch (error) {
+      console.error('Failed to increment template usage:', error);
+    }
   };
 
   const canProceed = state.title.trim() && state.amount && parseFloat(state.amount) > 0;

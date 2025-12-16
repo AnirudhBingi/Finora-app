@@ -23,6 +23,7 @@ export interface BarChartProps {
   isDark?: boolean;
   title?: string;
   description?: string;
+  enableShare?: boolean;
 }
 
 export const VictoryBarChart: React.FC<BarChartProps> = ({
@@ -32,6 +33,7 @@ export const VictoryBarChart: React.FC<BarChartProps> = ({
   isDark,
   title = 'Spending Comparison',
   description = 'Bar chart comparing category totals.',
+  enableShare = true,
 }) => {
   const { isDark: themeIsDark } = useTheme();
   const darkMode = isDark ?? themeIsDark;
@@ -85,6 +87,7 @@ export const VictoryBarChart: React.FC<BarChartProps> = ({
 
   return (
     <AccessibleChartContainer
+      enableShare={enableShare}
       title={title}
       titleColor={darkMode ? '#F9FAFB' : '#111827'}
       description={description}

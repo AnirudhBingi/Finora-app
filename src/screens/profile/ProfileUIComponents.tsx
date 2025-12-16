@@ -39,6 +39,7 @@ interface ProfileHeaderProps {
   onDeclineFriendRequest: () => void;
   onRemoveFriend: () => void;
   onBlockUser: () => void;
+  onReportUser: () => void;
   onShareProfile: () => void;
   onViewTrustDetails: () => void;
   onViewBadge: (badge: CommunityBadge) => void;
@@ -60,6 +61,7 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
   onDeclineFriendRequest,
   onRemoveFriend,
   onBlockUser,
+  onReportUser,
   onShareProfile,
   onViewTrustDetails,
   onViewBadge,
@@ -299,6 +301,13 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
               <Ionicons name="ban-outline" size={20} color={colors.error} />
               <Text style={[styles.actionButtonTextSecondary, { color: colors.error }]}>Block</Text>
             </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.actionButton, { backgroundColor: colors.card }]}
+              onPress={onReportUser}
+            >
+              <Ionicons name="flag-outline" size={20} color={colors.warning} />
+              <Text style={[styles.actionButtonTextSecondary, { color: colors.warning }]}>Report</Text>
+            </TouchableOpacity>
           </>
         )}
       </View>
@@ -362,6 +371,7 @@ export const renderProfileHeader = (
   onDeclineFriendRequest: () => void,
   onRemoveFriend: () => void,
   onBlockUser: () => void,
+  onReportUser: () => void,
   onShareProfile: () => void
 ) => {
   return (
@@ -378,6 +388,7 @@ export const renderProfileHeader = (
       onDeclineFriendRequest={onDeclineFriendRequest}
       onRemoveFriend={onRemoveFriend}
       onBlockUser={onBlockUser}
+      onReportUser={onReportUser}
       onShareProfile={onShareProfile}
       onViewTrustDetails={() => {}}
       onViewBadge={() => {}}

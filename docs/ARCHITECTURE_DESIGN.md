@@ -354,9 +354,9 @@ packages/shared/
 ### **API Security**
 
 **Firebase App Check:**
-- Prevent abuse
-- Verify requests from legitimate apps
-- Rate limiting
+- ~~Removed~~ - reCAPTCHA v3 only works on web, not iOS/Android
+- Can be enabled later with DeviceCheckProvider (iOS) or PlayIntegrityProvider (Android)
+- Not required for initial production release
 
 **Cloud Functions:**
 - Authentication required (`context.auth`)

@@ -1,0 +1,82 @@
+# Auth Flow: Login → Logout
+# Tests login and logout functionality
+
+appId: ${APP_ID}
+---
+# Flow: User Login
+- launchApp
+
+# Wait for auth screen (login or welcome)
+- assertVisible:
+    - ".*welcome.*|.*login.*|.*sign.*in.*"
+    timeout: 5000
+
+# Navigate to login if on welcome screen
+- runFlow:
+    when:
+      visible: ".*welcome.*|.*get.*started.*"
+    commands:
+      - tapOn:
+          text: ".*login.*|.*sign.*in.*|.*already.*have.*account.*"
+          optional: true
+
+# Fill login form
+- inputText: "${TEST_USER_EMAIL}"
+- tapOn:
+    id: ".*email.*"
+    optional: true
+- inputText: "${TEST_USER_PASSWORD}"
+- tapOn:
+    id: ".*password.*"
+    optional: true
+
+# Submit login
+- tapOn:
+    text: ".*login.*|.*sign.*in.*|.*continue.*"
+    optional: true
+- tapOn:
+    id: ".*submit.*|.*login.*button.*"
+    optional: true
+
+# Wait for main app
+- assertVisible:
+    - ".*dashboard.*|.*home.*|.*billchop.*|.*chores.*"
+    timeout: 10000
+
+# Verify user is logged in by checking for main tabs
+- assertVisible:
+    - ".*dashboard.*|.*billchop.*|.*chores.*|.*personal.*|.*community.*"
+    timeout: 5000
+
+---
+# Flow: User Logout
+- launchApp
+
+# Navigate to settings/profile
+- tapOn:
+    text: ".*settings.*|.*profile.*|.*account.*"
+    optional: true
+- tapOn:
+    id: ".*settings.*|.*profile.*"
+    optional: true
+
+# Find and tap logout
+- scroll
+- tapOn:
+    text: ".*logout.*|.*sign.*out.*|.*log.*out.*"
+    optional: true
+
+# Confirm logout if confirmation dialog appears
+- runFlow:
+    when:
+      visible: ".*confirm.*|.*are.*you.*sure.*"
+    commands:
+      - tapOn:
+          text: ".*logout.*|.*sign.*out.*|.*confirm.*|.*yes.*"
+          optional: true
+
+# Verify we're back at login/welcome screen
+- assertVisible:
+    - ".*welcome.*|.*login.*|.*sign.*in.*"
+    timeout: 5000
+

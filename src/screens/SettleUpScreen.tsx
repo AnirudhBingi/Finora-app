@@ -512,6 +512,8 @@ export default function SettleUpScreen() {
           variant="screen"
           title="Settle Up"
           subtitle="Balance management"
+          rightIcon="time-outline"
+          onRightPress={() => navigation.navigate('SettlementHistory')}
         />
 
         {/* Tab Navigation */}

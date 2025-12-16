@@ -15,6 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute, useIsFocused } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RouteProp } from '@react-navigation/native';
+import { isAfter } from 'date-fns';
 import { RootStackParamList } from '../types';
 import { Expense } from '../types';
 import { useProfileStore } from '../state/stores/useProfileStore';
@@ -87,6 +88,18 @@ export default function CreateRideScreen() {
     }
     if (route.params?.selectedPassenger) {
       actions.updateField('selectedFriends', [route.params.selectedPassenger]);
+    }
+    
+    // Pre-fill from template
+    if (route.params?.template && !isEditing) {
+      const template = route.params.template;
+      if (template.description) actions.updateField('description', template.description);
+      if (template.fromLocation) actions.updateField('fromLocation', template.fromLocation);
+      if (template.toLocation) actions.updateField('toLocation', template.toLocation);
+      if (template.costType) actions.updateField('costType', template.costType);
+      if (template.fixedCost) actions.updateField('fixedCost', template.fixedCost);
+      if (template.distance) actions.updateField('distance', template.distance);
+      if (template.perMileRate) actions.updateField('perMileRate', template.perMileRate);
     }
   }, [isEditing, editExpense, route.params, actions]);
 
@@ -260,6 +273,15 @@ export default function CreateRideScreen() {
           ...(isEditing && editExpense?.rideDetails?.communityPostId && !communityPostId && {
             communityPostId: editExpense.rideDetails.communityPostId,
           }),
+          // Recurring ride properties
+          ...(state.isRecurring && state.recurringPattern && {
+            isRecurring: true,
+            recurringPattern: state.recurringPattern,
+            recurringEndDate: state.recurringEndDate,
+            recurringSeriesId: isEditing && editExpense?.rideDetails?.recurringSeriesId
+              ? editExpense.rideDetails.recurringSeriesId
+              : `ride_series_${Date.now()}_${userId}`, // Generate unique series ID for new recurring rides
+          }),
         },
         // Only set splitMethod for split_ride - give_ride should NOT have splitMethod
         // This ensures balance calculator uses rideshare logic (full amount per passenger)
@@ -269,38 +291,106 @@ export default function CreateRideScreen() {
       };
 
       // Update or create expense
+      let expenseId: string;
       if (isEditing && editExpense) {
-        await updateExpense(editExpense.id, rideExpenseUpdate);
+        expenseId = editExpense.id;
+        await updateExpense(expenseId, rideExpenseUpdate);
       } else {
+        expenseId = Date.now().toString();
         await addExpense({
           ...rideExpenseUpdate,
-          id: Date.now().toString(),
+          id: expenseId,
           createdBy: userId,
           createdAt: new Date(),
           isDraft: false,
           currency: 'USD',
         } as Expense);
+        
+        // ✅ Save as template if requested
+        if (state.saveAsTemplate && userId && state.templateName.trim()) {
+          try {
+            const { templatesService } = await import('../services/facade/templatesService');
+            await templatesService.createTemplate({
+              type: 'rideshare',
+              userId: userId,
+              name: state.templateName.trim(),
+              description: state.description || undefined,
+              fromLocation: state.fromLocation || undefined,
+              toLocation: state.toLocation || undefined,
+              rate: totalCost,
+              rateType: state.costType,
+              commonPassengers: state.rideType === 'give_ride' ? [...state.selectedFriends, ...state.favoriteRiders] : undefined,
+            });
+            console.log(`✅ Saved ride template: "${state.templateName}"`);
+          } catch (error) {
+            console.error('Failed to save ride template:', error);
+            // Don't block ride creation if template save fails
+          }
+        }
+        
+        // ✅ Create ride reminder if enabled and ride is scheduled
+        if (state.enableReminder && state.rideDate && isAfter(new Date(state.rideDate), new Date())) {
+          try {
+            const { loadReminderService } = await import('../utils/lazyServices');
+            const reminderService = await loadReminderService();
+            
+            // Calculate reminder date: ride date/time minus hours before
+            const rideDateTime = new Date(state.rideDate);
+            if (state.rideTime) {
+              const [hours, minutes] = state.rideTime.split(':').map(Number);
+              rideDateTime.setHours(hours, minutes, 0, 0);
+            }
+            const reminderDate = new Date(rideDateTime);
+            reminderDate.setHours(reminderDate.getHours() - state.reminderHoursBefore);
+            
+            // Only create reminder if reminder date is in the future
+            if (isAfter(reminderDate, new Date())) {
+              await reminderService.createReminder(
+                userId,
+                'local', // Use local mode for rides
+                {
+                  title: `🚗 Ride Reminder: ${state.description}`,
+                  description: `Don't forget your ride${state.fromLocation && state.toLocation ? ` from ${state.fromLocation} to ${state.toLocation}` : ''}`,
+                  amount: totalCost,
+                  currency: 'USD',
+                  dueDate: reminderDate,
+                  nextDueDate: reminderDate,
+                  frequency: 'one_time',
+                  reminderDays: [0], // Remind on the day
+                  isActive: true,
+                  reminderType: 'other',
+                  notes: `Linked to ride expense: ${expenseId}`,
+                }
+              );
+              console.log(`✅ Created ride reminder for ${reminderDate.toISOString()}`);
+            }
+          } catch (error) {
+            console.error('Failed to create ride reminder:', error);
+            // Don't block ride creation if reminder creation fails
+          }
+        }
       }
 
-      // Send notifications (only for new give_ride with selected passengers)
-      if (state.rideType === 'give_ride' && splitBetween.length > 0 && !isEditing) {
+      // Send ride request notifications (only for new rides with passengers)
+      if (splitBetween.length > 0 && !isEditing) {
         const creatorName = currentUser?.name || 'Someone';
-        // When !isEditing, we know editExpense is undefined, so use new expense ID
-        const expenseId = Date.now().toString();
-        const expenseTitle = rideExpenseUpdate.title || `🚗 ${state.description}`;
+        const rideDescription = state.description || 'Ride';
+        
         await Promise.all(
           splitBetween.map(async (passengerId) => {
             try {
-              await advancedFeaturesService.notifications.sendSplitRequestNotification(
+              // Use ride-specific notification for better UX
+              await advancedFeaturesService.notifications.sendRideRequestNotification(
                 passengerId,
                 creatorName,
-                expenseTitle,
-                totalCost,
+                rideDescription,
+                state.fromLocation,
+                state.toLocation,
                 totalCost,
                 expenseId
               );
             } catch (notifErr) {
-              console.warn('Split notification failed:', notifErr);
+              console.warn('Ride notification failed:', notifErr);
             }
           })
         );

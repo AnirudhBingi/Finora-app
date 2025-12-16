@@ -252,6 +252,7 @@ export default function BillchopScreen() {
           [
             { text: 'Add Friend', onPress: () => navigation.navigate('AddFriend') },
             { text: 'Create Group', onPress: () => navigation.navigate('CreateGroup') },
+            { text: 'Manage Templates', onPress: () => navigation.navigate('ExpenseTemplates') },
             { text: 'Export Data', onPress: () => {} },
             { text: 'Settings', onPress: () => navigation.navigate('Settings') },
             { text: 'Cancel', style: 'cancel' }

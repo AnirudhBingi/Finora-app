@@ -25,14 +25,13 @@ import { useGroupStore } from '../state/stores/useGroupStore';
 import { useAuthStore } from '../state/useAuthStore';
 import { useTheme } from '../context/ThemeContext';
 import Animated, { FadeInUp } from 'react-native-reanimated';
-import { CustomLineChart, CustomPieChart, CustomBarChart } from '../components/charts';
+import { CustomLineChart, CustomBarChart } from '../components/charts';
 import TopBar from '../components/TopBar';
 import { BoldCard, BoldMetricCard, SectionHeader } from '../components/UIComponents';
 import { RootStackParamList } from '../types/navigation';
 import { useCurrencyManager } from '../components/forms/useCurrencyManager';
 import ErrorBoundary from '../components/ErrorBoundary';
 import { useEnhancedCurrencyService } from '../hooks/useEnhancedCurrencyService';
-import { LinearGradient } from 'expo-linear-gradient';
 
 // New hooks - using user-friendly names
 import { useUnusualSpendingDetection } from '../hooks/useUnusualSpendingDetection';
@@ -43,11 +42,12 @@ import { useMoneyFlowDiagram } from '../hooks/useMoneyFlowDiagram';
 import { useGroupSpendingAnalytics } from '../hooks/useGroupSpendingAnalytics';
 import { useWhatIfScenarios } from '../hooks/useWhatIfScenarios';
 
-// New components
+// New components - Professional designs
 import { UnusualSpendingCard } from '../components/analytics/UnusualSpendingCard';
 import { SpendingHabitsCard } from '../components/analytics/SpendingHabitsCard';
 import { UnifiedHealthScoreCard } from '../components/analytics/UnifiedHealthScoreCard';
-import { MoneyFlowDiagram } from '../components/analytics/MoneyFlowDiagram';
+import { VerticalFlowDiagram } from '../components/analytics/VerticalFlowDiagram';
+import { ModernDonutChart } from '../components/analytics/ModernDonutChart';
 
 const { width: screenWidth } = Dimensions.get('window');
 
@@ -75,11 +75,9 @@ export default function AnalyticsScreen() {
   const enhancedCurrencyService = useEnhancedCurrencyService();
   
   const userId = currentUser?.id || '';
-  const currencySymbol = enhancedCurrencyService?.getCurrencySymbol(
-    currencyManager.isHomeCountry ? 'INR' : 'USD'
-  ) || '$';
   
   // State
+  const [selectedContext, setSelectedContext] = useState<'local' | 'home'>('local');
   const [selectedPeriod, setSelectedPeriod] = useState<'week' | 'month' | 'quarter'>('month');
   const [selectedTab, setSelectedTab] = useState<'overview' | 'insights' | 'predictions'>('overview');
   const [showPeriodModal, setShowPeriodModal] = useState(false);
@@ -90,12 +88,16 @@ export default function AnalyticsScreen() {
     billchop?: number;
   }>({});
   
+  const currencySymbol = enhancedCurrencyService?.getCurrencySymbol(
+    selectedContext === 'home' ? 'INR' : 'USD'
+  ) || '$';
+  
   // Calculate balances
   const owesYou = useMemo(() => getTotalOwed(userId, friends), [userId, friends, getTotalOwed]);
   const youOwe = useMemo(() => getTotalOwing(userId, friends), [userId, friends, getTotalOwing]);
   
   // Filter expenses by isHomeCountry to match selected context
-  const isHomeCountry = currencyManager.isHomeCountry;
+  const isHomeCountry = selectedContext === 'home';
   const contextPersonalExpenses = useMemo(() => {
     return personalExpenses.filter(exp => {
       if (exp.userId !== userId) return false;
@@ -294,20 +296,20 @@ export default function AnalyticsScreen() {
       .sort((a, b) => b.amount - a.amount);
   }, [filteredExpenses, filteredPersonalExpenses, userId]);
   
-  // Calculate chart dimensions to prevent overflow
-  const chartWidth = Math.min(screenWidth - 48, 350);
-  const chartHeight = 250;
+  // Calculate chart dimensions - larger for better visibility
+  const chartWidth = Math.min(screenWidth - 48, screenWidth - 48);
+  const chartHeight = 300; // Increased height for larger pie chart
 
   return (
     <ErrorBoundary
       resetOnPropsChange={true}
-      resetKeys={[userId, selectedPeriod, selectedTab]}
+      resetKeys={[userId, selectedContext, selectedPeriod, selectedTab]}
     >
       <View style={{ flex: 1, backgroundColor: colors.background }}>
         <TopBar
           variant="screen"
           title="Spending Insights"
-          subtitle={`${currencyManager.selectedMode === 'local' ? 'Local' : 'Home Country'} Analytics`}
+          subtitle={`${selectedContext === 'local' ? 'Local' : 'Home Country'} Analytics`}
         />
         
         {/* Tab Selection */}
@@ -346,7 +348,7 @@ export default function AnalyticsScreen() {
           ))}
         </View>
         
-        {/* Period Filter */}
+        {/* Context & Period Filter */}
         <View style={{
           flexDirection: 'row',
           alignItems: 'center',
@@ -357,6 +359,58 @@ export default function AnalyticsScreen() {
           borderBottomWidth: 1,
           borderBottomColor: colors.border,
         }}>
+          {/* Context Switcher */}
+          <View style={{ flexDirection: 'row', gap: 6, flex: 1 }}>
+            <Pressable
+              onPress={() => setSelectedContext('local')}
+              style={{
+                flex: 1,
+                paddingVertical: 8,
+                paddingHorizontal: 12,
+                borderRadius: 8,
+                backgroundColor: selectedContext === 'local' ? colors.primary : colors.surfaceVariant,
+                alignItems: 'center',
+                flexDirection: 'row',
+                justifyContent: 'center',
+                gap: 6,
+              }}
+            >
+              <Text style={{ fontSize: 16 }}>🌎</Text>
+              <Text style={{
+                fontSize: 12,
+                fontWeight: '600',
+                color: selectedContext === 'local' ? 'white' : colors.textPrimary
+              }}>
+                Local
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => setSelectedContext('home')}
+              style={{
+                flex: 1,
+                paddingVertical: 8,
+                paddingHorizontal: 12,
+                borderRadius: 8,
+                backgroundColor: selectedContext === 'home' ? colors.primary : colors.surfaceVariant,
+                alignItems: 'center',
+                flexDirection: 'row',
+                justifyContent: 'center',
+                gap: 6,
+              }}
+            >
+              <Text style={{ fontSize: 16 }}>🏠</Text>
+              <Text style={{
+                fontSize: 12,
+                fontWeight: '600',
+                color: selectedContext === 'home' ? 'white' : colors.textPrimary
+              }}>
+                Home
+              </Text>
+            </Pressable>
+          </View>
+
+          {/* Period Filter */}
           <Pressable
             onPress={() => setShowPeriodModal(true)}
             style={{
@@ -369,6 +423,7 @@ export default function AnalyticsScreen() {
               borderWidth: 1,
               borderColor: colors.border,
               gap: 6,
+              marginLeft: 8,
             }}
           >
             <Ionicons name="calendar-outline" size={16} color={colors.textPrimary} />
@@ -477,7 +532,7 @@ export default function AnalyticsScreen() {
               </Animated.View>
               
               {/* Money Flow Diagram - Direct on Layout */}
-              {diagramData && (
+              {diagramData && diagramData.nodes && diagramData.nodes.length > 0 && (
                 <Animated.View entering={FadeInUp.delay(200)}>
                   <SectionHeader
                     title="Money Flow"
@@ -489,20 +544,22 @@ export default function AnalyticsScreen() {
                   <View style={{
                     backgroundColor: colors.surface,
                     borderRadius: 16,
-                    padding: 16,
+                    padding: 12,
                     borderWidth: 1,
                     borderColor: colors.border,
                     marginBottom: 24,
+                    width: '100%',
+                    overflow: 'hidden',
                   }}>
-                    <MoneyFlowDiagram
+                    <VerticalFlowDiagram
                       data={diagramData}
-                      width={screenWidth - 64}
+                      width={screenWidth - 32}
                     />
                   </View>
                 </Animated.View>
               )}
               
-              {/* Category Breakdown - Direct on Layout with Fixed Sizing */}
+              {/* Category Breakdown - Direct on Layout with Larger Chart */}
               {categorySpending.length > 0 && (
                 <Animated.View entering={FadeInUp.delay(300)}>
                   <SectionHeader
@@ -515,24 +572,23 @@ export default function AnalyticsScreen() {
                   <View style={{
                     backgroundColor: colors.surface,
                     borderRadius: 16,
-                    padding: 16,
+                    padding: 12,
                     borderWidth: 1,
                     borderColor: colors.border,
                     marginBottom: 24,
-                    alignItems: 'center',
+                    width: '100%',
+                    overflow: 'hidden',
                   }}>
-                    <CustomPieChart
+                    <ModernDonutChart
                       data={categorySpending.map(cat => ({
                         name: cat.name,
                         amount: cat.amount,
                         color: cat.color,
                       }))}
-                      width={chartWidth}
-                      height={chartHeight}
-                      isDark={isDark}
-                      enableShare={false}
-                      title=""
-                      description=""
+                      width={screenWidth - 32}
+                      height={220}
+                      showCenterStats={true}
+                      totalLabel="Total Spending"
                     />
                   </View>
                 </Animated.View>

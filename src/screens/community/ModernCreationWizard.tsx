@@ -57,11 +57,13 @@ import { ModernStep4_PublishAndLaunch } from "./wizard/ModernStep4_PublishAndLau
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
 type ModernCreationRouteProp = RouteProp<{
-  ModernCreation: {
+  CommunityCreation: {
     type?: 'post' | 'marketplace' | 'room' | 'roommate' | 'event';
+    initialTab?: 'post' | 'marketplace' | 'room' | 'roommate' | 'event';
+    editItemId?: string;
     context?: any;
   };
-}, 'ModernCreation'>;
+}, 'CommunityCreation'>;
 
 export type ContentType = 'post' | 'marketplace' | 'room' | 'roommate' | 'event';
 
@@ -175,13 +177,19 @@ export default function ModernCreationWizard() {
   const { colors, isDark } = useTheme();
   const insets = useSafeAreaInsets();
   
-  const { type, context } = route.params || {};
+  const { type, initialTab, editItemId, context } = route.params || {};
+  const contentTypeFromParams = initialTab || type;
 
   const createPostAction = useCommunityPostsStore((state) => state.createPost);
   const createMarketplaceItemAction = useCommunityMarketplaceStore((state) => state.createMarketplaceItem);
   const createRoomListingAction = useCommunityRoomsStore((state) => state.createRoomListing);
   const createRoommateSearchAction = useCommunityRoomsStore((state) => state.createRoommateSearch);
   const createEventAction = useCommunityMetaStore((state) => state.createEvent);
+  
+  // Edit mode state
+  const [editMode, setEditMode] = useState<boolean>(!!editItemId);
+  const [editingItem, setEditingItem] = useState<CommunityPost | MarketplaceItem | RoomListing | RoommateSearch | CommunityEvent | null>(null);
+  const [isLoadingEditData, setIsLoadingEditData] = useState<boolean>(false);
   
   // Animation values
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -202,13 +210,102 @@ export default function ModernCreationWizard() {
     }
   };
 
+  // Load existing item data for editing
+  useEffect(() => {
+    const loadEditData = async () => {
+      if (!editItemId || !contentTypeFromParams) return;
+      
+      try {
+        setIsLoadingEditData(true);
+        const { communityService } = await import('../../services/facade/communityService');
+        const services = communityService;
+        
+        let loadedItem: any = null;
+        
+        switch (contentTypeFromParams) {
+          case 'post':
+            loadedItem = await services.posts.getPost(editItemId);
+            break;
+          case 'marketplace':
+            loadedItem = await services.marketplace.getMarketplaceItem(editItemId);
+            break;
+          case 'room':
+            loadedItem = await services.rooms.getRoomListing(editItemId);
+            break;
+          case 'roommate':
+            loadedItem = await services.rooms.getRoommateSearch(editItemId);
+            break;
+          case 'event':
+            loadedItem = await services.events.getEvent(editItemId);
+            break;
+        }
+        
+        if (loadedItem) {
+          setEditingItem(loadedItem);
+          
+          // Map loaded item to wizard state
+          const mappedState: Partial<ModernWizardState> = {
+            contentType: contentTypeFromParams,
+            currentStep: 1, // Skip content type discovery
+            title: loadedItem.title || '',
+            description: loadedItem.content || loadedItem.description || '',
+            photos: loadedItem.images || [],
+            tags: loadedItem.tags || [],
+            isPublic: loadedItem.isPublic !== false,
+            shareToStories: !!loadedItem.isStory,
+            city: loadedItem.location?.city,
+            state: loadedItem.location?.country,
+          };
+          
+          // Marketplace-specific fields
+          if (contentTypeFromParams === 'marketplace' && loadedItem.marketplaceDetails) {
+            mappedState.itemCategory = loadedItem.marketplaceDetails.category;
+            mappedState.condition = loadedItem.marketplaceDetails.condition;
+            mappedState.price = loadedItem.marketplaceDetails.price;
+          }
+          
+          // Event-specific fields
+          if (contentTypeFromParams === 'event' && loadedItem.eventDetails) {
+            mappedState.eventDate = loadedItem.eventDetails.date;
+            mappedState.eventTime = loadedItem.eventDetails.time;
+            mappedState.eventLocation = loadedItem.eventDetails.location;
+            mappedState.eventType = loadedItem.eventDetails.type;
+            mappedState.maxAttendees = loadedItem.eventDetails.maxAttendees;
+          }
+          
+          // Room-specific fields
+          if (contentTypeFromParams === 'room' && loadedItem.accommodationDetails) {
+            mappedState.roomType = loadedItem.accommodationDetails.roomType;
+            mappedState.rent = loadedItem.accommodationDetails.rent;
+            mappedState.deposit = loadedItem.accommodationDetails.deposit;
+            mappedState.utilities = loadedItem.accommodationDetails.utilities;
+            mappedState.currency = loadedItem.accommodationDetails.currency;
+            mappedState.address = loadedItem.accommodationDetails.address;
+            mappedState.city = loadedItem.accommodationDetails.city;
+            mappedState.state = loadedItem.accommodationDetails.state;
+            mappedState.zipCode = loadedItem.accommodationDetails.zipCode;
+          }
+          
+          setWizardState(prev => ({ ...prev, ...mappedState }));
+        }
+      } catch (error) {
+        console.error('❌ Failed to load edit data:', error);
+        Alert.alert('Error', 'Failed to load content for editing');
+      } finally {
+        setIsLoadingEditData(false);
+      }
+    };
+    
+    loadEditData();
+  }, [editItemId, contentTypeFromParams]);
+
   const getInitialState = (): ModernWizardState => {
     const initialState = { ...initialWizardState };
     
-    if (type) {
-      initialState.contentType = type;
+    if (contentTypeFromParams) {
+      initialState.contentType = contentTypeFromParams;
       initialState.currentStep = 1; // Skip content type discovery
-      initialState.shareToStories = getDefaultStoryShare(type);
+      initialState.shareToStories = getDefaultStoryShare(contentTypeFromParams);
     }
     
     if (context) {
@@ -278,39 +375,68 @@ export default function ModernCreationWizard() {
         throw new Error('No authenticated user');
       }
       
-      // Upload images to Firebase Storage if they exist
+      // Upload new images to Firebase Storage if they exist
       let uploadedPhotos: string[] = [];
       let coverImageUrl: string | undefined = undefined;
       
       if (data.photos && data.photos.length > 0) {
         try {
-          // Generate a unique content ID for this post
-          const contentId = `post_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+          // Filter out already uploaded images (URLs starting with http)
+          const newPhotos = data.photos.filter(photo => !photo.startsWith('http'));
+          const existingPhotos = data.photos.filter(photo => photo.startsWith('http'));
           
-          // Upload all photos to Firebase Storage (stubbed in offline mode)
-          const uploadedImages = await communityService.media.uploadMany(data.photos);
-          
-          // Extract URLs from uploaded images
-          uploadedPhotos = uploadedImages
-            .map(img => (typeof img === 'string' ? img : img.url))
-            .filter(url => url !== '');
+          // Upload only new photos
+          if (newPhotos.length > 0) {
+            const uploadedImages = await communityService.media.uploadMany(newPhotos);
+            const newUploadedUrls = uploadedImages
+              .map(img => (typeof img === 'string' ? img : img.url))
+              .filter(url => url !== '');
+            uploadedPhotos = [...existingPhotos, ...newUploadedUrls];
+          } else {
+            uploadedPhotos = existingPhotos;
+          }
           
           // Set cover image to first uploaded photo
           if (uploadedPhotos.length > 0) {
             coverImageUrl = uploadedPhotos[0];
           }
           
-          console.log('✅ Images uploaded successfully:', uploadedPhotos.length);
+          console.log('✅ Images processed successfully:', uploadedPhotos.length);
         } catch (uploadError) {
           console.error('❌ Failed to upload images:', uploadError);
-          // Continue with post creation even if image upload fails
-          // Use original URIs as fallback (though they won't work for remote access)
+          // Continue with post creation/update even if image upload fails
           uploadedPhotos = data.photos || [];
           coverImageUrl = data.photos?.[0] || undefined;
         }
       }
       
       const now = new Date();
+      
+      // If editing, update existing post
+      if (editMode && editItemId && editingItem) {
+        const updateData: Partial<CommunityPost> = {
+          title: sanitizeText(data.title) || 'Untitled Post',
+          content: sanitizeText(data.description),
+          images: uploadedPhotos,
+          location: data.city
+            ? {
+                city: data.city,
+                country: data.state || 'Unknown',
+              }
+            : undefined,
+          isPublic: data.isPublic !== false,
+          tags: data.tags || [],
+          isStory: data.shareToStories !== false,
+          storyExpiresAt: data.shareToStories ? new Date(Date.now() + STORY_DEFAULT_WINDOW_MS) : undefined,
+          updatedAt: now,
+        };
+
+        await communityService.posts.updatePost(editItemId, updateData);
+        console.log('✅ Post updated successfully:', editItemId);
+        return;
+      }
+      
+      // Create new post
       const postData: Omit<CommunityPost, 'id'> = {
         userId: effectiveUserId,
         userName: sanitizeText(effectiveUser?.name) || 'User',
@@ -646,14 +772,16 @@ export default function ModernCreationWizard() {
           await useNotificationStore.getState().addNotification({
             userId: effectiveUserId,
             type: 'community',
-            category: 'content_created',
-            title: 'Content Created Successfully!',
-            body: `Your ${wizardState.contentType} has been published to the community.`,
+            category: editMode ? 'content_updated' : 'content_created',
+            title: editMode ? 'Content Updated Successfully!' : 'Content Created Successfully!',
+            body: editMode 
+              ? `Your ${wizardState.contentType} has been updated.`
+              : `Your ${wizardState.contentType} has been published to the community.`,
             priority: 'normal',
             isRead: false,
             data: {
               contentType: wizardState.contentType,
-              contentId: Date.now().toString(), // Temporary ID for offline mode
+              contentId: editItemId || Date.now().toString(),
               actionUrl: `/community/${wizardState.contentType}`,
             },
           } as any);
@@ -668,13 +796,13 @@ export default function ModernCreationWizard() {
           console.log('Failed to refresh community data:', error);
         }
 
-        Alert.alert('Success', 'Content created successfully!', [
+        Alert.alert('Success', editMode ? 'Content updated successfully!' : 'Content created successfully!', [
           { text: 'OK', onPress: () => navigation.goBack() }
         ]);
         
       } catch (error) {
-        console.error('Failed to create content:', error);
-        Alert.alert('Error', 'Failed to create content. Please try again.');
+        console.error(`Failed to ${editMode ? 'update' : 'create'} content:`, error);
+        Alert.alert('Error', `Failed to ${editMode ? 'update' : 'create'} content. Please try again.`);
       } finally {
         setIsCreating(false);
       }
@@ -706,7 +834,7 @@ export default function ModernCreationWizard() {
       case 3:
         return <ModernStep3_AudienceTargeting {...stepProps} />;
       case 4:
-        return <ModernStep4_PublishAndLaunch {...stepProps} onCreate={wizardActions.createContent} />;
+        return <ModernStep4_PublishAndLaunch {...stepProps} onCreate={wizardActions.createContent} isEditing={editMode} />;
       default:
         return null;
     }

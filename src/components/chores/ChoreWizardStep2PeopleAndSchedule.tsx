@@ -1,5 +1,5 @@
 import React, { useMemo, useCallback } from 'react';
-import { View, Text, Pressable, StyleSheet, ScrollView } from 'react-native';
+import { View, Text, Pressable, StyleSheet, ScrollView, TextInput } from 'react-native';
 import Animated, { FadeInUp } from 'react-native-reanimated';
 import AppIcon from '../AppIcon';
 import { useTheme } from '../../context/ThemeContext';
@@ -139,15 +139,67 @@ export default React.memo(function Step2_PeopleAndSchedule({ state, updateField,
 
       <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Reminders</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-        {(['on_due', 'day_before'] as const).map(opt => (
-          <Pressable key={opt} onPress={() => updateField('reminders', { ...state.reminders, enabled: true, when: opt })} style={[styles.chip, { borderColor: state.reminders.enabled && state.reminders.when === opt ? colors.primary : colors.border, backgroundColor: state.reminders.enabled && state.reminders.when === opt ? colors.primary + '22' : 'transparent' }]}>
-            <Text style={{ color: state.reminders.enabled && state.reminders.when === opt ? colors.primary : colors.textSecondary }}>{opt === 'on_due' ? 'On due' : 'Day before'}</Text>
+        {(['on_due', 'day_before', 'custom'] as const).map(opt => (
+          <Pressable 
+            key={opt} 
+            onPress={() => {
+              if (opt === 'custom') {
+                updateField('reminders', { ...state.reminders, enabled: true, when: 'custom', minutesBefore: state.reminders.minutesBefore || 60 });
+              } else {
+                updateField('reminders', { ...state.reminders, enabled: true, when: opt });
+              }
+            }} 
+            style={[styles.chip, { 
+              borderColor: state.reminders.enabled && state.reminders.when === opt ? colors.primary : colors.border, 
+              backgroundColor: state.reminders.enabled && state.reminders.when === opt ? colors.primary + '22' : 'transparent' 
+            }]}
+          >
+            <Text style={{ color: state.reminders.enabled && state.reminders.when === opt ? colors.primary : colors.textSecondary }}>
+              {opt === 'on_due' ? 'On due' : opt === 'day_before' ? 'Day before' : 'Custom'}
+            </Text>
           </Pressable>
         ))}
-        <Pressable onPress={() => updateField('reminders', { enabled: false, when: 'on_due' })} style={[styles.chip, { borderColor: !state.reminders.enabled ? colors.primary : colors.border, backgroundColor: !state.reminders.enabled ? colors.primary + '22' : 'transparent' }]}>
+        <Pressable 
+          onPress={() => {
+            updateField('reminders', { enabled: false, when: 'on_due' });
+          }} 
+          style={[styles.chip, { 
+            borderColor: !state.reminders.enabled ? colors.primary : colors.border, 
+            backgroundColor: !state.reminders.enabled ? colors.primary + '22' : 'transparent' 
+          }]}
+        >
           <Text style={{ color: !state.reminders.enabled ? colors.primary : colors.textSecondary }}>Off</Text>
         </Pressable>
       </View>
+      {state.reminders.enabled && state.reminders.when === 'custom' && (
+        <View style={{ marginTop: SPACING.md }}>
+          <Text style={{ color: colors.textSecondary, marginBottom: SPACING.sm, fontSize: FONT_SIZES.sm }}>
+            Minutes before due date:
+          </Text>
+          <TextInput
+            style={[styles.customInput, { 
+              backgroundColor: colors.surface, 
+              borderColor: colors.border, 
+              color: colors.textPrimary 
+            }]}
+            value={state.reminders.minutesBefore?.toString() || ''}
+            onChangeText={(text) => {
+              const minutes = parseInt(text, 10);
+              if (!isNaN(minutes) && minutes > 0) {
+                updateField('reminders', { ...state.reminders, minutesBefore: minutes });
+              } else if (text === '') {
+                updateField('reminders', { ...state.reminders, minutesBefore: undefined });
+              }
+            }}
+            placeholder="60"
+            placeholderTextColor={colors.textTertiary}
+            keyboardType="numeric"
+          />
+          <Text style={{ color: colors.textTertiary, marginTop: SPACING.xs, fontSize: FONT_SIZES.xs }}>
+            Reminder will be sent this many minutes before the due date
+          </Text>
+        </View>
+      )}
 
       <View style={{ flexDirection: 'row', marginTop: SPACING.xl }}>
         <Pressable onPress={onBack} style={[styles.navBtn, { backgroundColor: colors.surfaceVariant }]}>
@@ -179,5 +231,13 @@ const styles = StyleSheet.create({
   },
   grabTitle: { fontSize: FONT_SIZES.md, fontWeight: '700', marginBottom: 4 },
   grabDescription: { fontSize: FONT_SIZES.sm, lineHeight: 18 },
+  customInput: {
+    borderWidth: 1,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    fontSize: FONT_SIZES.md,
+    minHeight: 44,
+  },
 });
 

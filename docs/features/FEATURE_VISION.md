@@ -40,6 +40,9 @@ Chores allows groups (roommates, families, friends) to create, assign, rotate, a
    - Category (Cleaning, Cooking, Shopping, General)
    - Points (reward value, default based on category)
    - Estimated duration (optional)
+   - **Quick Templates** (UI exists, needs integration with templatesService)
+     - Shows pre-made templates
+     - Tap to auto-fill fields
 3. **Step 2: People & Schedule**
    - Select group (required)
    - Assignment mode:
@@ -49,9 +52,13 @@ Chores allows groups (roommates, families, friends) to create, assign, rotate, a
    - Due date (optional)
    - Recurring pattern (daily, weekly, monthly)
    - Auto-rotation settings (if rotation mode)
+   - **Reminders** (state exists, UI missing)
+     - Toggle to enable reminders
+     - Options: On due date, 1 day before, Custom
 4. **Step 3: Review**
    - Review all details
    - Add photo (optional)
+   - **Save as Template** (checkbox exists in state, UI missing)
    - Create chore
 
 **Backend Action:**
@@ -115,7 +122,10 @@ Chores allows groups (roommates, families, friends) to create, assign, rotate, a
 
 **Viewing Tasks:**
 - **ChoresScreen** shows all chores
-- Filters: All, Pending, In Progress, Completed, Overdue
+- **Search:** By title, description, category, tags (✅ Implemented)
+- **Basic Filters:** All, Pending, In Progress, Completed, Overdue (✅ Implemented)
+- **Category Filter:** Filter by Cleaning, Cooking, Shopping, General (✅ Implemented)
+- **Advanced Filters:** ⚠️ Missing (Assignee, Date Range, Points Range)
 - Grouped by status, category, or assignee
 - Real-time updates via Firestore listeners
 
@@ -206,12 +216,20 @@ Chores allows groups (roommates, families, friends) to create, assign, rotate, a
 - `choresService` - Firestore operations
 - `choresOperations` - Business logic
 - `ChoreAutoRotationManager` - Rotation logic
+- `templatesService` - Template management (exists, needs integration)
 
 **Screens:**
-- `ChoresScreen` - Main list view
-- `ChoreCreateScreen` - Creation wizard
+- `ChoresScreen` - Main list view (with search and filters)
+- `ChoreCreateScreen` - Creation wizard (3-step)
 - `ChoreDetailScreen` - Task details
 - `EditChoreScreen` - Edit task
+- `ChoreVerificationScreen` - ⚠️ Missing (for verification queue)
+
+**Components:**
+- `ChoreWizardStep1Basics` - Step 1 of creation wizard (has template UI, not connected)
+- `ChoreWizardStep2PeopleAndSchedule` - Step 2 (has reminder state, needs UI)
+- `ChoreWizardStep3Review` - Step 3 (review and create)
+- `ChoreAutoRotationManager` - Handles automatic rotation
 
 **Data Flow:**
 ```
@@ -235,21 +253,30 @@ BillChop allows groups to split bills, track who paid, calculate balances, and s
 - Receipt scan (UniversalReceiptScanScreen)
 
 **Creation Process:**
-1. **User opens BillchopCreateScreen**
-2. **Enter expense details:**
-   - Title/description
+1. **User opens BillchopCreateScreen** (3-step wizard)
+2. **Step 1: Amount & Title**
    - Amount (with currency)
-   - Paid by (who paid)
-   - Split between (who owes)
-   - Group (which group)
+   - Title/description
    - Category
-   - Date
-   - Receipt photo (optional)
-3. **Split options:**
-   - Equal split
-   - Custom amounts
-   - Percentage split
-4. **Save expense**
+   - **Quick Templates** (UI exists, needs integration with templatesService)
+     - Shows pre-made templates
+     - Tap to auto-fill fields
+3. **Step 2: People**
+   - Split type: Friends or Group
+   - Select participants
+   - Select payer (who paid)
+   - Split method: Equal, Percentage, Custom
+   - Configure split amounts/percentages
+4. **Step 3: Review & Confirm**
+   - Review summary
+   - Split breakdown by person
+   - **Payment Reminder** (UI exists ✅)
+     - Toggle to enable
+     - Set reminder date
+   - **Save as Template** (UI exists, needs integration)
+     - Checkbox to save
+     - Template name input
+   - Create expense
 
 **Backend Action:**
 - `billchopService.expenses.create()` called
@@ -297,7 +324,13 @@ BillChop allows groups to split bills, track who paid, calculate balances, and s
 - **Partial settlement:** Pay portion
 - **Group settlement:** Settle with multiple people
 
-#### **4. Reminders**
+#### **4. Reminders** ✅ **UI IMPLEMENTED**
+
+**Reminder Setup:**
+- ✅ Reminder UI exists in Step 3 of wizard
+- ✅ Uses `ReminderConfig` component
+- ✅ User can enable reminder and set date
+- ⚠️ Reminder creation on save needs verification
 
 **Automatic Reminders:**
 - Scheduled Cloud Function (`sendScheduledPaymentReminders`)

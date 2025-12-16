@@ -91,6 +91,7 @@ interface ModernStep4Props {
   onPrev: () => void;
   onCreate: () => void;
   isCreating: boolean;
+  isEditing?: boolean;
 }
 
 export const ModernStep4_PublishAndLaunch: React.FC<ModernStep4Props> = ({
@@ -100,6 +101,7 @@ export const ModernStep4_PublishAndLaunch: React.FC<ModernStep4Props> = ({
   onPrev,
   onCreate,
   isCreating,
+  isEditing = false,
 }) => {
   const [showSuccess, setShowSuccess] = useState(false);
   const [showSharing, setShowSharing] = useState(false);
@@ -470,8 +472,8 @@ export const ModernStep4_PublishAndLaunch: React.FC<ModernStep4Props> = ({
               colors={['#4CAF50', '#45A049']}
               style={styles.publishButtonGradient}
             >
-              <Ionicons name="rocket" size={20} color="white" />
-              <Text style={styles.publishButtonText}>Publish Now</Text>
+              <Ionicons name={isEditing ? "checkmark-circle" : "rocket"} size={20} color="white" />
+              <Text style={styles.publishButtonText}>{isEditing ? 'Update Post' : 'Publish Now'}</Text>
             </LinearGradient>
           )}
         </TouchableOpacity>

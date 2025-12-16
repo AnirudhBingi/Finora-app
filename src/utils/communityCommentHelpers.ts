@@ -37,7 +37,8 @@ async function getCurrentUserDisplay(): Promise<{ name: string; profilePicture: 
 export async function submitCommentUnified(
   contentId: string,
   contentType: string,
-  commentText: string
+  commentText: string,
+  parentCommentId?: string
 ): Promise<{ success: boolean; commentId?: string; error?: string }> {
   const userId = getCurrentUserId();
   if (!commentText.trim() || !userId || !contentId || !contentType) {
@@ -61,12 +62,17 @@ export async function submitCommentUnified(
       userName: display.name,
     };
     
+    // Include parentCommentId if this is a reply
+    if (parentCommentId) {
+      commentData.parentCommentId = parentCommentId;
+    }
+    
     // Only include userProfilePicture if it has a value (Firestore doesn't accept undefined)
     if (display.profilePicture) {
       commentData.userProfilePicture = display.profilePicture;
     }
     
-    await communityService.comments.addComment(commentData);
+    const createdComment = await communityService.comments.addComment(commentData);
     
     devConsole.log('✅ Comment submitted successfully');
     
@@ -78,7 +84,7 @@ export async function submitCommentUnified(
       devConsole.warn('⚠️ Failed to refresh item after comment (non-critical):', refreshError);
     }
     
-    return { success: true };
+    return { success: true, commentId: createdComment.id };
   } catch (error) {
     devConsole.error('❌ Failed to submit comment:', error);
     return { 

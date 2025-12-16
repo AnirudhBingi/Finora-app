@@ -37,6 +37,20 @@ export interface RideWizardState {
   // Step 3 - Review (computed values)
   totalCost: number;
   costPerPerson: number;
+  
+  // Template features
+  saveAsTemplate: boolean;
+  templateName: string;
+  
+  // Reminder features
+  enableReminder: boolean;
+  reminderDate: Date;
+  reminderHoursBefore: number; // Hours before ride to remind (default: 1)
+  
+  // Recurring features
+  isRecurring: boolean;
+  recurringPattern: 'daily' | 'weekly' | 'monthly' | null;
+  recurringEndDate?: Date; // Optional end date for recurring rides
 }
 
 export interface RideWizardActions {
@@ -73,6 +87,18 @@ export function useRideWizard(initial?: Partial<RideWizardState>): [RideWizardSt
     favoriteRiders: [],
     totalCost: 0,
     costPerPerson: 0,
+    saveAsTemplate: false,
+    templateName: '',
+    enableReminder: false,
+    reminderDate: (() => {
+      const date = new Date();
+      date.setHours(date.getHours() + 1); // Default: 1 hour from now
+      return date;
+    })(),
+    reminderHoursBefore: 1,
+    isRecurring: false,
+    recurringPattern: null,
+    recurringEndDate: undefined,
     ...initial,
   });
 
@@ -246,6 +272,18 @@ export function useRideWizard(initial?: Partial<RideWizardState>): [RideWizardSt
       favoriteRiders: [],
       totalCost: 0,
       costPerPerson: 0,
+      saveAsTemplate: false,
+      templateName: '',
+      enableReminder: false,
+      reminderDate: (() => {
+        const date = new Date();
+        date.setHours(date.getHours() + 1); // Default: 1 hour from now
+        return date;
+      })(),
+      reminderHoursBefore: 1,
+      isRecurring: false,
+      recurringPattern: null,
+      recurringEndDate: undefined,
       ...initial,
     });
   }, [initial]);

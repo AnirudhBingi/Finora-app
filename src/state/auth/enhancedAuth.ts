@@ -40,6 +40,8 @@ export const createEnhancedAuthActions = (
             isAuthenticated: true,
             currentUser: result.user,
             isLoading: false,
+            // @ts-ignore - internal flag not in public interface
+            authReady: true,
           });
         }
         

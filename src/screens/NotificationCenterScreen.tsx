@@ -64,6 +64,30 @@ export default function NotificationCenterScreen() {
     loadNotifications();
   }, [currentUser?.id, loadNotifications]);
 
+  // Sync badge count with unread notifications
+  useEffect(() => {
+    if (!currentUser?.id) return;
+
+    const updateBadgeCount = async () => {
+      try {
+        const { pushNotificationService } = await import('../services/pushNotifications');
+        const unreadCount = useNotificationStore.getState().getUnreadCount(currentUser.id);
+        await pushNotificationService.setBadgeCount(unreadCount);
+      } catch (error) {
+        console.error('Failed to update badge count:', error);
+      }
+    };
+
+    updateBadgeCount();
+
+    // Subscribe to notification changes
+    const unsubscribe = useNotificationStore.subscribe(() => {
+      updateBadgeCount();
+    });
+
+    return unsubscribe;
+  }, [currentUser?.id]);
+
   const handleRefresh = async () => {
     setRefreshing(true);
     await loadNotifications();
@@ -73,6 +97,12 @@ export default function NotificationCenterScreen() {
   const handleMarkAsRead = async (notificationId: string) => {
     try {
       markNotificationAsRead(notificationId);
+      // Update badge count
+      if (currentUser?.id) {
+        const { pushNotificationService } = await import('../services/pushNotifications');
+        const unreadCount = useNotificationStore.getState().getUnreadCount(currentUser.id);
+        await pushNotificationService.setBadgeCount(unreadCount);
+      }
     } catch (error) {
       console.error('Failed to mark notification as read:', error);
     }
@@ -83,6 +113,9 @@ export default function NotificationCenterScreen() {
     
     try {
       markAllNotificationsAsRead(currentUser.id);
+      // Update badge count
+      const { pushNotificationService } = await import('../services/pushNotifications');
+      await pushNotificationService.setBadgeCount(0);
     } catch (error) {
       console.error('Failed to mark all notifications as read:', error);
     }
@@ -102,6 +135,48 @@ export default function NotificationCenterScreen() {
               await deleteNotificationFromStore(notificationId);
             } catch (error) {
               console.error('Failed to delete notification:', error);
+            }
+          }
+        }
+      ]
+    );
+  };
+
+  const handleSnoozeReminder = async (notification: NotificationData) => {
+    const notifData = notification.data || {};
+    const reminderId = notifData.reminderId;
+    
+    if (!reminderId) {
+      Alert.alert('Error', 'Reminder ID not found');
+      return;
+    }
+
+    const { useNotificationStore } = await import('../state/useNotificationStore');
+    const { settings } = useNotificationStore.getState();
+    const snoozeHours = settings.reminders?.defaultSnoozeHours || 24;
+
+    Alert.alert(
+      'Snooze Reminder',
+      `Snooze this reminder for ${snoozeHours} hours?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Snooze',
+          onPress: async () => {
+            try {
+              const { billchopService } = await import('../services/facade/billchopService');
+              const success = await billchopService.reminders.snooze(reminderId, snoozeHours);
+              
+              if (success) {
+                Alert.alert('Success', `Reminder snoozed for ${snoozeHours} hours`);
+                // Mark notification as read
+                handleMarkAsRead(notification.id);
+              } else {
+                Alert.alert('Error', 'Failed to snooze reminder');
+              }
+            } catch (error) {
+              console.error('Failed to snooze reminder:', error);
+              Alert.alert('Error', 'Failed to snooze reminder');
             }
           }
         }
@@ -653,6 +728,31 @@ export default function NotificationCenterScreen() {
                             borderWidth: 2,
                             borderColor: 'white',
                           }} />
+                        )}
+                        {/* Snooze button for payment reminders */}
+                        {notification.type === 'payment' && notification.data?.reminderId && (
+                          <Pressable
+                            onPress={(e) => {
+                              e.stopPropagation();
+                              handleSnoozeReminder(notification);
+                            }}
+                            style={({ pressed }) => [
+                              {
+                                padding: 6,
+                                borderRadius: 12,
+                                backgroundColor: pressed ? colors.ripple + '50' : colors.surfaceVariant,
+                                marginBottom: 4,
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              }
+                            ]}
+                          >
+                            <AppIcon 
+                              name="time-outline" as any
+                              size={16}
+                              color={colors.primary}
+                            />
+                          </Pressable>
                         )}
                         <Pressable
                           style={({ pressed }) => [

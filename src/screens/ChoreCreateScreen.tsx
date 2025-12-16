@@ -18,6 +18,9 @@ import { useFriendsStore } from '../state/stores/useFriendsStore';
 import { getCurrentUserId } from '../utils/authUtils';
 import { useChoreStore } from '../state/useChoreStore';
 import { TaskCreatedSuccess } from "../components/SuccessAnimation";
+import { templatesService } from '../services/facade/templatesService';
+import { pushNotificationService } from '../services/pushNotifications';
+import { calculateReminderDate } from '../utils/choreRotation';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 
@@ -162,13 +165,16 @@ function ChoreCreateScreen() {
           <Step3_Review
             state={state}
             onBack={actions.previousStep}
+            updateField={actions.updateField}
             groups={groupOptions}
-            onCreate={() => {
+            onCreate={async () => {
               // ✅ FIX: Handle optional groupId - use empty string or undefined for individual chores
               const choreGroupId = state.groupId || (state.assignmentMode === 'single' ? '' : undefined);
+              const userId = getCurrentUserId();
+              const choreId = Date.now().toString();
               
               addChore({
-                id: Date.now().toString(),
+                id: choreId,
                 title: state.title,
                 description: state.description || undefined,
                 groupId: choreGroupId || '', // Use empty string if no group (individual chore)
@@ -178,7 +184,7 @@ function ChoreCreateScreen() {
                 dueDate: state.dueDate,
                 status: 'pending',
                 createdAt: new Date(),
-                createdBy: getCurrentUserId() || '', // ✅ SECURITY: Use authenticated userId
+                createdBy: userId || '', // ✅ SECURITY: Use authenticated userId
                 photo: state.photo || undefined,
                 isRecurring: state.recurrence.type !== 'none',
                 recurringPattern: state.recurrence.type !== 'none' ? (state.recurrence.type as 'daily' | 'weekly' | 'monthly') : undefined,
@@ -187,7 +193,95 @@ function ChoreCreateScreen() {
                 rotation: state.assignmentMode === 'rotate' ? { members: state.rotationPool } as any : undefined,
                 recurrence: state.recurrence.type !== 'none' ? state.recurrence as any : undefined,
                 reminders: state.reminders.enabled ? state.reminders as any : undefined,
+                // ✅ CRITICAL: Set verificationType based on chore type
+                // Individual chores: auto-approve (no verification needed)
+                // Group/grab chores: require group approval (for fairness)
+                verificationType: state.assignmentMode === 'single' && !choreGroupId 
+                  ? 'auto' as const 
+                  : 'group_approval' as const,
               } as any);
+
+              // Schedule reminder notification if enabled
+              if (state.reminders.enabled && state.dueDate) {
+                try {
+                  const reminderDate = calculateReminderDate(
+                    state.dueDate,
+                    state.reminders.when,
+                    state.reminders.minutesBefore
+                  );
+
+                  if (reminderDate) {
+                    // Calculate time until due for better message
+                    let reminderMessage = '';
+                    if (state.reminders.when === 'on_due') {
+                      reminderMessage = 'This chore is due now';
+                    } else if (state.reminders.when === 'day_before') {
+                      reminderMessage = 'This chore is due tomorrow';
+                    } else if (state.reminders.when === 'custom' && state.reminders.minutesBefore) {
+                      const hours = Math.floor(state.reminders.minutesBefore / 60);
+                      const minutes = state.reminders.minutesBefore % 60;
+                      if (hours > 0 && minutes > 0) {
+                        reminderMessage = `This chore is due in ${hours}h ${minutes}m`;
+                      } else if (hours > 0) {
+                        reminderMessage = `This chore is due in ${hours} hour${hours > 1 ? 's' : ''}`;
+                      } else {
+                        reminderMessage = `This chore is due in ${minutes} minute${minutes > 1 ? 's' : ''}`;
+                      }
+                    } else {
+                      reminderMessage = 'This chore is due soon';
+                    }
+                    
+                    // Schedule notification
+                    const notificationId = await pushNotificationService.scheduleLocalNotification(
+                      `🔔 Reminder: ${state.title}`,
+                      reminderMessage,
+                      {
+                        type: 'chore_reminder',
+                        choreId: choreId,
+                        title: state.title,
+                      },
+                      {
+                        date: reminderDate,
+                      }
+                    );
+
+                    // Store notification ID in chore (if we need to cancel it later)
+                    // Note: We could update the chore with notificationId, but it's already saved
+                    console.log(`✅ Scheduled reminder notification for chore "${state.title}" at ${reminderDate.toLocaleString()}`);
+                  }
+                } catch (error) {
+                  console.error('Failed to schedule reminder notification:', error);
+                  // Don't block chore creation if reminder scheduling fails
+                }
+              }
+
+              // Save as template if requested
+              if (state.saveAsTemplate && userId) {
+                try {
+                  // Build template object, excluding undefined values
+                  const templateData: any = {
+                    type: 'chore',
+                    userId: userId,
+                    name: state.title,
+                    category: state.category,
+                    description: state.description,
+                    points: state.points,
+                    isRecurring: state.recurrence.type !== 'none',
+                  };
+                  
+                  // Only add optional fields if they have values
+                  if (choreGroupId) templateData.groupId = choreGroupId;
+                  if (state.recurrence.type !== 'none') {
+                    templateData.recurringPattern = `${state.recurrence.type}${state.recurrence.interval ? `_${state.recurrence.interval}` : ''}`;
+                  }
+                  
+                  await templatesService.createTemplate(templateData);
+                } catch (error) {
+                  console.error('Failed to save chore template:', error);
+                  // Don't block chore creation if template save fails
+                }
+              }
+
               setShowSuccess(true);
               setTimeout(() => {
                 actions.reset();

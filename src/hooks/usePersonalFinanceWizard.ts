@@ -43,6 +43,14 @@ export interface PersonalFinanceWizardState {
   // AI & Smart features
   aiSuggestions: any[];
   showSuggestions: boolean;
+  
+  // Template features
+  saveAsTemplate: boolean;
+  templateName: string;
+  
+  // Reminder features
+  enableReminder: boolean;
+  reminderDate: Date;
 }
 
 export interface PersonalFinanceWizardActions {
@@ -112,6 +120,14 @@ export function usePersonalFinanceWizard(
     // AI
     aiSuggestions: [],
     showSuggestions: false,
+    
+    // Templates
+    saveAsTemplate: false,
+    templateName: '',
+    
+    // Reminders
+    enableReminder: false,
+    reminderDate: new Date(),
   });
 
   // Navigation actions
@@ -214,6 +230,10 @@ export function usePersonalFinanceWizard(
       isHomeCountry: selectedMode === 'home',
       aiSuggestions: [],
       showSuggestions: false,
+      saveAsTemplate: false,
+      templateName: '',
+      enableReminder: false,
+      reminderDate: new Date(),
     });
   }, [initialType, selectedMode]);
 

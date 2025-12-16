@@ -197,8 +197,9 @@ function SimpleRootNavigatorContent() {
     );
   }
 
-  // 2. Show loading while auth state is initializing
-  if (isLoading || authLoading) {
+  // 2. Show loading while auth state is initializing (only during initial app load, not during login)
+  // If user is authenticated and authReady, don't show loading even if authLoading is temporarily true
+  if (isLoading || (authLoading && (!isAuthenticated || !authReady))) {
     return (
       <View style={{
         flex: 1,

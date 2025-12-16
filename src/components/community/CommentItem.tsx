@@ -20,6 +20,7 @@ import {
   StyleSheet,
   Alert,
   ActivityIndicator,
+  TextInput,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
@@ -32,6 +33,7 @@ interface CommentItemProps {
   currentUserId?: string;
   onLike: (commentId: string) => Promise<void>;
   onReply: (comment: FeedComment) => void;
+  onEdit?: (commentId: string, newContent: string) => Promise<void>;
   onDelete: (commentId: string) => Promise<void>;
   onProfilePress: (userId: string) => void;
   isNested?: boolean;
@@ -64,6 +66,32 @@ export default function CommentItem({
       console.error('Failed to like comment:', error);
     } finally {
       setIsLiking(false);
+    }
+  };
+
+  const handleEdit = () => {
+    setIsEditing(true);
+    setEditText(comment.content);
+  };
+
+  const handleCancelEdit = () => {
+    setIsEditing(false);
+    setEditText(comment.content);
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editText.trim() || !onEdit) return;
+    
+    setIsSaving(true);
+    try {
+      await onEdit(comment.id, editText.trim());
+      setIsEditing(false);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch (error) {
+      console.error('Failed to edit comment:', error);
+      Alert.alert('Error', 'Failed to edit comment');
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -139,10 +167,67 @@ export default function CommentItem({
           </Text>
         </View>
 
-        {/* Comment Text */}
-        <Text style={[styles.commentText, { color: colors.textPrimary }]}>
-          {comment.content}
-        </Text>
+        {/* Comment Text / Edit Input */}
+        {isEditing ? (
+          <View style={styles.editContainer}>
+            <TextInput
+              style={[
+                styles.editInput,
+                {
+                  backgroundColor: colors.surfaceVariant,
+                  color: colors.textPrimary,
+                  borderColor: colors.border,
+                },
+              ]}
+              value={editText}
+              onChangeText={setEditText}
+              multiline
+              autoFocus
+              maxLength={500}
+              placeholderTextColor={colors.textTertiary}
+            />
+            <View style={styles.editActions}>
+              <Pressable
+                onPress={handleCancelEdit}
+                style={[styles.editButton, { backgroundColor: colors.surfaceVariant }]}
+                disabled={isSaving}
+              >
+                <Text style={[styles.editButtonText, { color: colors.textSecondary }]}>
+                  Cancel
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={handleSaveEdit}
+                style={[
+                  styles.editButton,
+                  {
+                    backgroundColor: editText.trim() && !isSaving ? colors.primary : colors.surfaceVariant,
+                  },
+                ]}
+                disabled={!editText.trim() || isSaving}
+              >
+                {isSaving ? (
+                  <ActivityIndicator size="small" color={colors.textInverse} />
+                ) : (
+                  <Text
+                    style={[
+                      styles.editButtonText,
+                      {
+                        color: editText.trim() && !isSaving ? '#fff' : colors.textTertiary,
+                      },
+                    ]}
+                  >
+                    Save
+                  </Text>
+                )}
+              </Pressable>
+            </View>
+          </View>
+        ) : (
+          <Text style={[styles.commentText, { color: colors.textPrimary }]}>
+            {comment.content}
+          </Text>
+        )}
 
         {/* Actions: Like, Reply, Delete */}
         <View style={styles.actions}>
@@ -193,8 +278,28 @@ export default function CommentItem({
             </Pressable>
           )}
 
-          {/* Delete (own comments only) */}
-          {isOwnComment && (
+          {/* Edit (own comments only, when not editing) */}
+          {isOwnComment && !isEditing && onEdit && (
+            <Pressable
+              style={styles.action}
+              onPress={handleEdit}
+              accessible={true}
+              accessibilityRole="button"
+              accessibilityLabel="Edit comment"
+            >
+              <Ionicons
+                name="create-outline"
+                size={16}
+                color={colors.textSecondary}
+              />
+              <Text style={[styles.actionText, { color: colors.textSecondary }]}>
+                Edit
+              </Text>
+            </Pressable>
+          )}
+
+          {/* Delete (own comments only, when not editing) */}
+          {isOwnComment && !isEditing && (
             <Pressable
               style={styles.action}
               onPress={handleDelete}

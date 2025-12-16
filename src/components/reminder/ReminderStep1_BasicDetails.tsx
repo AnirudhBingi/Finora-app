@@ -1,5 +1,5 @@
-import React, { useMemo } from "react";
-import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import React, { useMemo, useEffect, useState } from "react";
+import { Pressable, ScrollView, Text, TextInput, View, ActivityIndicator } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
 import { useTheme } from "../../context/ThemeContext";
@@ -9,6 +9,8 @@ import type {
   ReminderWizardState,
 } from "../../hooks/useReminderWizard";
 import type { ReminderType } from "../../utils/reminderService";
+import { templatesService, ReminderTemplate } from "../../services/facade/templatesService";
+import { getCurrentUserId } from "../../utils/authUtils";
 
 const REMINDER_TYPES: Array<{
   id: ReminderType;
@@ -38,6 +40,78 @@ export function ReminderStep1_BasicDetails({
   currencySymbol,
 }: ReminderStep1Props) {
   const { colors, isDark } = useTheme();
+  const [templates, setTemplates] = useState<ReminderTemplate[]>([]);
+  const [templatesLoading, setTemplatesLoading] = useState(false);
+
+  // Load template suggestions
+  useEffect(() => {
+    loadTemplateSuggestions();
+  }, [state.reminderType]);
+
+  const loadTemplateSuggestions = async () => {
+    const userId = getCurrentUserId();
+    if (!userId) return;
+    
+    setTemplatesLoading(true);
+    try {
+      // Get suggested templates (includes user templates + default templates)
+      let suggestions = await templatesService.getSuggestedTemplates(userId, 'reminder', 10);
+      
+      // Filter by reminder type if provided
+      if (state.reminderType) {
+        suggestions = suggestions.filter(t => {
+          const reminderTemplate = t as ReminderTemplate;
+          return reminderTemplate.reminderType === state.reminderType;
+        });
+      }
+      
+      setTemplates(suggestions.slice(0, 5) as ReminderTemplate[]); // Show top 5
+    } catch (error) {
+      console.error('Failed to load reminder templates:', error);
+      setTemplates([]);
+    } finally {
+      setTemplatesLoading(false);
+    }
+  };
+
+  const handleTemplateSelect = (template: ReminderTemplate) => {
+    actions.updateField('title', template.name);
+    if (template.reminderType) {
+      actions.updateField('reminderType', template.reminderType);
+    }
+    if (template.amount !== undefined) {
+      actions.updateField('amount', template.amount.toString());
+    }
+    if (template.merchant) {
+      actions.updateField('merchant', template.merchant);
+    }
+    if (template.description) {
+      actions.updateField('description', template.description);
+    }
+    if (template.frequency) {
+      actions.updateField('frequency', template.frequency);
+    }
+    if (template.customIntervalDays) {
+      actions.updateField('customIntervalDays', template.customIntervalDays.toString());
+    }
+    if (Array.isArray(template.reminderDays) && template.reminderDays.length > 0) {
+      actions.updateMultiple({ reminderDays: [...template.reminderDays] });
+    }
+    if (typeof template.autopayEnabled === 'boolean') {
+      actions.updateField('autopayEnabled', template.autopayEnabled);
+    }
+    if (template.linkedBudgetId) {
+      actions.updateMultiple({
+        linkedBudgetId: template.linkedBudgetId,
+        linkedBudgetName: undefined, // Will be loaded from budget if needed
+      });
+    }
+    
+    // Increment usage count
+    templatesService.incrementUsage(template.id).catch(error => {
+      console.error('Failed to increment template usage:', error);
+    });
+  };
 
   const canProceed = useMemo(() => {
     if (!state.title.trim()) {
@@ -319,6 +393,74 @@ export function ReminderStep1_BasicDetails({
           </View>
         </View>
       </View>
+
+      {/* Quick Templates */}
+      {templatesLoading && (
+        <View style={{ marginTop: 24, alignItems: 'center', paddingVertical: 12 }}>
+          <ActivityIndicator size="small" color={colors.primary} />
+          <Text style={{ color: colors.textSecondary, marginTop: 8, fontSize: 13 }}>
+            Loading templates...
+          </Text>
+        </View>
+      )}
+      {!templatesLoading && templates.length > 0 && (
+        <View style={{ marginTop: 24 }}>
+          <Text
+            style={{
+              fontSize: 14,
+              fontWeight: "600",
+              color: colors.textSecondary,
+              marginBottom: 12,
+            }}
+          >
+            ⚡ Quick Templates
+          </Text>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ paddingVertical: 4, gap: 12 }}
+          >
+            {templates.map((template) => (
+              <Pressable
+                key={template.id}
+                onPress={() => handleTemplateSelect(template)}
+                style={{
+                  paddingHorizontal: 16,
+                  paddingVertical: 12,
+                  borderRadius: 16,
+                  borderWidth: 2,
+                  borderColor: colors.border,
+                  backgroundColor: colors.surface,
+                  minWidth: 160,
+                  marginRight: 8,
+                }}
+              >
+                <Text
+                  style={{
+                    color: colors.textPrimary,
+                    fontWeight: "700",
+                    fontSize: 15,
+                    marginBottom: 4,
+                  }}
+                  numberOfLines={1}
+                >
+                  {template.name}
+                </Text>
+                {template.reminderType && (
+                  <Text style={{ color: colors.textSecondary, fontSize: 12 }}>
+                    {template.reminderType.charAt(0).toUpperCase() + template.reminderType.slice(1)}
+                  </Text>
+                )}
+                {template.amount !== undefined && (
+                  <Text style={{ color: colors.textSecondary, fontSize: 12, marginTop: 2 }}>
+                    {currencySymbol}{template.amount.toFixed(2)}
+                  </Text>
+                )}
+              </Pressable>
+            ))}
+          </ScrollView>
+        </View>
+      )}
 
       <View style={{ marginTop: 40 }}>
         <BoldActionButton

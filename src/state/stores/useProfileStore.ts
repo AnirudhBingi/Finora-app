@@ -120,6 +120,7 @@ interface ProfileSettings {
   aiAssistant?: {
     allowLLM: boolean;
     persistConversations: boolean;
+    allowFinancialCoaching?: boolean; // Financial Coaching consent
   };
 }
 
@@ -178,6 +179,7 @@ export const useProfileStore = create<ProfileState>()(
         aiAssistant: {
           allowLLM: true,
           persistConversations: false,
+          allowFinancialCoaching: false, // Default to false - requires explicit consent
         },
       },
       hasManuallySignedOut: false,

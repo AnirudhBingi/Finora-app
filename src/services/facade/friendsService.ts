@@ -167,11 +167,34 @@ export const friendsService: FriendsService = {
   },
   
   friendships: {
-    async list(userId: string) {
+    async list(
+      userId: string,
+      options?: { pageSize?: number; lastDocSnapshot?: any }
+    ) {
       const db = getFirestore();
-      const { collection, query, where, or, getDocs } = await import('firebase/firestore');
+      const { collection, query, where, or, getDocs, orderBy, limit: limitFn, startAfter: startAfterFn, QueryDocumentSnapshot } = await import('firebase/firestore');
       
       const friendshipsRef = collection(db, 'friendships');
+      
+      if (options?.pageSize || options?.lastDocSnapshot !== undefined) {
+        // For pagination, use a simpler query (Firestore OR with pagination is complex)
+        // We'll paginate user1Id queries and merge with user2Id if needed
+        const pageSize = options.pageSize ?? 20;
+        const constraints = [
+          where('user1Id', '==', userId),
+          orderBy('createdAt', 'desc'),
+          ...(options.lastDocSnapshot ? [startAfterFn(options.lastDocSnapshot)] : []),
+          limitFn(pageSize),
+        ];
+        const snapshot = await getDocs(query(friendshipsRef, ...constraints));
+        const friendships = snapshot.docs.map(convertFriendship);
+        return {
+          friendships,
+          hasMore: snapshot.docs.length === pageSize,
+          lastDoc: snapshot.docs.at(-1) ?? null,
+        };
+      }
+      
       const q = query(
         friendshipsRef,
         or(

@@ -268,6 +268,18 @@ export function ReminderStep2_Schedule({
           >
             Add more or fewer nudges at any time after you save.
           </Text>
+          {state.reminderDays.length > 0 && (
+            <View style={{ marginTop: 12, padding: 12, backgroundColor: colors.primary + "10", borderRadius: 12 }}>
+              <Text style={{ color: colors.textSecondary, fontSize: 12, fontWeight: "600", marginBottom: 6 }}>
+                📬 You'll receive {state.reminderDays.length} notification{state.reminderDays.length === 1 ? "" : "s"}
+              </Text>
+              <Text style={{ color: colors.textPrimary, fontSize: 12 }}>
+                Notifications will be sent {[...state.reminderDays].sort((a, b) => b - a).map((day, idx, arr) => 
+                  `${day} day${day === 1 ? "" : "s"}${idx < arr.length - 1 ? ", " : ""}`
+                ).join("")} before the due date.
+              </Text>
+            </View>
+          )}
         </View>
 
         <View

@@ -11,8 +11,8 @@
  * - Quick templates
  */
 
-import React, { useState } from 'react';
-import { View, Text, TextInput, Pressable, StyleSheet, ScrollView, Platform } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import { View, Text, TextInput, Pressable, StyleSheet, ScrollView, Platform, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useTheme } from '../../context/ThemeContext';
@@ -20,15 +20,8 @@ import { SPACING, RADIUS, FONT_SIZES } from '../../constants/designTokens';
 import { RideWizardState, RideType } from '../../hooks/useRideWizard';
 import { BoldActionButton, BoldCard } from '../UIComponents';
 import Animated, { FadeInUp } from 'react-native-reanimated';
-
-const RIDE_TEMPLATES = [
-  { title: 'Airport Pickup/Drop', icon: '✈️', distance: 25, rate: 0.60 },
-  { title: 'Grocery Run', icon: '🛒', distance: 8, rate: 0.50 },
-  { title: 'Campus Commute', icon: '🎓', distance: 12, rate: 0.45 },
-  { title: 'Mall/Shopping', icon: '🏬', distance: 15, rate: 0.55 },
-  { title: 'Doctor Visit', icon: '🏥', distance: 10, rate: 0.50 },
-  { title: 'Custom Ride', icon: '🚗', distance: 0, rate: 0.50 }
-];
+import { templatesService, RideshareTemplate } from '../../services/facade/templatesService';
+import { getCurrentUserId } from '../../utils/authUtils';
 
 interface Step1Props {
   state: RideWizardState;
@@ -44,6 +37,27 @@ export const Step1_RideTypeAndDetails: React.FC<Step1Props> = ({
   const { colors, isDark } = useTheme();
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showTimePicker, setShowTimePicker] = useState(false);
+  const [templates, setTemplates] = useState<RideshareTemplate[]>([]);
+  const [templatesLoading, setTemplatesLoading] = useState(false);
+  const userId = getCurrentUserId();
+
+  useEffect(() => {
+    loadTemplates();
+  }, [userId]);
+
+  const loadTemplates = async () => {
+    if (!userId) return;
+    setTemplatesLoading(true);
+    try {
+      const suggestions = await templatesService.getSuggestedTemplates(userId, 'rideshare', 6);
+      setTemplates(suggestions.filter((t): t is RideshareTemplate => t.type === 'rideshare').slice(0, 6));
+    } catch (error) {
+      console.error('Failed to load ride templates:', error);
+      setTemplates([]);
+    } finally {
+      setTemplatesLoading(false);
+    }
+  };
 
   const handleAmountChange = (text: string, field: 'fixedCost' | 'distance' | 'perMileRate') => {
     const cleaned = text.replace(/[^0-9.]/g, '');
@@ -53,12 +67,25 @@ export const Step1_RideTypeAndDetails: React.FC<Step1Props> = ({
     onUpdateField(field, cleaned);
   };
 
-  const handleTemplateSelect = (template: typeof RIDE_TEMPLATES[0]) => {
-    onUpdateField('description', template.title);
-    if (template.distance > 0) {
-      onUpdateField('distance', template.distance.toString());
+  const handleTemplateSelect = async (template: RideshareTemplate) => {
+    onUpdateField('description', template.name);
+    if (template.fromLocation) onUpdateField('fromLocation', template.fromLocation);
+    if (template.toLocation) onUpdateField('toLocation', template.toLocation);
+    
+    if (template.rateType === 'per_mile' && template.rate) {
+      // For per-mile templates, we might not have distance, but we can set the rate
       onUpdateField('perMileRate', template.rate.toString());
       onUpdateField('costType', 'per_mile');
+    } else if (template.rateType === 'fixed' && template.rate) {
+      onUpdateField('fixedCost', template.rate.toString());
+      onUpdateField('costType', 'fixed');
+    }
+    
+    // Increment usage
+    try {
+      await templatesService.incrementUsage(template.id);
+    } catch (error) {
+      console.error('Failed to increment template usage:', error);
     }
   };
 
@@ -151,35 +178,46 @@ export const Step1_RideTypeAndDetails: React.FC<Step1Props> = ({
       {!state.description && (
         <Animated.View entering={FadeInUp.delay(250)} style={styles.section}>
           <Text style={[styles.label, { color: colors.textSecondary, fontSize: FONT_SIZES.sm }]}>
-            Quick Templates
+            ⚡ Quick Templates
           </Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.templatesScroll}>
-            <View style={styles.templatesContainer}>
-              {RIDE_TEMPLATES.map((template) => (
-                <Pressable
-                  key={template.title}
-                  onPress={() => handleTemplateSelect(template)}
-                  style={[
-                    styles.templateCard,
-                    {
-                      backgroundColor: colors.surface,
-                      borderColor: colors.border,
-                    },
-                  ]}
-                >
-                  <Text style={styles.templateIcon}>{template.icon}</Text>
-                  <Text style={[styles.templateTitle, { color: colors.textPrimary }]} numberOfLines={1}>
-                    {template.title}
-                  </Text>
-                  {template.distance > 0 && (
-                    <Text style={[styles.templateSubtitle, { color: colors.textSecondary }]}>
-                      ~{template.distance} mi
-                    </Text>
-                  )}
-                </Pressable>
-              ))}
+          {templatesLoading ? (
+            <View style={{ alignItems: 'center', padding: SPACING.md }}>
+              <ActivityIndicator size="small" color={colors.primary} />
             </View>
-          </ScrollView>
+          ) : templates.length > 0 ? (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.templatesScroll}>
+              <View style={styles.templatesContainer}>
+                {templates.map((template) => (
+                  <Pressable
+                    key={template.id}
+                    onPress={() => handleTemplateSelect(template)}
+                    style={[
+                      styles.templateCard,
+                      {
+                        backgroundColor: colors.surface,
+                        borderColor: colors.border,
+                      },
+                    ]}
+                  >
+                    <Text style={styles.templateIcon}>🚗</Text>
+                    <Text style={[styles.templateTitle, { color: colors.textPrimary }]} numberOfLines={2}>
+                      {template.name}
+                    </Text>
+                    {template.fromLocation && template.toLocation && (
+                      <Text style={[styles.templateSubtitle, { color: colors.textSecondary }]} numberOfLines={1}>
+                        {template.fromLocation} → {template.toLocation}
+                      </Text>
+                    )}
+                    {template.rate && (
+                      <Text style={[styles.templateSubtitle, { color: colors.textSecondary, fontSize: FONT_SIZES.xs }]}>
+                        ${template.rate.toFixed(2)} {template.rateType === 'per_mile' ? '/mi' : ''}
+                      </Text>
+                    )}
+                  </Pressable>
+                ))}
+              </View>
+            </ScrollView>
+          ) : null}
         </Animated.View>
       )}
 

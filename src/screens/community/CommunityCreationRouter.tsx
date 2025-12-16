@@ -6,7 +6,9 @@ import ModernCreationWizard from './ModernCreationWizard';
 
 type CommunityCreationRouteProp = RouteProp<{
   CommunityCreation: {
-    type: 'post' | 'marketplace' | 'room' | 'roommate' | 'event';
+    type?: 'post' | 'marketplace' | 'room' | 'roommate' | 'event';
+    initialTab?: 'post' | 'marketplace' | 'room' | 'roommate' | 'event';
+    editItemId?: string;
     context?: any;
   };
 }, 'CommunityCreation'>;
@@ -15,11 +17,12 @@ export default function CommunityCreationRouter() {
   const route = useRoute<CommunityCreationRouteProp>();
   const { colors } = useTheme();
   
-  const { type, context } = route.params;
+  // Route params are passed to ModernCreationWizard via route.params
+  // The wizard reads them using useRoute hook
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      {/* ModernCreationWizard reads type/context from route; props are unsupported */}
+      {/* ModernCreationWizard reads type/context/editItemId from route; props are unsupported */}
       <ModernCreationWizard />
     </View>
   );

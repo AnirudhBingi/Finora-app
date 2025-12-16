@@ -1,0 +1,71 @@
+# Auth Flow: Signup → Login → Logout
+# Tests the complete authentication flow
+
+appId: ${APP_ID}
+---
+# Flow: User Signup
+- launchApp
+- assertVisible: "Welcome" # Welcome screen or login screen
+- tapOn: 
+    id: ".*sign.*up.*|.*create.*account.*"
+    optional: true
+- tapOn: 
+    text: ".*Sign.*Up.*|.*Create.*Account.*"
+    optional: true
+
+# If we're on the login screen, look for signup option
+- runFlow:
+    when:
+      visible: ".*login.*|.*sign.*in.*"
+    commands:
+      - tapOn:
+          text: ".*sign.*up.*|.*create.*account.*|.*don't.*have.*account.*"
+          optional: true
+
+# Fill signup form
+- inputText: "${TEST_USER_EMAIL}"
+- tapOn: 
+    id: ".*email.*"
+    optional: true
+- inputText: "${TEST_USER_PASSWORD}"
+- tapOn:
+    id: ".*password.*"
+    optional: true
+- inputText: "${TEST_USER_PASSWORD}" # Confirm password if field exists
+- tapOn:
+    id: ".*confirm.*password.*"
+    optional: true
+
+# Submit signup
+- tapOn:
+    text: ".*sign.*up.*|.*create.*account.*|.*register.*"
+    optional: true
+- tapOn:
+    id: ".*submit.*|.*continue.*|.*next.*"
+    optional: true
+
+# Wait for navigation to main app or onboarding
+- assertVisible:
+    - ".*dashboard.*|.*home.*|.*welcome.*|.*onboarding.*"
+    timeout: 10000
+
+# Complete onboarding if present
+- runFlow:
+    when:
+      visible: ".*onboarding.*|.*get.*started.*|.*welcome.*"
+    commands:
+      - tapOn:
+          text: ".*skip.*|.*continue.*|.*next.*|.*get.*started.*"
+          optional: true
+      - tapOn:
+          text: ".*skip.*|.*continue.*|.*next.*"
+          optional: true
+      - tapOn:
+          text: ".*skip.*|.*continue.*|.*done.*|.*finish.*"
+          optional: true
+
+# Verify we're in the main app
+- assertVisible:
+    - ".*dashboard.*|.*home.*|.*billchop.*|.*chores.*"
+    timeout: 5000
+

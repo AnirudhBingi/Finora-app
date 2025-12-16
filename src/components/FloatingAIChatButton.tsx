@@ -277,7 +277,8 @@ export default function FloatingAIChatButton({
     }
   };
 
-  if (!visible) return null;
+  // Hide button on AIChat screen (already on that screen)
+  if (!visible || currentRouteName === 'AIChat') return null;
 
   const hideTranslate = visibilityAnim.interpolate({
     inputRange: [0, 1],

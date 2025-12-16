@@ -24,6 +24,7 @@ export default function AuthNavigator({ onAuthSuccess }: AuthNavigatorProps) {
   const [hasSeenWelcomeOnboarding, setHasSeenWelcomeOnboarding] = useState<boolean | null>(null);
   const [isCheckingOnboarding, setIsCheckingOnboarding] = useState(true);
   const [showLoginScreen, setShowLoginScreen] = useState(false);
+  const [isTransitioning, setIsTransitioning] = useState(false);
   const welcomeOpacity = useSharedValue(1);
   const loginOpacity = useSharedValue(0);
 
@@ -61,29 +62,43 @@ export default function AuthNavigator({ onAuthSuccess }: AuthNavigatorProps) {
 
   const handleWelcomeOnboardingComplete = async () => {
     try {
-      // Fade out welcome onboarding
-      welcomeOpacity.value = withTiming(0, { duration: 300 }, () => {
-        // After fade out completes, save state and fade in login screen
-        (async () => {
-          try {
-            await AsyncStorage.setItem(HAS_SEEN_WELCOME_ONBOARDING_KEY, 'true');
-            setHasSeenWelcomeOnboarding(true);
-            setShowLoginScreen(true);
-            // Fade in the login screen
-            loginOpacity.value = withTiming(1, { duration: 400 });
-          } catch (error) {
-            console.warn('Failed to save welcome onboarding status:', error);
-            setHasSeenWelcomeOnboarding(true); // Continue anyway
-            setShowLoginScreen(true);
-            loginOpacity.value = withTiming(1, { duration: 400 });
-          }
-        })();
+      // Mark that we're transitioning to prevent unmounting welcome screen too early
+      setIsTransitioning(true);
+      
+      // Ensure login screen is mounted first
+      setShowLoginScreen(true);
+      
+      // Save to AsyncStorage first (don't wait for animation)
+      try {
+        await AsyncStorage.setItem(HAS_SEEN_WELCOME_ONBOARDING_KEY, 'true');
+      } catch (error) {
+        console.warn('Failed to save welcome onboarding status:', error);
+        // Continue anyway - this is not critical
+      }
+      
+      // Start fade out welcome and fade in login simultaneously
+      welcomeOpacity.value = withTiming(0, { duration: 300 });
+      loginOpacity.value = withTiming(1, { duration: 400 }, (finished) => {
+        // Only update state after login screen is fully visible to prevent blank screen
+        if (finished) {
+          setHasSeenWelcomeOnboarding(true);
+          setIsTransitioning(false);
+        }
       });
+      
+      // Fallback timeout: ensure transition completes even if animation callback doesn't fire
+      setTimeout(() => {
+        setHasSeenWelcomeOnboarding(true);
+        setIsTransitioning(false);
+      }, 500); // Slightly longer than animation duration
     } catch (error) {
       console.warn('Failed to start transition:', error);
-      setHasSeenWelcomeOnboarding(true); // Continue anyway
+      // Fallback: show login immediately
       setShowLoginScreen(true);
+      welcomeOpacity.value = 0;
       loginOpacity.value = 1;
+      setHasSeenWelcomeOnboarding(true);
+      setIsTransitioning(false);
     }
   };
 
@@ -105,8 +120,9 @@ export default function AuthNavigator({ onAuthSuccess }: AuthNavigatorProps) {
     };
   });
 
-  // ✅ FIX: Show loading only during actual authentication attempts or while checking onboarding
-  if (isLoading || isCheckingOnboarding) {
+  // ✅ FIX: Show loading only while checking welcome onboarding status
+  // Do NOT show loading during login attempts - let the login screen handle its own loading state
+  if (isCheckingOnboarding) {
     return (
       <View
         style={{
@@ -158,8 +174,8 @@ export default function AuthNavigator({ onAuthSuccess }: AuthNavigatorProps) {
   // Mount both screens but control visibility with opacity for smooth transition
   return (
     <View style={{ flex: 1 }}>
-      {/* Welcome Onboarding - shown when user hasn't seen it yet */}
-      {hasSeenWelcomeOnboarding === false && (
+      {/* Welcome Onboarding - shown when user hasn't seen it yet or is transitioning */}
+      {(hasSeenWelcomeOnboarding === false || isTransitioning) && (
         <Animated.View style={[{ flex: 1 }, welcomeAnimatedStyle]}>
           <WelcomeOnboardingScreen 
             onComplete={handleWelcomeOnboardingComplete}
@@ -167,7 +183,7 @@ export default function AuthNavigator({ onAuthSuccess }: AuthNavigatorProps) {
         </Animated.View>
       )}
       
-      {/* Login Screen - always mounted, visibility controlled by opacity */}
+      {/* Login Screen - always mounted when showLoginScreen is true, visibility controlled by opacity */}
       {showLoginScreen && (
         <Animated.View style={[{ flex: 1 }, loginAnimatedStyle]}>
           <UnifiedLoginScreen onAuthSuccess={onAuthSuccess} />

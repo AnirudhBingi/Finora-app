@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { Pressable, ScrollView, Text, TextInput, View, Switch } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
 import { useTheme } from "../../context/ThemeContext";
@@ -183,6 +183,24 @@ export function ReminderStep3_Review({
             We will notify you {state.reminderDays.length} time
             {state.reminderDays.length === 1 ? "" : "s"} before the due date based on the selected offsets.
           </Text>
+          {/* Notification Schedule Preview */}
+          <View style={{ marginTop: 12, padding: 12, backgroundColor: colors.primary + "10", borderRadius: 12 }}>
+            <Text style={{ color: colors.textSecondary, fontSize: 12, fontWeight: "600", marginBottom: 8 }}>
+              📅 Notification Schedule
+            </Text>
+            {state.reminderDays.map((day) => {
+              const notificationDate = new Date(state.dueDate);
+              notificationDate.setDate(notificationDate.getDate() - day);
+              return (
+                <View key={day} style={{ flexDirection: "row", alignItems: "center", marginBottom: 6 }}>
+                  <Ionicons name="notifications-outline" size={14} color={colors.primary} style={{ marginRight: 8 }} />
+                  <Text style={{ color: colors.textPrimary, fontSize: 13, flex: 1 }}>
+                    {day} day{day === 1 ? "" : "s"} before: {notificationDate.toLocaleDateString()}
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
         </Pressable>
 
         <View>
@@ -332,6 +350,71 @@ export function ReminderStep3_Review({
               })}
             </View>
           ) : null}
+        </View>
+
+        {/* Optional: Save as Template */}
+        <View>
+          <View
+            style={{
+              padding: 20,
+              borderRadius: 18,
+              borderWidth: 1,
+              borderColor: state.saveAsTemplate ? colors.primary : colors.border,
+              backgroundColor: state.saveAsTemplate ? colors.primary + "15" : colors.surface,
+              gap: 12,
+            }}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: colors.textPrimary, fontSize: 15, fontWeight: "600" }}>
+                  💾 Save as Template
+                </Text>
+                <Text style={{ color: colors.textSecondary, fontSize: 13, marginTop: 4 }}>
+                  Reuse this reminder configuration later
+                </Text>
+              </View>
+              <Switch
+                value={state.saveAsTemplate}
+                onValueChange={(value) => actions.updateField("saveAsTemplate", value)}
+                trackColor={{ false: colors.surfaceVariant, true: colors.primary + "80" }}
+                thumbColor={state.saveAsTemplate ? colors.primary : colors.textTertiary}
+              />
+            </View>
+
+            {state.saveAsTemplate && (
+              <View style={{ marginTop: 8 }}>
+                <Text
+                  style={{
+                    fontSize: 13,
+                    fontWeight: "600",
+                    color: colors.textSecondary,
+                    marginBottom: 8,
+                  }}
+                >
+                  Template Name
+                </Text>
+                <TextInput
+                  value={state.templateName}
+                  onChangeText={(text) => actions.updateField("templateName", text)}
+                  placeholder={state.title || "Enter template name"}
+                  placeholderTextColor={colors.textTertiary}
+                  style={{
+                    backgroundColor: colors.surface,
+                    borderRadius: 12,
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                    paddingHorizontal: 16,
+                    paddingVertical: 12,
+                    fontSize: 15,
+                    color: colors.textPrimary,
+                  }}
+                />
+                <Text style={{ color: colors.textTertiary, fontSize: 12, marginTop: 6 }}>
+                  {state.templateName || state.title || "Template name"}
+                </Text>
+              </View>
+            )}
+          </View>
         </View>
       </ScrollView>
 

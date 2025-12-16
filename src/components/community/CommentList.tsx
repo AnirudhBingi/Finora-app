@@ -31,6 +31,7 @@ interface CommentListProps {
   currentUserId?: string;
   onLikeComment: (commentId: string) => Promise<void>;
   onReplyComment: (comment: FeedComment) => void;
+  onEditComment?: (commentId: string, newContent: string) => Promise<void>;
   onDeleteComment: (commentId: string) => Promise<void>;
   onProfilePress: (userId: string) => void;
   onRefresh?: () => Promise<void>;
@@ -44,6 +45,7 @@ export default function CommentList({
   currentUserId,
   onLikeComment,
   onReplyComment,
+  onEditComment,
   onDeleteComment,
   onProfilePress,
   onRefresh,
@@ -149,6 +151,7 @@ export default function CommentList({
           currentUserId={currentUserId}
           onLike={onLikeComment}
           onReply={onReplyComment}
+          onEdit={onEditComment}
           onDelete={onDeleteComment}
           onProfilePress={onProfilePress}
         />
@@ -163,6 +166,7 @@ export default function CommentList({
                 currentUserId={currentUserId}
                 onLike={onLikeComment}
                 onReply={onReplyComment}
+                onEdit={onEditComment}
                 onDelete={onDeleteComment}
                 onProfilePress={onProfilePress}
                 isNested={true}

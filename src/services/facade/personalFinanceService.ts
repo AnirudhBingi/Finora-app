@@ -14,6 +14,9 @@ import {
   updateDoc,
   where,
   QueryConstraint,
+  QueryDocumentSnapshot,
+  limit,
+  startAfter,
 } from 'firebase/firestore';
 import type { PersonalExpense, Budget, FinancialGoal } from '../../types/expense';
 
@@ -123,6 +126,37 @@ const getDocsForUser = async <T>(
 ): Promise<T[]> => {
   const snapshot = await getDocs(buildUserQuery(collectionRef, userId, extra));
   return snapshot.docs.map(mapper);
+};
+
+const getPaginatedDocsForUser = async <T>({
+  collectionRef,
+  userId,
+  mapper,
+  pageSize = 20,
+  lastDocSnapshot,
+  extra = [],
+}: {
+  collectionRef: ReturnType<typeof collection>;
+  userId: string;
+  mapper: (snap: DocumentData) => T;
+  pageSize?: number;
+  lastDocSnapshot?: QueryDocumentSnapshot<DocumentData> | null;
+  extra?: QueryConstraint[];
+}): Promise<{ items: T[]; hasMore: boolean; lastDoc: QueryDocumentSnapshot<DocumentData> | null }> => {
+  const constraints = [
+    where('userId', '==', userId),
+    orderBy('createdAt', 'desc'),
+    ...(lastDocSnapshot ? [startAfter(lastDocSnapshot)] : []),
+    limit(pageSize),
+    ...extra,
+  ];
+  const snapshot = await getDocs(query(collectionRef, ...constraints));
+  const items = snapshot.docs.map(mapper);
+  return {
+    items,
+    hasMore: snapshot.docs.length === pageSize,
+    lastDoc: snapshot.docs.at(-1) ?? null,
+  };
 };
 
 const subscribeToUserDocs = <T>(
@@ -251,7 +285,19 @@ type CurrencyPreferenceSource = {
 };
 
 export const personalFinanceService = {
-  async getPersonalExpenses(userId: string) {
+  async getPersonalExpenses(
+    userId: string,
+    options?: { pageSize?: number; lastDocSnapshot?: QueryDocumentSnapshot<DocumentData> | null }
+  ) {
+    if (options?.pageSize || options?.lastDocSnapshot !== undefined) {
+      return getPaginatedDocsForUser({
+        collectionRef: expensesCollection,
+        userId,
+        mapper: mapPersonalExpense,
+        pageSize: options.pageSize,
+        lastDocSnapshot: options.lastDocSnapshot,
+      });
+    }
     return getDocsForUser(expensesCollection, userId, mapPersonalExpense);
   },
   async createPersonalExpense(expense: PersonalExpense) {

@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../context/ThemeContext';
 import { useSharedExpenseStore } from '../state/stores/useSharedExpenseStore';
 import { useProfileStore } from '../state/stores/useProfileStore';
+import { advancedFeaturesService } from '../services/facade/advancedFeaturesService';
 import { BoldCard, BoldActionButton } from '../components/UIComponents';
 import TopBar from '../components/TopBar';
 import { RootStackParamList } from '../types';
@@ -34,7 +35,7 @@ export default function SettlementConfirmationScreen() {
   const route = useRoute<SettlementConfirmationRouteProp>();
   const { colors, isDark } = useTheme();
   const { currentUser } = useProfileStore();
-  const { settleBalance } = useSharedExpenseStore();
+  const { settleBalance, expenses } = useSharedExpenseStore();
   const insets = useSafeAreaInsets();
   
   const params = route.params as SettlementConfirmationParams;
@@ -232,6 +233,35 @@ export default function SettlementConfirmationScreen() {
         const settlementAmount = parseFloat(editableAmount) || 0;
         
         await settleBalance(fromUserId, toUserId, settlementAmount);
+        
+        // Check if this settlement is for a ride expense and send notification
+        if (type === 'receipt') {
+          // Driver is receiving payment - check if there are ride expenses
+          const rideExpenses = expenses.filter(
+            exp => exp.isRideShare && 
+            ((exp.paidBy === toUserId && exp.splitBetween.includes(fromUserId)) ||
+             (exp.splitBetween.includes(fromUserId) && exp.paidBy === toUserId))
+          );
+          
+          if (rideExpenses.length > 0) {
+            // Find the most recent ride expense
+            const latestRideExpense = rideExpenses.sort((a, b) => 
+              new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+            )[0];
+            
+            try {
+              // Notify driver that payment was received for ride
+              await advancedFeaturesService.notifications.sendRidePaymentReceivedNotification(
+                toUserId, // Driver
+                friendName, // Passenger name
+                settlementAmount,
+                latestRideExpense.id
+              );
+            } catch (error) {
+              console.warn('Failed to send ride payment notification:', error);
+            }
+          }
+        }
         
         // Success feedback for individual settlement
         Alert.alert(

@@ -635,6 +635,7 @@ export interface CommunityEvent {
   maxAttendees?: number;
   currentAttendees: number;
   attendees: string[];
+  rsvpStatus?: { [userId: string]: 'going' | 'maybe' | 'not_going' }; // RSVP status per user
   isPublic: boolean;
   
   // Media

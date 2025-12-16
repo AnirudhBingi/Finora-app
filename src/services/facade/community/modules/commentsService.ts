@@ -11,9 +11,11 @@ import {
   getDoc,
   getDocs,
   getFirestore,
+  increment,
   orderBy,
   query,
   serverTimestamp,
+  updateDoc,
   where,
 } from 'firebase/firestore';
 import type { DocumentData } from 'firebase/firestore';
@@ -33,6 +35,7 @@ const commentCollections: Record<string, string> = {
 export const commentsService = {
   async addComment(comment: Omit<FeedComment, 'id' | 'likes' | 'userLiked' | 'createdAt' | 'updatedAt'> & {
     contentType: keyof typeof commentCollections;
+    parentCommentId?: string;
   }) {
     const collectionName = commentCollections[comment.contentType] ?? 'post_comments';
     const docRef = await addDoc(collection(db, collectionName), {
@@ -73,6 +76,72 @@ export const commentsService = {
       // Re-throw other errors
       throw error;
     }
+  },
+  async updateComment(
+    commentId: string,
+    contentType: keyof typeof commentCollections,
+    updates: { content?: string }
+  ) {
+    const collectionName = commentCollections[contentType] ?? 'post_comments';
+    await updateDoc(doc(db, collectionName, commentId), {
+      ...updates,
+      updatedAt: serverTimestamp(),
+    });
+  },
+  async likeComment(commentId: string, contentType: keyof typeof commentCollections, userId: string) {
+    const collectionName = commentCollections[contentType] ?? 'post_comments';
+    const commentRef = doc(db, collectionName, commentId);
+    const commentSnap = await getDoc(commentRef);
+    
+    if (!commentSnap.exists()) {
+      throw new Error('Comment not found');
+    }
+    
+    const commentData = commentSnap.data();
+    const currentLikes = commentData.likes || 0;
+    const likedBy = commentData.likedBy || {};
+    const isLiked = likedBy[userId] === true;
+    
+    if (isLiked) {
+      // Unlike
+      const newLikedBy = { ...likedBy };
+      delete newLikedBy[userId];
+      await updateDoc(commentRef, {
+        likes: Math.max(0, currentLikes - 1),
+        likedBy: newLikedBy,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      // Like
+      await updateDoc(commentRef, {
+        likes: currentLikes + 1,
+        [`likedBy.${userId}`]: true,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  },
+  
+  async unlikeComment(commentId: string, contentType: keyof typeof commentCollections, userId: string) {
+    const collectionName = commentCollections[contentType] ?? 'post_comments';
+    const commentRef = doc(db, collectionName, commentId);
+    const commentSnap = await getDoc(commentRef);
+    
+    if (!commentSnap.exists()) {
+      throw new Error('Comment not found');
+    }
+    
+    const commentData = commentSnap.data();
+    const currentLikes = commentData.likes || 0;
+    const likedBy = commentData.likedBy || {};
+    
+    const newLikedBy = { ...likedBy };
+    delete newLikedBy[userId];
+    
+    await updateDoc(commentRef, {
+      likes: Math.max(0, currentLikes - 1),
+      likedBy: newLikedBy,
+      updatedAt: serverTimestamp(),
+    });
   },
   async deleteComment(commentId: string, contentType: keyof typeof commentCollections, _contentId: string) {
     const collectionName = commentCollections[contentType] ?? 'post_comments';

@@ -126,7 +126,78 @@ export const utilitiesService = {
       },
     },
     reporting: {
-      reportContent: async (_payload: Record<string, unknown>) => ({ success: true }),
+      reportContent: async (payload: {
+        contentId: string;
+        contentType: string;
+        reporterId: string;
+        reporterName: string;
+        reportedUserId: string;
+        contentTitle: string;
+        reason: string;
+        description?: string;
+      }) => {
+        try {
+          const { getFirestore } = await import('../../../../lib/firebase');
+          const { collection, addDoc, serverTimestamp } = await import('firebase/firestore');
+          
+          const db = getFirestore();
+          const reportsCollection = collection(db, 'content_reports');
+          
+          await addDoc(reportsCollection, {
+            contentId: payload.contentId,
+            contentType: payload.contentType,
+            reporterId: payload.reporterId,
+            reporterName: payload.reporterName,
+            reportedUserId: payload.reportedUserId,
+            contentTitle: payload.contentTitle,
+            reason: payload.reason,
+            description: payload.description || '',
+            status: 'pending',
+            reviewedBy: null,
+            reviewedAt: null,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          
+          return { success: true };
+        } catch (error) {
+          console.error('Failed to report content:', error);
+          throw error;
+        }
+      },
+      reportUser: async (payload: {
+        reportedUserId: string;
+        reporterId: string;
+        reporterName: string;
+        reason: string;
+        description?: string;
+      }) => {
+        try {
+          const { getFirestore } = await import('../../../../lib/firebase');
+          const { collection, addDoc, serverTimestamp } = await import('firebase/firestore');
+          
+          const db = getFirestore();
+          const reportsCollection = collection(db, 'user_reports');
+          
+          await addDoc(reportsCollection, {
+            reportedUserId: payload.reportedUserId,
+            reporterId: payload.reporterId,
+            reporterName: payload.reporterName,
+            reason: payload.reason,
+            description: payload.description || '',
+            status: 'pending',
+            reviewedBy: null,
+            reviewedAt: null,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          
+          return { success: true };
+        } catch (error) {
+          console.error('Failed to report user:', error);
+          throw error;
+        }
+      },
       reportComment: async (_payload: Record<string, unknown>) => ({ success: true }),
       blockUser: async (_userId: string) => ({ success: true }),
       showDialog: async (

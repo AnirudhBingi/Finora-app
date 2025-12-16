@@ -14,6 +14,9 @@ import {
   Timestamp,
   updateDoc,
   where,
+  QueryDocumentSnapshot,
+  limit,
+  startAfter,
 } from 'firebase/firestore';
 import type { Group } from '../../types/group';
 
@@ -80,8 +83,28 @@ export const groupsService = {
     async delete(groupId: string) {
       await deleteDoc(doc(db, 'groups', groupId));
     },
-    async list(userId: string) {
-      if (!userId) return [];
+    async list(
+      userId: string,
+      options?: { pageSize?: number; lastDocSnapshot?: QueryDocumentSnapshot<DocumentData> | null }
+    ) {
+      if (!userId) return options?.pageSize ? { groups: [], hasMore: false, lastDoc: null } : [];
+      
+      if (options?.pageSize || options?.lastDocSnapshot !== undefined) {
+        const constraints = [
+          where('members', 'array-contains', userId),
+          orderBy('createdAt', 'desc'),
+          ...(options.lastDocSnapshot ? [startAfter(options.lastDocSnapshot)] : []),
+          limit(options.pageSize ?? 20),
+        ];
+        const snapshot = await getDocs(query(groupsCollection, ...constraints));
+        const groups = snapshot.docs.map(mapGroup);
+        return {
+          groups,
+          hasMore: snapshot.docs.length === (options.pageSize ?? 20),
+          lastDoc: snapshot.docs.at(-1) ?? null,
+        };
+      }
+      
       const snapshot = await getDocs(
         query(groupsCollection, where('members', 'array-contains', userId), orderBy('createdAt', 'desc')),
       );

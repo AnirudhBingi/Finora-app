@@ -83,6 +83,8 @@ authService.onAuthStateChanged((authState) => {
     currentUser: newUser,
     // Keep null until we have a definitive boolean from auth
     onboardingCompleted: (authState.onboardingCompleted as any) ?? (null as any),
+    // Ensure isLoading is synced from authState (should be false after auth completes)
+    isLoading: authState.isLoading ?? false,
     // mark first hydration complete
     // @ts-ignore - internal flag not in public interface
     authReady: true

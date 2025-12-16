@@ -67,9 +67,34 @@ config.transformer.getTransformOptions = async () => ({
   },
 });
 
-// Reduce parallelism on Windows to lower peak memory during transforms
-if (isWin) {
-  config.maxWorkers = 1;
+// Reduce parallelism to lower peak memory during transforms
+// Use fewer workers to prevent heap exhaustion
+config.maxWorkers = isWin ? 1 : 2;
+
+// Increase cache size and optimize transformer
+// Note: Metro handles caching automatically, but we can optimize it
+// The default cache is sufficient, so we don't override it unless needed
+
+// Optimize transformer for memory usage
+config.transformer = {
+  ...config.transformer,
+  // Reduce memory by processing fewer files at once
+  workerCount: isWin ? 1 : 2,
+  // Enable unstable_allowRequireContext for better tree shaking
+  unstable_allowRequireContext: false,
+  // Optimize asset resolution
+  assetRegistryPath: 'react-native/Libraries/Image/AssetRegistry',
+};
+
+// Limit watch folders to reduce file watching overhead
+config.watchFolders = [
+  path.resolve(__dirname, 'src'),
+  path.resolve(__dirname, 'node_modules'),
+];
+
+// Optimize resolver for faster module resolution (merge, don't overwrite)
+if (!config.resolver.sourceExts) {
+  config.resolver.sourceExts = ['jsx', 'js', 'ts', 'tsx', 'json', 'cjs'];
 }
 
 // Add error handling for symbolication

@@ -44,27 +44,42 @@
    - ✅ Partial settlements (settle partial amounts)
    - ✅ Mark expenses as settled (status: 'settled')
 
-5. **Expense Management**
+5. **Expense Management** ✅ **WELL IMPLEMENTED**
    - ✅ ExpenseDetailScreen (view expense details)
    - ✅ ExpenseHistoryScreen (view all expenses with filters)
    - ✅ Edit expenses
    - ✅ Delete expenses (with confirmation)
-   - ✅ Filter by category, date range, amount range, people
-   - ✅ Search by title/description
+   - ✅ Advanced search/filter component exists (`ExpenseSearchFilter.tsx`)
+   - ✅ Filter by category, date range, amount range, type
+   - ✅ Search by title/description/category
    - ✅ Sort by date, amount, category
+   - ✅ Custom date range filter
+   - ✅ Custom amount range filter
+   - ⚠️ Filter by people/participants not visible in UI (may be in advanced filters)
 
-6. **Templates**
-   - ✅ Template system exists (billchopService.templates)
-   - ✅ Save expense as template
-   - ✅ Use template when creating
+6. **Templates** ⚠️ **PARTIALLY IMPLEMENTED**
+   - ✅ Template UI exists in `Step1_AmountAndTitle.tsx` (lines 231-262)
+   - ✅ "Save as Template" UI exists in `Step3_Review.tsx` (lines 240-265)
+   - ✅ `useBillchopWizard.ts` has `saveAsTemplate` and `templateName` fields
+   - ✅ Uses `billchopService.templates` (in-memory Map)
+   - ❌ Not using `templatesService` (Firestore-backed service exists)
    - ❌ Templates array is empty (no pre-made templates)
+   - ❌ Template saving not connected (UI exists but not saving to Firestore)
+   - **Impact:** Users recreate same expenses repeatedly
+   - **Fix Required:** Connect to `templatesService`, implement save on creation, add pre-made templates
 
-7. **Reminders**
+7. **Reminders** ✅ **MOSTLY IMPLEMENTED**
    - ✅ Reminder system exists (billchopService.reminders)
+   - ✅ Reminder UI exists in `Step3_Review.tsx` (lines 219-234)
+   - ✅ Uses `ReminderConfig` component
+   - ✅ `useBillchopWizard.ts` has `enableReminder` and `reminderDate` fields
    - ✅ Schedule payment reminders
    - ✅ Gentle reminders
-   - ❌ No UI to set reminders in wizard
-   - ❌ No reminder preferences UI
+   - ⚠️ Reminder creation on save needs verification
+   - ❌ No reminder preferences screen
+   - ❌ No "snooze" functionality
+   - **Impact:** Users can set reminders but can't manage preferences
+   - **Fix Required:** Verify reminder creation on expense save, add preferences screen
 
 8. **Receipt Integration**
    - ✅ UniversalReceiptScanScreen
@@ -346,32 +361,83 @@
 
 ## 📊 Feature Completeness Score
 
-**Current:** 75% complete
+**Current:** 80% complete (Updated after codebase analysis)
 - Core functionality: ✅ 100%
-- Advanced features: ⚠️ 50%
-- User experience: ⚠️ 60%
+- Advanced features: ⚠️ 60% (Search/filter well implemented, templates/reminders partially done)
+- User experience: ⚠️ 70% (Reminder UI exists, template UI exists but not connected)
 
-**With Phase 1 enhancements:** 90% complete  
+**With Phase 1 enhancements:** 92% complete  
 **With Phase 1 + 2 enhancements:** 95% complete
 
 ---
 
 ## 🔧 Implementation Notes
 
-### **Templates System**
-- Store templates in Firestore `billchopTemplates` collection
-- User templates + community templates
-- Template fields: title, category, splitMethod, participants, amount (optional)
+### **Templates System** (UI Exists - Needs Integration)
+**Current State:**
+- ✅ Template UI exists in `Step1_AmountAndTitle.tsx` (lines 231-262)
+- ✅ "Save as Template" UI exists in `Step3_Review.tsx` (lines 240-265)
+- ✅ Uses `billchopService.templates` (in-memory Map, not persistent)
+- ✅ `templatesService.ts` exists with `ExpenseTemplate` interface
+- ✅ Wizard state has `saveAsTemplate` and `templateName` fields
 
-### **Reminder UI**
-- Add reminder fields to wizard Step 3
-- Create reminder document in `paymentReminders` collection
-- Use existing reminder system
+**Implementation Steps:**
+1. **Replace billchopService.templates with templatesService:**
+   - Update `Step1_AmountAndTitle.tsx` to use `templatesService.getTemplates('expense', userId)`
+   - Remove dependency on `billchopService.templates`
 
-### **Settlement History**
-- New screen: `SettlementHistoryScreen`
-- Filter by date range, friend, group
-- Export as CSV/PDF
+2. **Implement Template Saving:**
+   - In `BillchopCreateScreen`, after expense creation
+   - If `saveAsTemplate` is true, call `templatesService.createTemplate()`
+   - Use expense data to populate template
+
+3. **Create Pre-made Templates:**
+   - Seed Firestore with 15-20 common expense templates
+   - Examples: "Dinner with friends", "Uber ride", "Grocery shopping", "Rent split", etc.
+   - Mark as `isDefault: true` for community templates
+
+4. **Template Management:**
+   - Add "Manage Templates" button in BillchopScreen
+   - Create `ExpenseTemplatesScreen` for viewing/editing/deleting templates
+
+### **Reminder UI** (Mostly Complete - Needs Verification)
+**Current State:**
+- ✅ Reminder UI exists in `Step3_Review.tsx` (lines 219-234)
+- ✅ Uses `ReminderConfig` component
+- ✅ Wizard state has `enableReminder` and `reminderDate`
+
+**Implementation Steps:**
+1. **Verify Reminder Creation:**
+   - Check if reminders are created when expense is saved
+   - In `BillchopCreateScreen`, after expense creation
+   - If `enableReminder`, create reminder using `billchopService.reminders.schedule()`
+
+2. **Reminder Preferences:**
+   - Add to Settings screen
+   - Default reminder preferences per user
+
+3. **Snooze Functionality:**
+   - Add "Snooze" button to reminder notifications
+   - Update reminder date when snoozed
+
+### **Settlement History** (Backend Ready - Needs Frontend)
+**Current State:**
+- ✅ Transactions array exists in `useSharedExpenseStore`
+- ✅ Settlement data tracked in Firestore
+
+**Implementation Steps:**
+1. **Create SettlementHistoryScreen:**
+   - Filter transactions by type: 'settlement'
+   - Show settlement details: amount, date, payment method, proof photo
+   - Filter by date range, friend, group
+
+2. **Add Navigation:**
+   - Add "Settlement History" button in SettleUpScreen
+   - Or add tab in BillchopScreen
+
+3. **Export Functionality:**
+   - Use existing `exportService` (from Week 10)
+   - Export settlements as CSV/PDF
 
 ---
 

@@ -8,14 +8,15 @@
  * - Create/Update button
  */
 
-import React from 'react';
-import { View, Text, Pressable, StyleSheet, ScrollView, Image, Alert } from 'react-native';
+import React, { useState } from 'react';
+import { View, Text, Pressable, StyleSheet, ScrollView, Image, Alert, TextInput, Switch } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useTheme } from '../../context/ThemeContext';
 import { SPACING, RADIUS, FONT_SIZES } from '../../constants/designTokens';
 import { PersonalFinanceWizardState } from '../../hooks/usePersonalFinanceWizard';
 import { BoldActionButton } from '../UIComponents';
+import ReminderConfig from '../ReminderConfig';
 import { 
   safePickImageFromLibrary, 
   requestMediaLibraryPermissions,
@@ -307,6 +308,74 @@ export const PFStep3_ReviewAndConfirm: React.FC<PFStep3Props> = ({
         )}
       </View>
 
+      {/* Optional: Payment Reminder */}
+      <View style={styles.section}>
+        <View style={styles.optionalHeader}>
+          <Text style={[styles.optionalLabel, { color: colors.textPrimary }]}>
+            ⏰ Payment Reminder
+          </Text>
+          <Text style={[styles.optionalTag, { color: colors.textTertiary }]}>
+            Optional
+          </Text>
+        </View>
+        
+        <ReminderConfig
+          enabled={state.enableReminder}
+          onToggle={(enabled) => onUpdateField('enableReminder', enabled)}
+          date={state.reminderDate}
+          onDateChange={(date) => onUpdateField('reminderDate', date)}
+          amount={amount}
+          currency={state.currency}
+        />
+      </View>
+
+      {/* Optional: Save as Template */}
+      <View style={styles.section}>
+        <View style={[styles.saveTemplateCard, { 
+          backgroundColor: state.saveAsTemplate ? colors.primary + '15' : colors.surface,
+          borderColor: state.saveAsTemplate ? colors.primary : colors.border,
+        }]}>
+          <View style={styles.saveTemplateHeader}>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.saveTemplateTitle, { color: colors.textPrimary }]}>
+                💾 Save as Template
+              </Text>
+              <Text style={[styles.saveTemplateDesc, { color: colors.textSecondary }]}>
+                Reuse this {isExpense ? 'expense' : 'income'} configuration later
+              </Text>
+            </View>
+            <Switch
+              value={state.saveAsTemplate}
+              onValueChange={(value) => onUpdateField('saveAsTemplate', value)}
+              trackColor={{ false: colors.surfaceVariant, true: colors.primary + '80' }}
+              thumbColor={state.saveAsTemplate ? colors.primary : colors.textTertiary}
+            />
+          </View>
+          
+          {state.saveAsTemplate && (
+            <View style={{ marginTop: SPACING.md }}>
+              <Text style={[styles.templateNameLabel, { color: colors.textSecondary }]}>
+                Template Name:
+              </Text>
+              <TextInput
+                value={state.templateName || state.title}
+                onChangeText={(text) => onUpdateField('templateName', text)}
+                placeholder={state.title || 'Enter template name...'}
+                placeholderTextColor={colors.textTertiary}
+                style={[
+                  styles.templateNameInput,
+                  {
+                    backgroundColor: colors.surfaceVariant,
+                    borderColor: colors.border,
+                    color: colors.textPrimary,
+                  },
+                ]}
+              />
+            </View>
+          )}
+        </View>
+      </View>
+
       {/* Info Card */}
       <View style={[styles.infoCard, { 
         backgroundColor: colors.primary + '10',
@@ -503,6 +572,36 @@ const styles = StyleSheet.create({
   },
   buttonRow: {
     flexDirection: 'row',
+  },
+  saveTemplateCard: {
+    padding: SPACING.md,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+  },
+  saveTemplateHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  saveTemplateTitle: {
+    fontSize: FONT_SIZES.md,
+    fontWeight: '700',
+    marginBottom: 4,
+  },
+  saveTemplateDesc: {
+    fontSize: FONT_SIZES.sm,
+  },
+  templateNameLabel: {
+    fontSize: FONT_SIZES.sm,
+    fontWeight: '600',
+    marginBottom: SPACING.xs,
+  },
+  templateNameInput: {
+    borderRadius: RADIUS.sm,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    fontSize: FONT_SIZES.md,
+    borderWidth: 1,
   },
 });
 

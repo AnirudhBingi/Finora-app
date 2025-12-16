@@ -66,7 +66,7 @@ export default function PosterProfileCard({
       onViewProfile();
     } else {
       try {
-        (navigation as any).navigate('UserProfile', { userId });
+        (navigation as any).navigate('MySpace', { userId });
       } catch (error) {
         Alert.alert('Error', 'Unable to open profile');
       }

@@ -8,8 +8,10 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useTheme } from '../../context/ThemeContext';
 import { SPACING, RADIUS, FONT_SIZES } from '../../constants/designTokens';
 import { ChoreWizardState } from '../../hooks/useChoreWizard';
-import { choresService, type ChoreTemplate } from '../../services/facade/choresService';
+import { choresService } from '../../services/facade/choresService';
+import { templatesService, ChoreTemplate } from '../../services/facade/templatesService';
 import { RootStackParamList } from '../../types/navigation';
+import { getCurrentUserId } from '../../utils/authUtils';
 import { 
   safePickImageFromLibrary, 
   safePickImageFromCamera, 
@@ -31,13 +33,65 @@ export default React.memo(function Step1_Basics({ state, updateField, onNext, gr
   const { colors } = useTheme();
   const navigation = useNavigation<NavigationProp>();
   const [templates, setTemplates] = useState<ChoreTemplate[]>([]);
+  const [templatesLoading, setTemplatesLoading] = useState(false);
   const [showGroupPicker, setShowGroupPicker] = useState(false);
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [touched, setTouched] = useState<{ title?: boolean; group?: boolean }>({});
 
+  // Load template suggestions
   useEffect(() => {
-    choresService.templates.list().then(setTemplates).catch(() => setTemplates([]));
-  }, []);
+    loadTemplateSuggestions();
+  }, [state.category]);
+
+  const loadTemplateSuggestions = async () => {
+    const userId = getCurrentUserId();
+    if (!userId) return;
+    
+    setTemplatesLoading(true);
+    try {
+      // Get suggested templates (includes user templates + default templates)
+      let suggestions = await templatesService.getSuggestedTemplates(userId, 'chore', 10);
+      
+      // Filter by category if provided
+      if (state.category) {
+        suggestions = suggestions.filter(t => t.category === state.category);
+      }
+      
+      setTemplates(suggestions.slice(0, 5)); // Show top 5
+    } catch (error) {
+      console.error('Failed to load chore templates:', error);
+      setTemplates([]);
+    } finally {
+      setTemplatesLoading(false);
+    }
+  };
+
+  const handleTemplateSelect = (template: ChoreTemplate) => {
+    updateField('title', template.name);
+    if (template.category) {
+      updateField('category', template.category);
+    }
+    if (template.points) {
+      updateField('points', template.points);
+    }
+    if (template.description) {
+      updateField('description', template.description);
+    }
+    if (template.groupId) {
+      updateField('groupId', template.groupId);
+    }
+    if (template.isRecurring && template.recurringPattern) {
+      // Parse recurring pattern if needed
+      const pattern = template.recurringPattern;
+      if (pattern.includes('daily')) {
+        updateField('recurrence', { type: 'daily', interval: 1 });
+      } else if (pattern.includes('weekly')) {
+        updateField('recurrence', { type: 'weekly', interval: 1 });
+      } else if (pattern.includes('monthly')) {
+        updateField('recurrence', { type: 'monthly', interval: 1 });
+      }
+    }
+  };
 
   // ✅ FIX: Allow proceeding if title is set (groupId is optional for individual chores)
   const canNext = state.title.trim();
@@ -322,20 +376,26 @@ export default React.memo(function Step1_Basics({ state, updateField, onNext, gr
       )}
 
       {/* Quick templates */}
-      {templates.length > 0 && (
+      {templatesLoading && (
+        <View style={{ marginTop: SPACING.lg, alignItems: 'center', paddingVertical: SPACING.md }}>
+          <Text style={{ color: colors.textSecondary }}>Loading templates...</Text>
+        </View>
+      )}
+      {!templatesLoading && templates.length > 0 && (
         <View style={{ marginTop: SPACING.lg }}>
-          <Text style={[styles.label, { color: colors.textPrimary }]}>Quick Templates</Text>
+          <Text style={[styles.label, { color: colors.textPrimary }]}>⚡ Quick Templates</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingVertical: 4 }}>
             {templates.map(t => (
-              <Pressable key={t.id} onPress={() => {
-                updateField('title', t.name || t.title);
-                if (t.category) updateField('category', t.category as any);
-                if (t.points !== undefined) updateField('points', t.points);
-                if (t.defaultRecurrence) updateField('recurrence', { type: t.defaultRecurrence } as any);
-              }} style={[styles.templateCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-                <Text style={{ color: colors.textPrimary, fontWeight: '800' }} numberOfLines={1}>{t.name || t.title}</Text>
-                {(t.category || t.defaultRecurrence) && (
-                  <Text style={{ color: colors.textSecondary, fontSize: 12 }}>{t.category || ''} {t.category && t.defaultRecurrence ? '•' : ''} {t.defaultRecurrence || ''}</Text>
+              <Pressable 
+                key={t.id} 
+                onPress={() => handleTemplateSelect(t)} 
+                style={[styles.templateCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
+              >
+                <Text style={{ color: colors.textPrimary, fontWeight: '800' }} numberOfLines={1}>{t.name}</Text>
+                {(t.category || t.points) && (
+                  <Text style={{ color: colors.textSecondary, fontSize: 12 }}>
+                    {t.category || ''} {t.category && t.points ? '•' : ''} {t.points ? `${t.points} pts` : ''}
+                  </Text>
                 )}
               </Pressable>
             ))}

@@ -13,6 +13,7 @@ import { listenerManager } from "./managers/ListenerManager";
 import { useGroupStore } from "./stores/useGroupStore";
 import { useSharedExpenseStore } from "./stores/useSharedExpenseStore";
 import { usePersonalFinanceStore } from "./stores/usePersonalFinanceStore";
+import { useNotificationStore } from "./useNotificationStore";
 import { advancedFeaturesService } from "../services/facade/advancedFeaturesService";
 
 const getChoreTimestamp = (chore: Chore): number => {
@@ -528,6 +529,8 @@ export const useChoreStore = create<ChoreState>()(
             ? 'approved' as const 
             : 'pending' as const; // group_approval or time_based need approval
           
+          const needsVerification = verificationStatus === 'pending';
+          
           // Sync to Firebase
           await choresOperations.updateChore(choreId, {
             status: "completed",
@@ -537,6 +540,45 @@ export const useChoreStore = create<ChoreState>()(
           });
 
           set((state) => ({ loading: false }));
+
+          // ✅ VERIFICATION: Only award points immediately if auto-approved
+          // Otherwise, points will be awarded when verification is approved
+          if (!needsVerification) {
+            // Update leaderboard only if auto-approved
+            get().updateLeaderboard();
+          } else {
+            // Send notification to group members that verification is needed
+            try {
+              const { groups } = useGroupStore.getState();
+              const group = groups.find(g => g.id === chore.groupId);
+              const { addNotification } = useNotificationStore.getState();
+              
+              if (group) {
+                // Notify group members (except the person who completed it)
+                const membersToNotify = group.members.filter(m => m !== completedBy);
+                
+                for (const memberId of membersToNotify) {
+                  addNotification({
+                    userId: memberId,
+                    type: 'chore',
+                    category: 'verification_needed',
+                    title: 'Chore Verification Needed',
+                    message: `${chore.title} needs verification`,
+                    body: `A chore has been completed and needs your verification.`,
+                    priority: 'high',
+                    actionable: true,
+                    actionData: {
+                      screen: 'ChoreVerification',
+                      choreId: choreId,
+                    },
+                  });
+                }
+              }
+            } catch (error) {
+              console.error('Failed to send verification notifications:', error);
+              // Don't block completion if notification fails
+            }
+          }
 
           // Handle recurring tasks
           if (chore.isRecurring && chore.recurringPattern) {
@@ -581,9 +623,6 @@ export const useChoreStore = create<ChoreState>()(
               );
             }
           }
-
-          // Update leaderboard
-          get().updateLeaderboard();
 
           if (chore.groupId && chore.points > 0) {
             try {
@@ -711,7 +750,22 @@ export const useChoreStore = create<ChoreState>()(
 
       updateLeaderboard: () => {
         const chores = get().chores;
-        const completedChores = chores.filter((c) => c.status === "completed");
+        // ✅ CRITICAL FIX: Only count completed chores that are verified (approved)
+        // For chores requiring verification, points should only be awarded after approval
+        // Auto-approved chores (verificationType === 'auto') have verificationStatus === 'approved'
+        // Manual verification chores need verificationStatus === 'approved' before counting
+        const completedChores = chores.filter((c) => {
+          if (c.status !== "completed") return false;
+          
+          // If chore has verificationType set, only count if approved
+          if (c.verificationType !== undefined && c.verificationType !== null) {
+            return c.verificationStatus === 'approved';
+          }
+          
+          // For chores without verificationType (legacy), count all completed
+          // This maintains backward compatibility
+          return true;
+        });
 
         // Group by user and calculate points by type
         const userStats: {
@@ -743,7 +797,7 @@ export const useChoreStore = create<ChoreState>()(
             }
 
             const stats = userStats[chore.completedBy];
-            stats.totalPoints += chore.points;
+            stats.totalPoints += chore.points || 0;
             stats.completed += 1;
 
             // Separate tracking by chore type
@@ -1211,8 +1265,16 @@ export const useChoreStore = create<ChoreState>()(
           
           // 1. Load chores for user's groups
           for (const groupId of groupIds) {
-            const groupChores = await choresOperations.getChoresByGroup(groupId);
-            allChores.push(...groupChores);
+            try {
+              // ✅ FIX: Only query non-empty groupIds to avoid permission errors
+              if (groupId && groupId.trim().length > 0) {
+                const groupChores = await choresOperations.getChoresByGroup(groupId);
+                allChores.push(...groupChores);
+              }
+            } catch (error) {
+              // Log error but continue loading other groups
+              console.warn(`⚠️ Error loading chores for group ${groupId}:`, error);
+            }
           }
           
           // 2. Load chores assigned to the user (even if not in a group)

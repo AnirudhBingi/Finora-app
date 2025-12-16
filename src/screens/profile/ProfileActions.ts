@@ -158,6 +158,44 @@ export const useProfileActions = (
     );
   };
 
+  const handleReportUser = async () => {
+    if (!targetUserId || profileContext.isSelf || !currentUser) return;
+    
+    // Use the same report modal pattern as content reporting
+    // For now, we'll use a simple Alert - can be enhanced with a modal later
+    Alert.alert(
+      'Report User',
+      'Why are you reporting this user?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Spam', onPress: () => submitUserReport('Spam') },
+        { text: 'Harassment', onPress: () => submitUserReport('Harassment or Bullying') },
+        { text: 'Inappropriate', onPress: () => submitUserReport('Inappropriate Content') },
+        { text: 'Other', onPress: () => submitUserReport('Other') },
+      ]
+    );
+  };
+
+  const submitUserReport = async (reason: string) => {
+    if (!targetUserId || !currentUser) return;
+    
+    try {
+      const { advancedFeaturesService } = await import('../services/facade/advancedFeaturesService');
+      await advancedFeaturesService.utilities.media.reporting.reportUser({
+        reportedUserId: targetUserId,
+        reporterId: currentUser.id,
+        reporterName: currentUser.name || 'User',
+        reason,
+        description: '',
+      });
+      
+      Alert.alert('Reported', 'Thank you for your report. Our team will review it shortly.');
+    } catch (error) {
+      devConsole.error('❌ Failed to report user:', error);
+      Alert.alert('Error', 'Failed to submit report. Please try again.');
+    }
+  };
+
   const handleViewBadge = (badge: CommunityBadge) => {
     setSelectedBadge(badge);
     setShowBadgeModal(true);
@@ -278,6 +316,7 @@ Payment Consistency: ${score.splitBillMetrics.paymentConsistency}%
     handleDeclineFriendRequest,
     handleRemoveFriend,
     handleBlockUser,
+    handleReportUser,
     handleViewBadge,
     handleViewPost,
     handleViewRoom,

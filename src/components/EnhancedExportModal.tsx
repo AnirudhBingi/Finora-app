@@ -50,6 +50,8 @@ export default function EnhancedExportModal({
   const { personalExpenses, budgets, financialGoals } = usePersonalFinanceStore();
   const [selectedPeriod, setSelectedPeriod] = useState<ExportPeriod>('1month');
   const [selectedFormat, setSelectedFormat] = useState<ExportFormat>('pdf');
+  const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [selectedType, setSelectedType] = useState<'all' | 'expense' | 'income'>('all');
   const [isExporting, setIsExporting] = useState(false);
   const insets = useSafeAreaInsets();
 
@@ -164,7 +166,15 @@ export default function EnhancedExportModal({
       if (isHomeMode ? !isHome : isHome) return false;
       const expenseDate = expense.date instanceof Date ? expense.date : parseDate(expense.date);
       if (!expenseDate) return false;
-      return expenseDate >= startDate && expenseDate <= endDate;
+      if (expenseDate < startDate || expenseDate > endDate) return false;
+      
+      // Apply type filter
+      if (selectedType !== 'all' && expense.type !== selectedType) return false;
+      
+      // Apply category filter
+      if (selectedCategory !== 'all' && expense.category !== selectedCategory) return false;
+      
+      return true;
     });
 
     const budgetsForMode = budgets.filter((budget) => {
@@ -216,7 +226,7 @@ export default function EnhancedExportModal({
         endDate,
       },
     };
-  }, [budgets, financialGoals, personalExpenses, selectedPeriod, userId, isHomeMode]);
+  }, [budgets, financialGoals, personalExpenses, selectedPeriod, selectedCategory, selectedType, userId, isHomeMode]);
 
   const selectedPeriodLabel = useMemo(() => {
     const found = exportPeriods.find((period) => period.id === selectedPeriod);
@@ -549,6 +559,77 @@ export default function EnhancedExportModal({
                 </BoldCard>
               </Pressable>
             ))}
+          </View>
+
+          {/* Type Filter */}
+          <View style={{ gap: 12 }}>
+            <Text style={{ fontSize: 15, fontWeight: '700', color: colors.textPrimary }}>Transaction Type</Text>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              {(['all', 'expense', 'income'] as const).map((type) => (
+                <Pressable
+                  key={type}
+                  onPress={() => setSelectedType(type)}
+                  style={{
+                    flex: 1,
+                    paddingVertical: 10,
+                    paddingHorizontal: 12,
+                    borderRadius: 12,
+                    backgroundColor: selectedType === type ? colors.primary : colors.surfaceVariant,
+                    borderWidth: 1,
+                    borderColor: selectedType === type ? colors.primary : colors.border,
+                    alignItems: 'center',
+                  }}
+                >
+                  <Text style={{
+                    fontSize: 13,
+                    fontWeight: '600',
+                    color: selectedType === type ? 'white' : colors.textSecondary,
+                  }}>
+                    {type === 'all' ? 'All' : type.charAt(0).toUpperCase() + type.slice(1)}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+
+          {/* Category Filter */}
+          <View style={{ gap: 12 }}>
+            <Text style={{ fontSize: 15, fontWeight: '700', color: colors.textPrimary }}>Category</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {useMemo(() => {
+                const allCategories = new Set<string>();
+                personalExpenses.forEach(e => {
+                  if (e.userId === userId) {
+                    const isHome = e.isHomeCountry ?? false;
+                    if (isHomeMode ? !isHome : isHome) return;
+                    allCategories.add(e.category as string);
+                  }
+                });
+                const categories = ['all', ...Array.from(allCategories).sort()];
+                return categories;
+              }, [personalExpenses, userId, isHomeMode]).map((category) => (
+                <Pressable
+                  key={category}
+                  onPress={() => setSelectedCategory(category)}
+                  style={{
+                    paddingVertical: 8,
+                    paddingHorizontal: 12,
+                    borderRadius: 8,
+                    backgroundColor: selectedCategory === category ? colors.accent : colors.surfaceVariant,
+                    borderWidth: 1,
+                    borderColor: selectedCategory === category ? colors.accent : colors.border,
+                  }}
+                >
+                  <Text style={{
+                    fontSize: 12,
+                    fontWeight: '600',
+                    color: selectedCategory === category ? 'white' : colors.textSecondary,
+                  }}>
+                    {category === 'all' ? 'All Categories' : category.replace('_', ' ').toUpperCase()}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
           </View>
 
           <BoldCard color={colors.surfaceVariant + '50'} style={{ marginBottom: 8 }}>

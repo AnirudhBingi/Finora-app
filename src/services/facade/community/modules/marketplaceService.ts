@@ -84,5 +84,11 @@ export const marketplaceService = {
       ...writeTimestamps(),
     });
   },
+  async updateMarketplaceItem(itemId: string, updates: Partial<MarketplaceItem>) {
+    await updateDoc(doc(db, 'marketplace_items', itemId), {
+      ...updates,
+      ...writeTimestamps(),
+    });
+  },
 };
 

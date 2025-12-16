@@ -479,6 +479,86 @@ export function FinanceWizardModal({
         }
 
         await addPersonalExpense(baseData);
+        
+        // ✅ Create reminder if requested
+        if (state.enableReminder && userId) {
+          try {
+            const { loadReminderService } = await import('../utils/reminderService');
+            const reminderService = await loadReminderService();
+            
+            // Determine reminder mode based on currency mode
+            const reminderMode: 'local' | 'home' = state.isHomeCountry ? 'home' : 'local';
+            
+            // Map category to reminder type
+            const categoryToReminderType = (category: string): 'bill' | 'emi' | 'loan' | 'subscription' | 'insurance' | 'savings' | 'other' => {
+              const categoryMap: Record<string, 'bill' | 'emi' | 'loan' | 'subscription' | 'insurance' | 'savings' | 'other'> = {
+                utilities: 'bill',
+                rent: 'bill',
+                subscriptions: 'subscription',
+                insurance: 'insurance',
+                savings: 'savings',
+              };
+              return categoryMap[category] || 'other';
+            };
+            
+            // Create reminder linked to this expense
+            const reminderId = await reminderService.createReminder(
+              userId,
+              reminderMode,
+              {
+                title: baseData.title,
+                reminderType: categoryToReminderType(baseData.category as string),
+                description: baseData.description || undefined,
+                amount: baseData.amount,
+                currency: baseData.currency,
+                dueDate: state.reminderDate,
+                frequency: 'one_time',
+                reminderDays: [],
+                autoRemind: true,
+                urgency: 'normal',
+                notes: `Linked to ${baseData.type === 'expense' ? 'expense' : 'income'}: ${baseData.title}`,
+              }
+            );
+            
+            if (!reminderId) {
+              console.warn('Failed to create reminder, but expense was saved');
+            }
+          } catch (error) {
+            console.error('Failed to create reminder:', error);
+            // Don't block expense creation if reminder creation fails
+          }
+        }
+        
+        // ✅ Save as template if requested
+        if (state.saveAsTemplate && userId) {
+          try {
+            const { templatesService } = await import('../services/facade/templatesService');
+            const templateName = state.templateName || state.title;
+            
+            // Convert recurring pattern to string format
+            let recurringPattern: string | undefined;
+            if (state.isRecurring) {
+              recurringPattern = `${state.recurringFrequency}_${state.recurringInterval}`;
+            }
+            
+            await templatesService.createTemplate({
+              type: 'personal_finance',
+              userId: userId,
+              name: templateName,
+              category: state.category as string,
+              description: state.description.trim() || undefined,
+              amount: amount,
+              currency: state.currency,
+              transactionType: state.transactionType,
+              isRecurring: state.isRecurring,
+              recurringPattern: recurringPattern,
+            });
+          } catch (error) {
+            console.error('Failed to save expense template:', error);
+            // Don't block expense creation if template save fails
+          }
+        }
+        
         return { id: baseData.id };
       },
       successMeta: ({ state, isEdit }) => {
@@ -972,6 +1052,33 @@ export function FinanceWizardModal({
 
         if (!reminderId) {
           throw new Error("Unable to save reminder right now. Please retry.");
+        }
+
+        // ✅ Save as template if requested
+        if (state.saveAsTemplate && userId) {
+          try {
+            const { templatesService } = await import('../services/facade/templatesService');
+            const templateName = state.templateName || state.title;
+            
+            await templatesService.createTemplate({
+              type: 'reminder',
+              userId: userId,
+              name: templateName,
+              description: state.description.trim() || undefined,
+              reminderType: state.reminderType,
+              amount: amount,
+              currency: state.currency,
+              merchant: state.merchant.trim() || undefined,
+              frequency: state.frequency,
+              customIntervalDays: customInterval,
+              reminderDays: [...state.reminderDays],
+              autopayEnabled: state.autopayEnabled,
+              linkedBudgetId: state.linkedBudgetId,
+            });
+          } catch (error) {
+            console.error('Failed to save reminder template:', error);
+            // Don't block reminder creation if template save fails
+          }
         }
 
         return { id: reminderId };

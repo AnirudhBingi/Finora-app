@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { View, Text, ScrollView, Pressable, Alert, Modal, TextInput } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -22,6 +22,7 @@ import GPSConfigurationModal from '../components/GPSConfigurationModal';
 import { format } from 'date-fns/format';
 import { formatSafe } from '../utils/dateSafe';
 import { advancedFeaturesService } from '../services/facade/advancedFeaturesService';
+import { gpsTrackingService, metersToMiles } from '../services/gpsTrackingService';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -31,7 +32,7 @@ export default function RideLoggerScreen() {
   const { currentUser } = useProfileStore();
   const { friends } = useFriendsStore();
   const { colors, isDark } = useTheme();
-  const { addExpense } = useSharedExpenseStore();
+  const { addExpense, expenses } = useSharedExpenseStore();
   const { 
     activeRides, 
     rideHistory, 
@@ -57,6 +58,54 @@ export default function RideLoggerScreen() {
   const userId = currentUser?.id || '';
   const rideStats = getRideStats(userId);
   const { showBanner } = useUIStore();
+
+  // Calculate ride analytics from expenses
+  const rideAnalytics = useMemo(() => {
+    if (!userId) return { totalRides: 0, totalEarnings: 0, topPassengers: [] };
+
+    const rideExpenses = expenses.filter(e => e.isRideShare && e.paidBy === userId);
+    
+    const totalRides = rideExpenses.length;
+    
+    // Calculate total earnings (sum of all ride amounts where user is driver)
+    const totalEarnings = rideExpenses.reduce((sum, e) => sum + e.amount, 0);
+    
+    // Calculate top passengers (passengers who have ridden most with user)
+    const passengerCounts: { [passengerId: string]: { count: number; totalPaid: number; name: string } } = {};
+    
+    const { calculateIndividualAmounts } = require('../utils/balanceCalculator');
+    
+    rideExpenses.forEach(expense => {
+      expense.splitBetween.forEach(passengerId => {
+        if (passengerId !== userId) {
+          if (!passengerCounts[passengerId]) {
+            const friend = friends.find(f => f.id === passengerId);
+            passengerCounts[passengerId] = {
+              count: 0,
+              totalPaid: 0,
+              name: friend?.name || 'Unknown',
+            };
+          }
+          passengerCounts[passengerId].count += 1;
+          // For give_ride: passenger owes full amount; for split_ride: calculate their share
+          const individualAmounts = calculateIndividualAmounts(expense);
+          passengerCounts[passengerId].totalPaid += individualAmounts[passengerId] || 0;
+        }
+      });
+    });
+    
+    const topPassengers = Object.entries(passengerCounts)
+      .map(([passengerId, data]) => ({
+        id: passengerId,
+        name: data.name,
+        rideCount: data.count,
+        totalPaid: data.totalPaid,
+      }))
+      .sort((a, b) => b.rideCount - a.rideCount)
+      .slice(0, 5); // Top 5 passengers
+
+    return { totalRides, totalEarnings, topPassengers };
+  }, [expenses, userId, friends]);
 
   useEffect(() => {
     if (syncError) {
@@ -96,16 +145,7 @@ export default function RideLoggerScreen() {
   );
 
   // Calculate distance using Haversine formula
-  const calculateDistance = (lat1: number, lon1: number, lat2: number, lon2: number): number => {
-    const R = 3959; // Earth's radius in miles
-    const dLat = (lat2 - lat1) * Math.PI / 180;
-    const dLon = (lon2 - lon1) * Math.PI / 180;
-    const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-              Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
-              Math.sin(dLon / 2) * Math.sin(dLon / 2);
-    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    return R * c;
-  };
+  // calculateDistance removed - now using gpsTrackingService
 
   const handleQuickRideLog = async (riderId: string, isFixedRate: boolean) => {
     if (isFixedRate) {
@@ -187,29 +227,35 @@ export default function RideLoggerScreen() {
       const ride = activeRides.find(r => r.id === rideId);
       if (!ride) return;
 
-      const location = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      });
+      // Stop GPS tracking and get tracking data
+      const trackingData = await gpsTrackingService.stopTracking();
+      
+      if (!trackingData) {
+        showBanner({ type: "error", message: "Could not retrieve tracking data" });
+        return;
+      }
 
-      const distance = calculateDistance(
-        ride.startLocation.latitude,
-        ride.startLocation.longitude,
-        location.coords.latitude,
-        location.coords.longitude
-      );
+      // Convert distance from meters to miles
+      const distanceMiles = metersToMiles(trackingData.totalDistance);
+      const durationMinutes = trackingData.duration / 60;
 
-      if (distance < 0.1) {
+      if (distanceMiles < 0.1) {
         showBanner({ type: "warning", message: "Distance too short for ride" });
         return;
       }
 
-      const totalAmount = distance * ride.rate;
+      const totalAmount = distanceMiles * ride.rate;
       const rider = favoriteRiders.find(r => r.id === ride.riderId);
 
       stopRide(rideId, {
-        endLocation: location.coords,
+        endLocation: trackingData.endLocation 
+          ? {
+              latitude: trackingData.endLocation.latitude,
+              longitude: trackingData.endLocation.longitude,
+            }
+          : ride.startLocation,
         endTime: new Date(),
-        distance,
+        distance: distanceMiles,
         totalAmount
       });
 
@@ -231,11 +277,18 @@ export default function RideLoggerScreen() {
         isRideShare: true,
         rideDetails: {
           type: 'per_mile' as const,
-          distance,
-          duration: (new Date().getTime() - ride.startTime.getTime()) / 1000 / 60,
+          distance: distanceMiles,
+          duration: durationMinutes,
           rate: ride.rate,
           startLocation: ride.startLocation,
-          endLocation: location.coords
+          endLocation: trackingData.endLocation 
+            ? {
+                latitude: trackingData.endLocation.latitude,
+                longitude: trackingData.endLocation.longitude,
+              }
+            : ride.startLocation,
+          averageSpeed: trackingData.averageSpeed,
+          maxSpeed: trackingData.maxSpeed,
         }
       };
 
@@ -247,16 +300,16 @@ export default function RideLoggerScreen() {
       const riderUser = friends.find(f => f.id === ride.riderId);
       if (riderUser) {
         try {
-          await advancedFeaturesService.notifications.sendSplitRequestNotification(
+          // Send ride completed notification to passenger
+          await advancedFeaturesService.notifications.sendRideCompletedNotification(
             ride.riderId,
             currentUser?.name || 'Someone',
-            expense.title,
-            totalAmount,
+            expense.title.replace('🚗 ', ''),
             totalAmount,
             expense.id
           );
         } catch (error) {
-          console.warn('Notification error:', error);
+          console.warn('Ride completion notification error:', error);
         }
       }
       
@@ -336,7 +389,7 @@ export default function RideLoggerScreen() {
             <BoldCard color={colors.surface}>
               <View style={{ alignItems: 'center' }}>
                 <Text style={{ fontSize: 24, fontWeight: 'bold', color: colors.success }}>
-                  ${rideStats.totalEarnings.toFixed(2)}
+                  ${rideAnalytics.totalEarnings.toFixed(2)}
                 </Text>
                 <Text style={{ fontSize: 12, color: colors.textSecondary, marginTop: 4 }}>
                   Total Earnings
@@ -349,7 +402,7 @@ export default function RideLoggerScreen() {
             <BoldCard color={colors.surface}>
               <View style={{ alignItems: 'center' }}>
                 <Text style={{ fontSize: 24, fontWeight: 'bold', color: colors.primary }}>
-                  {rideStats.totalRides}
+                  {rideAnalytics.totalRides}
                 </Text>
                 <Text style={{ fontSize: 12, color: colors.textSecondary, marginTop: 4 }}>
                   Total Rides
@@ -379,6 +432,52 @@ export default function RideLoggerScreen() {
           onStopTracking={() => {}}
           onConfigPress={() => setShowGPSConfigModal(true)}
         />
+
+        {/* Top Passengers */}
+        {rideAnalytics.topPassengers.length > 0 && (
+          <Animated.View entering={FadeInUp.delay(300)} style={{ marginBottom: 16 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <Ionicons name="star" size={20} color={colors.primary} />
+                <Text style={{ fontSize: 18, fontWeight: '600', color: colors.textPrimary, marginLeft: 8 }}>
+                  Top Passengers
+                </Text>
+              </View>
+              <Text style={{ fontSize: 14, color: colors.textSecondary }}>
+                {rideAnalytics.topPassengers.length} rider{rideAnalytics.topPassengers.length > 1 ? 's' : ''}
+              </Text>
+            </View>
+            {rideAnalytics.topPassengers.map((passenger, index) => (
+              <BoldCard key={passenger.id} color={colors.surface} style={{ marginBottom: 8 }}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                    <View style={{
+                      width: 36,
+                      height: 36,
+                      borderRadius: 18,
+                      backgroundColor: colors.primary + '20',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      marginRight: 12,
+                    }}>
+                      <Text style={{ fontSize: 14, fontWeight: '700', color: colors.primary }}>
+                        {index + 1}
+                      </Text>
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 16, fontWeight: '600', color: colors.textPrimary }}>
+                        {passenger.name}
+                      </Text>
+                      <Text style={{ fontSize: 13, color: colors.textSecondary, marginTop: 2 }}>
+                        {passenger.rideCount} ride{passenger.rideCount > 1 ? 's' : ''} • ${passenger.totalPaid.toFixed(2)} total
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+              </BoldCard>
+            ))}
+          </Animated.View>
+        )}
 
         {/* Active Rides */}
         {activeRides.length > 0 && (
@@ -437,17 +536,36 @@ export default function RideLoggerScreen() {
           </View>
           <View style={{ flex: 1 }}>
             <BoldActionButton
-              title="History"
+              title="View All"
               icon="time"
               variant="secondary"
               size="medium"
               fullWidth
               onPress={() => {
-                // Navigate to history or show history modal
-                Alert.alert('History', `Total rides: ${rideHistory.length}`);
+                navigation.navigate('RideHistory');
               }}
             />
           </View>
+        </View>
+
+        {/* Manage Templates & Scheduled Rides */}
+        <View style={{ marginBottom: 16, gap: 12 }}>
+          <BoldActionButton
+            title="Manage Templates"
+            icon="document-text"
+            color={colors.info}
+            onPress={() => navigation.navigate('RideTemplates')}
+            size="medium"
+            fullWidth
+          />
+          <BoldActionButton
+            title="Scheduled Rides"
+            icon="calendar"
+            color={colors.tertiary}
+            onPress={() => navigation.navigate('ScheduledRides')}
+            size="medium"
+            fullWidth
+          />
         </View>
 
         {/* Favorite Riders */}

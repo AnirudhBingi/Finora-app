@@ -42,8 +42,24 @@ export interface AuthState {
 type AuthListener = (state: AuthState) => void;
 type Unsubscribe = () => void;
 
-const auth = getAuth();
-const firestore = getFirestore();
+// Lazy getters to avoid blocking module initialization
+const getAuthInstance = () => {
+  try {
+    return getAuth();
+  } catch (error) {
+    console.error('❌ Failed to get auth instance:', error);
+    throw error;
+  }
+};
+
+const getFirestoreInstance = () => {
+  try {
+    return getFirestore();
+  } catch (error) {
+    console.error('❌ Failed to get firestore instance:', error);
+    throw error;
+  }
+};
 
 const CREDENTIALS_KEY = 'auth.credentials';
 const AUTO_LOGIN_KEY = 'auth.autoLogin';
@@ -130,7 +146,8 @@ const buildUser = (firebaseUser: FirebaseUser, docData?: any): User => {
 };
 
 const ensureUserDocument = async (firebaseUser: FirebaseUser, overrides?: Partial<User>) => {
-  const userRef = doc(firestore, 'users', firebaseUser.uid);
+  const firestoreInstance = getFirestoreInstance();
+  const userRef = doc(firestoreInstance, 'users', firebaseUser.uid);
   const snapshot = await getDoc(userRef);
 
   if (!snapshot.exists()) {
@@ -180,14 +197,16 @@ const fetchUserDocument = async (userId: string): Promise<User | null> => {
     return null;
   }
 
-  const userRef = doc(firestore, 'users', userId);
+  const firestoreInstance = getFirestoreInstance();
+  const userRef = doc(firestoreInstance, 'users', userId);
   const snapshot = await getDoc(userRef);
 
   if (!snapshot.exists()) {
     return null;
   }
 
-  const firebaseUser = auth.currentUser;
+  const authInstance = getAuthInstance();
+  const firebaseUser = authInstance.currentUser;
   if (!firebaseUser || firebaseUser.uid !== userId) {
     // Build user from stored data when firebase auth instance is missing (e.g., admin lookups)
     const storedData = sanitizeUserPayload(snapshot.data());
@@ -218,8 +237,42 @@ class FirebaseBackedAuthService {
   private backupCodes: string[] = [];
 
   constructor() {
-    this.restorePersistedSecuritySettings();
-    this.attachAuthListener();
+    // Don't block module initialization - run everything asynchronously
+    // Use requestIdleCallback or setTimeout to defer initialization
+    if (typeof requestIdleCallback !== 'undefined') {
+      requestIdleCallback(() => {
+        this.initializeAsync();
+      });
+    } else {
+      // Fallback for React Native
+      setTimeout(() => {
+        this.initializeAsync();
+      }, 200); // Longer delay to ensure Firebase is fully ready
+    }
+  }
+
+  private initializeAsync() {
+    // Restore security settings asynchronously
+    Promise.resolve().then(() => {
+      this.restorePersistedSecuritySettings().catch((error) => {
+        console.warn('⚠️ Failed to restore security settings:', error);
+      });
+    });
+    
+    // Attach listener asynchronously to avoid blocking module initialization
+    try {
+      this.attachAuthListener();
+    } catch (error) {
+      console.error('❌ Failed to attach auth listener:', error);
+      // Retry after a delay if it fails
+      setTimeout(() => {
+        try {
+          this.attachAuthListener();
+        } catch (retryError) {
+          console.error('❌ Failed to attach auth listener on retry:', retryError);
+        }
+      }, 1000);
+    }
   }
 
   private notify() {
@@ -248,27 +301,49 @@ class FirebaseBackedAuthService {
   }
 
   private attachAuthListener() {
-    onAuthStateChanged(auth, async (firebaseUser) => {
-      if (firebaseUser) {
-        try {
-          const docData = await ensureUserDocument(firebaseUser);
-          const user = buildUser(firebaseUser, docData);
+    // Get auth instance lazily to avoid blocking
+    let authInstance;
+    try {
+      authInstance = getAuthInstance();
+    } catch (error) {
+      console.error('❌ Failed to get auth instance for listener:', error);
+      return; // Can't attach listener without auth
+    }
 
-          this.state = {
-            isAuthenticated: true,
-            currentUser: user,
-            onboardingCompleted: Boolean(docData?.onboardingCompleted ?? false),
-            isLoading: false,
-          };
-        } catch (error) {
-          console.error('❌ Failed to hydrate user profile:', error);
-          this.state = {
-            isAuthenticated: false,
-            currentUser: null,
-            onboardingCompleted: false,
-            isLoading: false,
-          };
-        }
+    onAuthStateChanged(authInstance, (firebaseUser) => {
+      // Don't block - handle async operations in background
+      if (firebaseUser) {
+        // Set state immediately to unblock UI
+        this.state = {
+          isAuthenticated: true,
+          currentUser: buildUser(firebaseUser, null), // Temporary user object
+          onboardingCompleted: null,
+          isLoading: false,
+        };
+        this.notify();
+
+        // Load full user data asynchronously without blocking
+        ensureUserDocument(firebaseUser)
+          .then((docData) => {
+            const user = buildUser(firebaseUser, docData);
+            this.state = {
+              isAuthenticated: true,
+              currentUser: user,
+              onboardingCompleted: Boolean(docData?.onboardingCompleted ?? false),
+              isLoading: false,
+            };
+            this.notify();
+          })
+          .catch((error) => {
+            console.error('❌ Failed to hydrate user profile:', error);
+            // Keep the temporary user object, don't reset to null
+            this.state = {
+              ...this.state,
+              onboardingCompleted: false,
+              isLoading: false,
+            };
+            this.notify();
+          });
       } else {
         this.state = {
           isAuthenticated: false,
@@ -276,9 +351,8 @@ class FirebaseBackedAuthService {
           onboardingCompleted: false,
           isLoading: false,
         };
+        this.notify();
       }
-
-      this.notify();
     });
   }
 
@@ -300,7 +374,8 @@ class FirebaseBackedAuthService {
   signIn = async (email: string, password: string): Promise<AuthResult> => {
     this.updateState({ isLoading: true });
     try {
-      const credential = await signInWithEmailAndPassword(auth, email, password);
+      const authInstance = getAuthInstance();
+      const credential = await signInWithEmailAndPassword(authInstance, email, password);
       const docData = await ensureUserDocument(credential.user);
       const user = buildUser(credential.user, docData);
       this.updateState({
@@ -322,7 +397,8 @@ class FirebaseBackedAuthService {
   signUp = async (email: string, password: string, name: string, userData?: Partial<User>): Promise<AuthResult> => {
     this.updateState({ isLoading: true });
     try {
-      const credential = await createUserWithEmailAndPassword(auth, email, password);
+      const authInstance = getAuthInstance();
+      const credential = await createUserWithEmailAndPassword(authInstance, email, password);
       await updateProfile(credential.user, { displayName: name });
 
       const payload = {
@@ -357,7 +433,8 @@ class FirebaseBackedAuthService {
   signOut = async (): Promise<void> => {
     this.updateState({ isLoading: true });
     try {
-      await firebaseSignOut(auth);
+      const authInstance = getAuthInstance();
+      await firebaseSignOut(authInstance);
     } finally {
       this.updateState({
         isAuthenticated: false,
@@ -391,10 +468,12 @@ class FirebaseBackedAuthService {
   };
 
   completeOnboarding = async (): Promise<void> => {
-    const currentUser = auth.currentUser;
+    const authInstance = getAuthInstance();
+    const currentUser = authInstance.currentUser;
     if (!currentUser) return;
 
-    const userRef = doc(firestore, 'users', currentUser.uid);
+    const firestoreInstance = getFirestoreInstance();
+    const userRef = doc(firestoreInstance, 'users', currentUser.uid);
     await setDoc(
       userRef,
       {
@@ -416,7 +495,8 @@ class FirebaseBackedAuthService {
   };
 
   attemptAutoLogin = async (): Promise<AuthResult> => {
-    const current = auth.currentUser;
+    const authInstance = getAuthInstance();
+    const current = authInstance.currentUser;
     if (!current) {
       return { success: false };
     }
@@ -459,14 +539,16 @@ class FirebaseBackedAuthService {
   };
 
   updateUserProfile = async (userId: string, updates: Partial<User>): Promise<AuthResult> => {
-    const currentUser = auth.currentUser;
+    const authInstance = getAuthInstance();
+    const currentUser = authInstance.currentUser;
     if (!currentUser || currentUser.uid !== userId) {
       return { success: false, error: 'Not authorized to update this user' };
     }
 
     try {
       const sanitized = sanitizeUserPayload(updates);
-      const userRef = doc(firestore, 'users', userId);
+      const firestoreInstance = getFirestoreInstance();
+      const userRef = doc(firestoreInstance, 'users', userId);
       await setDoc(userRef, { ...sanitized, updatedAt: serverTimestamp() }, { merge: true });
 
       if (sanitized.name || sanitized.profileImage || sanitized.profilePicture) {
@@ -652,7 +734,8 @@ class FirebaseBackedAuthService {
   };
 
   enableTwoFactorAuthentication = async (userId: string, method: string, contactInfo: string): Promise<AuthResult> => {
-    const currentUser = auth.currentUser;
+    const authInstance = getAuthInstance();
+    const currentUser = authInstance.currentUser;
     if (!currentUser || currentUser.uid !== userId) {
       return { success: false, error: 'User not authenticated' };
     }
@@ -675,7 +758,8 @@ class FirebaseBackedAuthService {
 
     // ✅ CRITICAL: Save to Firestore user document for reliability scoring
     try {
-      await updateDoc(doc(firestore, 'users', userId), {
+      const firestoreInstance = getFirestoreInstance();
+      await updateDoc(doc(firestoreInstance, 'users', userId), {
         twoFactorEnabled: true,
         securitySettings: {
           twoFactorEnabled: true,
@@ -696,7 +780,8 @@ class FirebaseBackedAuthService {
   verifyTwoFactorSetup = async (): Promise<AuthResult> => ({ success: true });
 
   disableTwoFactorAuthentication = async (): Promise<AuthResult> => {
-    const currentUser = auth.currentUser;
+    const authInstance = getAuthInstance();
+    const currentUser = authInstance.currentUser;
     if (!currentUser) {
       return { success: false, error: 'User not authenticated' };
     }
@@ -713,7 +798,8 @@ class FirebaseBackedAuthService {
 
     // ✅ CRITICAL: Update Firestore user document
     try {
-      await updateDoc(doc(firestore, 'users', currentUser.uid), {
+      const firestoreInstance = getFirestoreInstance();
+      await updateDoc(doc(firestoreInstance, 'users', currentUser.uid), {
         twoFactorEnabled: false,
         securitySettings: {
           twoFactorEnabled: false,
@@ -738,7 +824,8 @@ class FirebaseBackedAuthService {
   getBackupCodes = async () => this.backupCodes;
 
   changePassword = async (_currentPassword: string, newPassword: string): Promise<AuthResult> => {
-    const currentUser = auth.currentUser;
+    const authInstance = getAuthInstance();
+    const currentUser = authInstance.currentUser;
     if (!currentUser) {
       return { success: false, error: 'No active user' };
     }
@@ -755,7 +842,8 @@ class FirebaseBackedAuthService {
   };
 
   changeEmail = async (newEmail: string, currentPassword: string): Promise<AuthResult> => {
-    const currentUser = auth.currentUser;
+    const authInstance = getAuthInstance();
+    const currentUser = authInstance.currentUser;
     if (!currentUser || !currentUser.email) {
       return { success: false, error: 'No active user' };
     }
@@ -764,7 +852,8 @@ class FirebaseBackedAuthService {
       const credential = EmailAuthProvider.credential(currentUser.email, currentPassword);
       await reauthenticateWithCredential(currentUser, credential);
       await updateEmail(currentUser, newEmail);
-      await updateDoc(doc(firestore, 'users', currentUser.uid), {
+      const firestoreInstance = getFirestoreInstance();
+      await updateDoc(doc(firestoreInstance, 'users', currentUser.uid), {
         email: newEmail,
         updatedAt: serverTimestamp(),
       });
@@ -782,7 +871,8 @@ class FirebaseBackedAuthService {
   };
 
   deleteAccount = async (password: string): Promise<AuthResult> => {
-    const currentUser = auth.currentUser;
+    const authInstance = getAuthInstance();
+    const currentUser = authInstance.currentUser;
     if (!currentUser || !currentUser.email) {
       return { success: false, error: 'No active user' };
     }
@@ -791,7 +881,8 @@ class FirebaseBackedAuthService {
       const credential = EmailAuthProvider.credential(currentUser.email, password);
       await reauthenticateWithCredential(currentUser, credential);
       await deleteUser(currentUser);
-      await updateDoc(doc(firestore, 'users', currentUser.uid), {
+      const firestoreInstance = getFirestoreInstance();
+      await updateDoc(doc(firestoreInstance, 'users', currentUser.uid), {
         isActive: false,
         deletedAt: serverTimestamp(),
       }).catch(() => undefined);
@@ -816,12 +907,14 @@ const authService = new FirebaseBackedAuthService();
 
 const userApi = {
   async update(userId: string, updates: Partial<User>) {
-    if (auth.currentUser?.uid === userId) {
+    const authInstance = getAuthInstance();
+    if (authInstance.currentUser?.uid === userId) {
       const result = await authService.updateUserProfile(userId, updates);
       return result.user ?? null;
     }
 
-    const userRef = doc(firestore, 'users', userId);
+    const firestoreInstance = getFirestoreInstance();
+    const userRef = doc(firestoreInstance, 'users', userId);
     await setDoc(userRef, { ...sanitizeUserPayload(updates), updatedAt: serverTimestamp() }, { merge: true });
     return fetchUserDocument(userId);
   },
@@ -832,7 +925,8 @@ const userApi = {
 
 const preferences = {
   async update(userId: string, updates: Record<string, unknown>) {
-    const userRef = doc(firestore, 'users', userId);
+    const firestoreInstance = getFirestoreInstance();
+    const userRef = doc(firestoreInstance, 'users', userId);
     const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
 
     Object.entries(updates).forEach(([key, value]) => {

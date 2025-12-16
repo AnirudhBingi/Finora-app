@@ -5,9 +5,10 @@
 ## 📋 Quick Navigation
 
 ### 🎯 Main Documents (Start Here)
-- **[PRODUCTION_ROADMAP.md](./PRODUCTION_ROADMAP.md)** - Master roadmap from current state to production
-- **[ARCHITECTURE_DESIGN.md](./ARCHITECTURE_DESIGN.md)** - System architecture and design patterns
-- **[COMPETITIVE_ANALYSIS.md](./COMPETITIVE_ANALYSIS.md)** - Market analysis and competitive positioning
+- **[important-docs/README.md](./important-docs/README.md)** - Foundation documents index
+- **[important-docs/PRODUCTION_ROADMAP.md](./important-docs/PRODUCTION_ROADMAP.md)** - Master roadmap from current state to production
+- **[important-docs/ARCHITECTURE_DESIGN.md](./important-docs/ARCHITECTURE_DESIGN.md)** - System architecture and design patterns
+- **[important-docs/COMPETITIVE_ANALYSIS.md](./important-docs/COMPETITIVE_ANALYSIS.md)** - Market analysis and competitive positioning
 
 ---
 
@@ -32,7 +33,7 @@ Implementation guides and how-to documents:
 - `PAGINATION_IMPLEMENTATION_GUIDE.md` - How to implement pagination
 - `PERFORMANCE_ANALYSIS_GUIDE.md` - Performance measurement guide
 - `BUNDLE_OPTIMIZATION_GUIDE.md` - Bundle size optimization guide
-- `ROADMAP_IMPLEMENTATION_GUIDELINES.md` - Guidelines for following roadmap
+- **See [important-docs/ROADMAP_IMPLEMENTATION_GUIDELINES.md](./important-docs/ROADMAP_IMPLEMENTATION_GUIDELINES.md)** - Guidelines for following roadmap
 
 ### 📈 Analysis Reports (`analysis/`)
 Analysis results and findings:
@@ -42,9 +43,9 @@ Analysis results and findings:
 
 ### 🎨 Features (`features/`)
 Feature analysis and vision documents:
-- `FEATURE_VISION.md` - Overall feature vision
+- **See [important-docs/FEATURE_VISION.md](./important-docs/FEATURE_VISION.md)** - Overall feature vision
 - `COMPREHENSIVE_FEATURE_ANALYSIS.md` - Complete feature analysis
-- `ALL_FEATURES_ANALYSIS_SUMMARY.md` - Summary of all features
+- **See [important-docs/ALL_FEATURES_ANALYSIS_SUMMARY.md](./important-docs/ALL_FEATURES_ANALYSIS_SUMMARY.md)** - Summary of all features
 - Individual feature analyses:
   - `BILLCHOP_FEATURE_ANALYSIS.md`
   - `CHORES_FEATURE_ANALYSIS.md`
@@ -63,12 +64,15 @@ Feature analysis and vision documents:
 
 ## 🗺️ Current Status
 
-**Current Phase:** Phase 0, Week 3 (Performance & Optimization)  
-**Progress:** 67% complete (8/12 tasks)
+**Current Phase:** Phase 0, Week 6 (Monitoring & Observability)  
+**Overall Progress:** 78% complete (31/40 tasks)
+
+**See [phase-progress/PHASE0_COMPREHENSIVE_ACHIEVEMENTS.md](./phase-progress/PHASE0_COMPREHENSIVE_ACHIEVEMENTS.md)** for detailed achievements.
 
 **Next Steps:**
-1. Remove unused dependencies (analysis complete)
-2. Memory profiling (manual task)
+1. Complete Jest setup fix
+2. Set up Codecov (add GitHub Secret)
+3. Begin Week 6: Monitoring & Observability
 
 ---
 
@@ -83,9 +87,11 @@ Feature analysis and vision documents:
 
 ## 🔍 Finding What You Need
 
-- **What's the plan?** → `PRODUCTION_ROADMAP.md`
+- **What's the plan?** → `important-docs/PRODUCTION_ROADMAP.md`
+- **What's the architecture?** → `important-docs/ARCHITECTURE_DESIGN.md`
+- **What's our competitive position?** → `important-docs/COMPETITIVE_ANALYSIS.md`
 - **How do I implement X?** → `guides/`
-- **What's the current progress?** → `phase-progress/`
-- **What features exist?** → `features/`
+- **What's the current progress?** → `phase-progress/PHASE0_COMPREHENSIVE_ACHIEVEMENTS.md`
+- **What features exist?** → `important-docs/ALL_FEATURES_ANALYSIS_SUMMARY.md`
 - **Analysis results?** → `analysis/`
 

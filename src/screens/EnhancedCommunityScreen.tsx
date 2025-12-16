@@ -98,6 +98,8 @@ const EnhancedCommunityScreen = memo(function EnhancedCommunityScreen() {
   // UI State
   const [selectedCategory, setSelectedCategory] = useState(initialTab || 'feed');
   const [searchQuery, setSearchQuery] = useState("");
+  const [sortBy, setSortBy] = useState<'newest' | 'most_liked' | 'trending'>('newest');
+  const [showSortMenu, setShowSortMenu] = useState(false);
   const [showCreationMenu, setShowCreationMenu] = useState(false);
   const [showFABPanel, setShowFABPanel] = useState(false);
   const [showInsightsModal, setShowInsightsModal] = useState(false);
@@ -201,12 +203,13 @@ const EnhancedCommunityScreen = memo(function EnhancedCommunityScreen() {
     return result.items;
   }, [communityPosts, marketplaceItems, roomListings, roommateSearches, communityEvents, postViews, storyWindowMs, userId]);
   
-  // ✅ PERFORMANCE: Use FeedAssemblyService for filtering
+  // ✅ PERFORMANCE: Use FeedAssemblyService for filtering and sorting
   const filteredFeedData = React.useMemo(() => {
     // ✅ SAFETY: Ensure unifiedFeedData is always an array
     const safeUnifiedFeedData = Array.isArray(unifiedFeedData) ? unifiedFeedData : [];
-    return communityService.feed.filter(safeUnifiedFeedData, selectedCategory, userId);
-  }, [unifiedFeedData, selectedCategory, userId]);
+    const filtered = communityService.feed.filter(safeUnifiedFeedData, selectedCategory, userId);
+    return communityService.feed.sort(filtered, sortBy);
+  }, [unifiedFeedData, selectedCategory, userId, sortBy]);
   
   // Use modular actions
   const actions = useCommunityActions(
@@ -336,7 +339,7 @@ const EnhancedCommunityScreen = memo(function EnhancedCommunityScreen() {
     }
   };
 
-  const handleFABActionPress = (action: 'messages' | 'create' | 'saved' | 'quick') => {
+  const handleFABActionPress = (action: 'messages' | 'create' | 'saved' | 'quick' | 'ride') => {
     setShowFABPanel(false);
     RNAnimated.parallel([
       RNAnimated.timing(slideAnim, {
@@ -366,6 +369,12 @@ const EnhancedCommunityScreen = memo(function EnhancedCommunityScreen() {
       case 'quick':
         // Show quick actions modal
         setShowCreationMenu(true);
+        break;
+      case 'ride':
+        // Navigate to ride creation with community context
+        navigation.navigate('CreateRide' as any, { 
+          rideDescription: 'Ride available in community',
+        });
         break;
     }
   };
@@ -521,6 +530,8 @@ const EnhancedCommunityScreen = memo(function EnhancedCommunityScreen() {
           variant="community"
           showChatButton={true}
           onChatPress={() => navigation.navigate('Inbox' as any)}
+          rightIcon="options-outline"
+          onRightPress={() => setShowSortMenu(true)}
         />
 
         <View style={styles.storySection}>
@@ -563,7 +574,23 @@ const EnhancedCommunityScreen = memo(function EnhancedCommunityScreen() {
 
         {/* Leaderboard - Compact View */}
         {selectedCategory === 'leaderboard' && (
-          <CompactLeaderboard category="overall" />
+          <View style={{ flex: 1 }}>
+            <CompactLeaderboard category="overall" />
+            <Pressable
+              style={{
+                margin: 16,
+                padding: 16,
+                backgroundColor: colors.primary,
+                borderRadius: 12,
+                alignItems: 'center',
+              }}
+              onPress={() => navigation.navigate('Leaderboard' as any)}
+            >
+              <Text style={{ color: colors.textInverse, fontSize: 16, fontWeight: '600' }}>
+                View Full Leaderboard
+              </Text>
+            </Pressable>
+          </View>
         )}
 
         {/* Feed - Only show for content categories */}
@@ -631,6 +658,98 @@ const EnhancedCommunityScreen = memo(function EnhancedCommunityScreen() {
           />
         )}
 
+        {/* Sort Menu Modal */}
+        <Modal
+          visible={showSortMenu}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setShowSortMenu(false)}
+        >
+          <Pressable
+            style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }}
+            onPress={() => setShowSortMenu(false)}
+          >
+            <Pressable
+              style={{
+                backgroundColor: colors.surface,
+                borderTopLeftRadius: 24,
+                borderTopRightRadius: 24,
+                padding: 20,
+                paddingBottom: Math.max(insets.bottom + 20, 20),
+              }}
+              onPress={(e) => e.stopPropagation()}
+            >
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
+                <Text style={{ fontSize: 20, fontWeight: '700', color: colors.textPrimary }}>
+                  Sort Feed
+                </Text>
+                <Pressable onPress={() => setShowSortMenu(false)}>
+                  <Ionicons name="close" size={24} color={colors.textSecondary} />
+                </Pressable>
+              </View>
+              
+              {[
+                { id: 'newest' as const, label: 'Newest First', icon: 'time-outline', description: 'Show most recent posts' },
+                { id: 'most_liked' as const, label: 'Most Liked', icon: 'heart-outline', description: 'Show posts with most likes' },
+                { id: 'trending' as const, label: 'Trending', icon: 'trending-up-outline', description: 'Show trending posts' },
+              ].map((option) => (
+                <Pressable
+                  key={option.id}
+                  onPress={() => {
+                    setSortBy(option.id);
+                    setShowSortMenu(false);
+                  }}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    padding: 16,
+                    borderRadius: 12,
+                    backgroundColor: sortBy === option.id ? colors.primary + '15' : colors.surfaceVariant,
+                    marginBottom: 12,
+                    borderWidth: 1,
+                    borderColor: sortBy === option.id ? colors.primary : colors.border,
+                  }}
+                >
+                  <View style={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: 20,
+                    backgroundColor: sortBy === option.id ? colors.primary + '20' : colors.surfaceVariant,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginRight: 12,
+                  }}>
+                    <Ionicons
+                      name={option.icon as any}
+                      size={20}
+                      color={sortBy === option.id ? colors.primary : colors.textSecondary}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{
+                      fontSize: 16,
+                      fontWeight: '600',
+                      color: colors.textPrimary,
+                    }}>
+                      {option.label}
+                    </Text>
+                    <Text style={{
+                      fontSize: 12,
+                      color: colors.textSecondary,
+                      marginTop: 2,
+                    }}>
+                      {option.description}
+                    </Text>
+                  </View>
+                  {sortBy === option.id && (
+                    <Ionicons name="checkmark-circle" size={24} color={colors.primary} />
+                  )}
+                </Pressable>
+              ))}
+            </Pressable>
+          </Pressable>
+        </Modal>
+
         {/* Enhanced FAB */}
         <View style={[styles.fabContainer, { bottom: Math.max(100, (insets?.bottom || 0) + 100) }]}>
           {/* FAB Panel */}
@@ -697,6 +816,17 @@ const EnhancedCommunityScreen = memo(function EnhancedCommunityScreen() {
                   <Ionicons name="home-outline" size={22} color="#8B5CF6" />
                 </View>
                 <Text style={[styles.fabActionText, { color: colors.textPrimary }]}>Room Listing</Text>
+              </TouchableOpacity>
+              
+              <TouchableOpacity
+                style={styles.fabAction}
+                onPress={() => handleFABActionPress('ride')}
+                activeOpacity={0.7}
+              >
+                <View style={[styles.fabActionIcon, { backgroundColor: '#EF4444' + '20' }]}>
+                  <Ionicons name="car-outline" size={22} color="#EF4444" />
+                </View>
+                <Text style={[styles.fabActionText, { color: colors.textPrimary }]}>Ride Available</Text>
               </TouchableOpacity>
             </RNAnimated.View>
           )}
@@ -802,6 +932,7 @@ const EnhancedCommunityScreen = memo(function EnhancedCommunityScreen() {
           onEdit={() => {
             if (selectedItem) {
               navigation.navigate('CommunityCreation' as any, {
+                type: selectedItem.type,
                 initialTab: selectedItem.type,
                 editItemId: selectedItem.id,
               });

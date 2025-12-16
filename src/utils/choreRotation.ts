@@ -77,6 +77,50 @@ export const shouldRotateChore = (chore: Chore, lastCompletionDate?: Date): bool
   }
 };
 
+/**
+ * Calculate reminder date based on when preference and due date
+ */
+export const calculateReminderDate = (
+  dueDate: Date | undefined,
+  when: 'on_due' | 'day_before' | 'custom',
+  minutesBefore?: number
+): Date | null => {
+  if (!dueDate) {
+    return null;
+  }
+
+  const reminderDate = new Date(dueDate);
+
+  switch (when) {
+    case 'on_due':
+      // Remind on the due date at 9 AM
+      reminderDate.setHours(9, 0, 0, 0);
+      break;
+    case 'day_before':
+      // Remind 1 day before at 9 AM
+      reminderDate.setDate(reminderDate.getDate() - 1);
+      reminderDate.setHours(9, 0, 0, 0);
+      break;
+    case 'custom':
+      // Remind X minutes before due date
+      if (minutesBefore && minutesBefore > 0) {
+        reminderDate.setMinutes(reminderDate.getMinutes() - minutesBefore);
+      } else {
+        return null; // Invalid custom minutes
+      }
+      break;
+    default:
+      return null;
+  }
+
+  // Don't schedule reminders in the past
+  if (reminderDate.getTime() < Date.now()) {
+    return null;
+  }
+
+  return reminderDate;
+};
+
 export const createRotationState = (memberIds: string[]): RotationState => ({
   lastAssignedIndex: -1,
   memberIds,

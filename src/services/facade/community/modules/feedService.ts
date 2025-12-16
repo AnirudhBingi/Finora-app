@@ -109,5 +109,76 @@ export const feedService = {
         return list;
     }
   },
+  sort(data: UnifiedFeedItem[] = [], sortBy: 'newest' | 'most_liked' | 'trending' = 'newest'): UnifiedFeedItem[] {
+    const list = Array.isArray(data) ? [...data] : [];
+
+    switch (sortBy) {
+      case 'newest':
+        return list.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
+      
+      case 'most_liked':
+        return list.sort((a, b) => {
+          const aLikes = this.getLikesCount(a);
+          const bLikes = this.getLikesCount(b);
+          if (aLikes !== bLikes) {
+            return bLikes - aLikes;
+          }
+          // If same likes, sort by newest
+          return b.timestamp.getTime() - a.timestamp.getTime();
+        });
+      
+      case 'trending':
+        return list.sort((a, b) => {
+          const aScore = this.calculateTrendingScore(a);
+          const bScore = this.calculateTrendingScore(b);
+          if (aScore !== bScore) {
+            return bScore - aScore;
+          }
+          // If same score, sort by newest
+          return b.timestamp.getTime() - a.timestamp.getTime();
+        });
+      
+      default:
+        return list.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
+    }
+  },
+  getLikesCount(item: UnifiedFeedItem): number {
+    const data = item.data as any;
+    if (typeof data.likes === 'number') {
+      return data.likes;
+    }
+    if (data.likedBy && typeof data.likedBy === 'object') {
+      return Object.values(data.likedBy).filter(v => v === true).length;
+    }
+    return 0;
+  },
+  getCommentsCount(item: UnifiedFeedItem): number {
+    const data = item.data as any;
+    if (typeof data.comments === 'number') {
+      return data.comments;
+    }
+    return 0;
+  },
+  calculateTrendingScore(item: UnifiedFeedItem): number {
+    const now = Date.now();
+    const createdAt = item.timestamp.getTime();
+    const ageInHours = (now - createdAt) / (1000 * 60 * 60);
+    
+    // Time decay factor: posts get less relevant as they age
+    // Exponential decay: score decreases by half every 24 hours
+    const timeDecay = Math.pow(0.5, ageInHours / 24);
+    
+    // Engagement metrics
+    const likes = this.getLikesCount(item);
+    const comments = this.getCommentsCount(item);
+    
+    // Weighted score: likes are worth more than comments
+    // Recent engagement is boosted more
+    const engagementScore = (likes * 2) + comments;
+    
+    // Trending score = engagement * time decay
+    // This means newer posts with engagement rank higher
+    return engagementScore * timeDecay;
+  },
 };
 

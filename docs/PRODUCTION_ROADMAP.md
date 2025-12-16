@@ -1,6 +1,8 @@
 # Finora Production Roadmap: From Current State to App Store
 
-> **📚 Documentation Index:** See [docs/README.md](./README.md) for organized documentation structure
+> **📚 Documentation Index:** See [docs/README.md](./README.md) for organized documentation structure  
+> **📍 This document has been moved to:** [docs/important-docs/PRODUCTION_ROADMAP.md](./important-docs/PRODUCTION_ROADMAP.md)  
+> **Please update any references to use the new location.**
 
 **Vision:** Launch Finora as a production-ready social finance app on iOS App Store and Google Play Store  
 **Target User Base:** 25,000 - 40,000 active users  
@@ -343,7 +345,7 @@
   - [ ] Fix: Any security vulnerabilities found
 
 - [ ] **API Security**
-  - [ ] Firebase App Check: Prevent abuse, verify legitimate apps
+  - [x] Firebase App Check: ~~Removed~~ - reCAPTCHA v3 only works on web, not iOS/Android (not compatible with React Native)
   - [ ] Rate limiting: Cloud Functions (prevent DoS)
   - [ ] Input validation: All user inputs validated
   - [ ] SQL injection prevention: N/A (Firestore), but validate all inputs

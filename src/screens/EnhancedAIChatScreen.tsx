@@ -21,6 +21,7 @@ import { useProfileStore } from '../state/stores/useProfileStore';
 import { useFriendsStore } from '../state/stores/useFriendsStore';
 import { usePersonalFinanceStore } from '../state/stores/usePersonalFinanceStore';
 import { useSharedExpenseStore } from '../state/stores/useSharedExpenseStore';
+import { useGroupStore } from '../state/stores/useGroupStore';
 import { useChoreStore } from '../state/useChoreStore';
 import { useTheme } from '../context/ThemeContext';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -104,6 +105,8 @@ export default function EnhancedAIChatScreen() {
   const { currentUser, settings } = useProfileStore();
   const { friends } = useFriendsStore();
   const { personalExpenses, budgets, financialGoals, addPersonalExpense } = usePersonalFinanceStore();
+  const { expenses: sharedExpenses } = useSharedExpenseStore();
+  const { groups } = useGroupStore();
   const { chores } = useChoreStore();
   const aiService = useAIService();
   const receiptAnalysisService = useReceiptAnalysisService();
@@ -257,31 +260,84 @@ export default function EnhancedAIChatScreen() {
     const { getUserBalance, balances } = useSharedExpenseStore.getState();
     const userBalance = currentUser ? getUserBalance(currentUser.id) : null;
 
+    // Calculate who owes the user and who the user owes
+    const owedBy: Array<{ userId: string; name: string; amount: number }> = [];
+    const owes: Array<{ userId: string; name: string; amount: number }> = [];
+    
+    if (userBalance) {
+      // People who owe the user
+      Object.entries(userBalance.owedBy || {}).forEach(([userId, amount]) => {
+        if (amount > 0.01) { // Only show if more than 1 cent
+          const friend = friends.find(f => f.id === userId);
+          owedBy.push({
+            userId,
+            name: friend?.name || 'Unknown',
+            amount: Number(amount.toFixed(2))
+          });
+        }
+      });
+      
+      // People the user owes
+      Object.entries(userBalance.owes || {}).forEach(([userId, amount]) => {
+        if (amount > 0.01) { // Only show if more than 1 cent
+          const friend = friends.find(f => f.id === userId);
+          owes.push({
+            userId,
+            name: friend?.name || 'Unknown',
+            amount: Number(amount.toFixed(2))
+          });
+        }
+      });
+    }
+
+    // Get billchop/shared expenses
+    const billchopExpenses = sharedExpenses.filter(e => !e.isDraft);
+    const recentBillchopExpenses = billchopExpenses
+      .slice(-20) // Last 20 expenses
+      .map(e => ({
+        id: e.id,
+        title: e.title,
+        amount: e.amount,
+        currency: e.currency,
+        paidBy: e.paidBy,
+        paidByName: friends.find(f => f.id === e.paidBy)?.name || 'Unknown',
+        splitBetween: e.splitBetween || [],
+        splitBetweenNames: (e.splitBetween || []).map(id => friends.find(f => f.id === id)?.name || 'Unknown'),
+        date: e.date,
+        groupId: e.groupId,
+        groupName: groups.find(g => g.id === e.groupId)?.name,
+      }));
+
     return {
-      expenses: [],
+      // Personal finances
       personalExpenses: personalExpenses.filter(e => e.userId === currentUser?.id),
       personalIncome: personalExpenses.filter(e => e.userId === currentUser?.id && e.type === 'income'),
       budgets: budgets.filter(b => b.userId === currentUser?.id),
       goals: financialGoals.filter(g => g.userId === currentUser?.id),
-      userBalance,
-      balances,
-      friends,
-      groups: [],
-      communityPosts: [],
-      marketplaceItems: [],
-      roomListings: [],
-      roommateSearches: [],
-      events: [],
+      
+      // Billchop/Shared expenses
+      billchopExpenses: recentBillchopExpenses,
+      totalBillchopExpenses: billchopExpenses.length,
+      
+      // Balances - who owes/owed
+      userBalance: userBalance ? {
+        totalOwed: Object.values(userBalance.owedBy || {}).reduce((sum, amt) => sum + amt, 0),
+        totalOwing: Object.values(userBalance.owes || {}).reduce((sum, amt) => sum + amt, 0),
+        netBalance: (Object.values(userBalance.owedBy || {}).reduce((sum, amt) => sum + amt, 0)) - 
+                   (Object.values(userBalance.owes || {}).reduce((sum, amt) => sum + amt, 0)),
+        owedBy, // Array of people who owe the user
+        owes, // Array of people the user owes
+      } : null,
+      
+      // Friends and groups
+      friends: friends.map(f => ({ id: f.id, name: f.name })),
+      groups: groups.map(g => ({ id: g.id, name: g.name, memberCount: g.members.length })),
+      
+      // Other data
       chores: chores.filter(c => c.assignedTo === currentUser?.id),
-      completedChores: [],
-      rides: [],
-      rideHistory: [],
-      currentUser,
-      notifications: [],
-      spendingPatterns: [],
-      monthlyReports: [],
+      currentUser: currentUser ? { id: currentUser.id, name: currentUser.name } : null,
     };
-  }, [currentUser, personalExpenses, budgets, financialGoals, friends, chores]);
+  }, [currentUser, personalExpenses, budgets, financialGoals, friends, sharedExpenses, groups, chores]);
 
   const sendMessage = useCallback(async (text: string) => {
     const trimmed = text.trim();
@@ -752,6 +808,27 @@ export default function EnhancedAIChatScreen() {
   const handleActionPress = useCallback((action: any) => {
     console.log('[AI] Action pressed:', action);
     
+    // Handle navigation actions
+    if (action.action === 'navigate' && action.screen) {
+      const screen = action.screen;
+      const params = action.params || {};
+      
+      console.log('[AI] Navigating to:', screen, 'with params:', params);
+      
+      // Navigate to the specified screen
+      navigation.navigate(screen as any, params);
+      
+      // Add confirmation message
+      setMessages(prev => [...prev, {
+        id: Date.now().toString(),
+        content: `✅ Opening ${screen}...`,
+        isUser: false,
+        timestamp: new Date(),
+      }]);
+      return;
+    }
+    
+    // Handle other action types
     if (action.action === 'navigate' && action.data?.screen) {
       const screen = action.data.screen;
       const params = action.data.params || {};

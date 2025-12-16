@@ -90,5 +90,59 @@ export const eventsService = {
       ...writeTimestamps(),
     });
   },
+  async rsvpToEvent(eventId: string, userId: string, status: 'going' | 'maybe' | 'not_going') {
+    if (!userId) throw new Error('UserId is required for RSVP operation');
+    
+    const eventRef = doc(db, 'community_events', eventId);
+    const eventDoc = await getDoc(eventRef);
+    
+    if (!eventDoc.exists()) {
+      throw new Error('Event not found');
+    }
+    
+    const eventData = eventDoc.data();
+    const currentAttendees = eventData?.currentAttendees ?? 0;
+    const currentAttendeesList = eventData?.attendees ?? [];
+    const currentRsvpStatus = eventData?.rsvpStatus ?? {};
+    const previousStatus = currentRsvpStatus[userId];
+    
+    // Update RSVP status
+    const newRsvpStatus = {
+      ...currentRsvpStatus,
+      [userId]: status,
+    };
+    
+    let newAttendeesList = [...currentAttendeesList];
+    let newAttendeesCount = currentAttendees;
+    
+    // Handle attendee list updates based on RSVP status
+    if (status === 'going') {
+      // Add to attendees if not already there
+      if (!currentAttendeesList.includes(userId)) {
+        newAttendeesList = [...currentAttendeesList, userId];
+        newAttendeesCount = currentAttendees + 1;
+      } else if (previousStatus !== 'going') {
+        // User was maybe/not_going, now going - count already includes them, just update status
+        newAttendeesCount = currentAttendees;
+      }
+    } else if (previousStatus === 'going') {
+      // User was going, now maybe/not_going - remove from count
+      newAttendeesList = currentAttendeesList.filter(id => id !== userId);
+      newAttendeesCount = Math.max(0, currentAttendees - 1);
+    }
+    
+    await updateDoc(eventRef, {
+      rsvpStatus: newRsvpStatus,
+      attendees: newAttendeesList,
+      currentAttendees: newAttendeesCount,
+      ...writeTimestamps(),
+    });
+  },
+  async updateEvent(eventId: string, updates: Partial<CommunityEvent>) {
+    await updateDoc(doc(db, 'community_events', eventId), {
+      ...updates,
+      ...writeTimestamps(),
+    });
+  },
 };
 

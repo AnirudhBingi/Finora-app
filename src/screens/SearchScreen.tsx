@@ -1,6 +1,6 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { View, Text, TextInput, FlatList, TouchableOpacity, StyleSheet, Pressable, ScrollView } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, Pressable, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 // Removed unused useUserStore import
@@ -12,6 +12,7 @@ import { useTheme } from '../context/ThemeContext';
 import TopBar from '../components/TopBar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { devConsole } from '../utils/consoleCleanup';
+import { OptimizedFlatList } from '../components/OptimizedFlatList';
 
 export default function SearchScreen() {
   const { colors, isDark } = useTheme();
@@ -293,7 +294,7 @@ export default function SearchScreen() {
               <Text style={{ fontSize: 13, color: colors.primary }}>Clear All</Text>
             </TouchableOpacity>
           </View>
-          <FlatList
+          <OptimizedFlatList
             data={searchHistory}
             keyExtractor={(item, index) => `history-${index}`}
             renderItem={({ item }) => (
@@ -323,7 +324,7 @@ export default function SearchScreen() {
           />
         </View>
       ) : (
-      <FlatList
+      <OptimizedFlatList
         data={results}
         keyExtractor={(it) => `${it.type}-${it.id}`}
         renderItem={({ item }) => (

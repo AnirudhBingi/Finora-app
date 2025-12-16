@@ -10,6 +10,7 @@ import {
   LayoutAnimation,
   Platform,
   UIManager,
+  TextInput,
 } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -22,6 +23,11 @@ import type { Reminder, ReminderMode, ReminderType } from '../utils/reminderServ
 import FinanceWizardModal, { FinanceWizardConfig } from '../screens/FinanceWizardModal';
 import { usePersonalFinanceStore } from '../state/stores/usePersonalFinanceStore';
 import { PersonalExpense } from '../types';
+import { useNavigation } from '@react-navigation/native';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { RootStackParamList } from '../types/navigation';
+import AdvancedFiltersModal from './search/AdvancedFiltersModal';
+import { SearchFilters } from '../utils/searchAndFilter';
 
 type FilterKey = 'all' | 'upcoming' | 'overdue' | 'completed' | ReminderType;
 
@@ -60,6 +66,8 @@ const FILTER_TABS: Array<{ id: FilterKey; label: string }> = [
 
 type ReminderServiceInstance = Awaited<ReturnType<typeof loadReminderService>>;
 
+type ReminderManagerNavigationProp = NativeStackNavigationProp<RootStackParamList>;
+
 const ReminderManager: React.FC<ReminderManagerProps> = ({
   visible,
   userId,
@@ -70,11 +78,15 @@ const ReminderManager: React.FC<ReminderManagerProps> = ({
 }) => {
   const { colors, isDark } = useTheme();
   const insets = useSafeAreaInsets();
+  const navigation = useNavigation<ReminderManagerNavigationProp>();
   const [reminders, setReminders] = useState<Reminder[]>([]);
   const [loading, setLoading] = useState(true);
   const [financeWizardVisible, setFinanceWizardVisible] = useState(false);
   const [financeWizardConfig, setFinanceWizardConfig] = useState<FinanceWizardConfig | null>(null);
   const [activeFilter, setActiveFilter] = useState<FilterKey>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+  const [advancedFilters, setAdvancedFilters] = useState<SearchFilters>({});
   const reminderServiceRef = useRef<ReminderServiceInstance | null>(null);
 
   const getReminderService = useCallback(async () => {
@@ -94,13 +106,19 @@ const ReminderManager: React.FC<ReminderManagerProps> = ({
 
   const filteredReminders = useMemo(() => {
     const now = new Date();
+    let filtered: Reminder[] = [];
+
+    // Apply basic filter tabs
     switch (activeFilter) {
       case 'upcoming':
-        return reminders.filter((reminder) => reminder.isActive && (reminder.nextDueDate || reminder.dueDate) >= now);
+        filtered = reminders.filter((reminder) => reminder.isActive && (reminder.nextDueDate || reminder.dueDate) >= now);
+        break;
       case 'overdue':
-        return reminders.filter((reminder) => reminder.isActive && (reminder.nextDueDate || reminder.dueDate) < now);
+        filtered = reminders.filter((reminder) => reminder.isActive && (reminder.nextDueDate || reminder.dueDate) < now);
+        break;
       case 'completed':
-        return reminders.filter((reminder) => !reminder.isActive);
+        filtered = reminders.filter((reminder) => !reminder.isActive);
+        break;
       case 'bill':
       case 'emi':
       case 'loan':
@@ -108,11 +126,61 @@ const ReminderManager: React.FC<ReminderManagerProps> = ({
       case 'insurance':
       case 'savings':
       case 'other':
-        return reminders.filter((reminder) => reminder.reminderType === activeFilter);
+        filtered = reminders.filter((reminder) => reminder.reminderType === activeFilter);
+        break;
       default:
-        return reminders;
+        filtered = reminders;
     }
-  }, [reminders, activeFilter]);
+
+    // Apply search query
+    if (searchQuery.trim()) {
+      const query = searchQuery.toLowerCase();
+      filtered = filtered.filter((reminder) =>
+        reminder.title.toLowerCase().includes(query) ||
+        reminder.description?.toLowerCase().includes(query) ||
+        reminder.merchant?.toLowerCase().includes(query) ||
+        reminder.reminderType.toLowerCase().includes(query) ||
+        reminder.notes?.toLowerCase().includes(query)
+      );
+    }
+
+    // Apply advanced filters
+    // Date range filter
+    if (advancedFilters.dateRange) {
+      filtered = filtered.filter((reminder) => {
+        const dueDate = reminder.nextDueDate || reminder.dueDate;
+        return dueDate >= advancedFilters.dateRange!.start && dueDate <= advancedFilters.dateRange!.end;
+      });
+    }
+
+    // Amount range filter
+    if (advancedFilters.amountRange) {
+      filtered = filtered.filter((reminder) => {
+        if (reminder.amount === undefined) return false;
+        return reminder.amount >= advancedFilters.amountRange!.min && reminder.amount <= advancedFilters.amountRange!.max;
+      });
+    }
+
+    // Status filter (active/inactive)
+    if (advancedFilters.status && advancedFilters.status.length > 0) {
+      filtered = filtered.filter((reminder) => {
+        if (advancedFilters.status!.includes('active')) {
+          return reminder.isActive;
+        }
+        if (advancedFilters.status!.includes('inactive')) {
+          return !reminder.isActive;
+        }
+        return true;
+      });
+    }
+
+    // Reminder type filter (categories)
+    if (advancedFilters.categories && advancedFilters.categories.length > 0) {
+      filtered = filtered.filter((reminder) => advancedFilters.categories!.includes(reminder.reminderType));
+    }
+
+    return filtered;
+  }, [reminders, activeFilter, searchQuery, advancedFilters]);
 
   const loadReminders = useCallback(async () => {
     if (!userId) return;
@@ -265,44 +333,126 @@ const ReminderManager: React.FC<ReminderManagerProps> = ({
         paddingTop: insets.top + 12,
         paddingHorizontal: 20,
         paddingBottom: 16,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
+        gap: 12,
       }}
     >
-      <Pressable
-        onPress={onClose}
-        accessibilityRole="button"
-        accessibilityLabel="Close reminders"
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <Pressable
+          onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel="Close reminders"
+          style={{
+            width: 40,
+            height: 40,
+            borderRadius: 20,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: isDark ? 'rgba(17,24,39,0.85)' : 'rgba(229,231,235,0.65)',
+          }}
+        >
+          <Ionicons name="close" size={20} color={isDark ? '#F9FAFB' : '#111827'} />
+        </Pressable>
+
+        <Text style={{ fontSize: 18, fontWeight: '700', color: colors.textPrimary }}>Reminders</Text>
+
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <Pressable
+            onPress={() => navigation.navigate('ReminderTemplates')}
+            accessibilityRole="button"
+            accessibilityLabel="Manage templates"
+            style={{
+              width: 40,
+              height: 40,
+              borderRadius: 20,
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: isDark ? 'rgba(17,24,39,0.85)' : 'rgba(229,231,235,0.65)',
+            }}
+          >
+            <Ionicons name="document-text-outline" size={20} color={isDark ? '#F9FAFB' : '#111827'} />
+          </Pressable>
+          <Pressable
+            onPress={openCreateWizard}
+            accessibilityRole="button"
+            accessibilityLabel="Create reminder"
+            style={{
+              width: 40,
+              height: 40,
+              borderRadius: 20,
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: isDark ? 'rgba(17,24,39,0.85)' : 'rgba(229,231,235,0.65)',
+            }}
+          >
+            <Ionicons name="add" size={22} color={isDark ? '#F9FAFB' : '#111827'} />
+          </Pressable>
+        </View>
+      </View>
+
+      {/* Search Bar */}
+      <View
         style={{
-          width: 40,
-          height: 40,
-          borderRadius: 20,
+          flexDirection: 'row',
           alignItems: 'center',
-          justifyContent: 'center',
-          backgroundColor: isDark ? 'rgba(17,24,39,0.85)' : 'rgba(229,231,235,0.65)',
+          gap: 8,
         }}
       >
-        <Ionicons name="close" size={20} color={isDark ? '#F9FAFB' : '#111827'} />
-      </Pressable>
-
-      <Text style={{ fontSize: 18, fontWeight: '700', color: colors.textPrimary }}>Reminders</Text>
-
-      <Pressable
-        onPress={openCreateWizard}
-        accessibilityRole="button"
-        accessibilityLabel="Create reminder"
-        style={{
-          width: 40,
-          height: 40,
-          borderRadius: 20,
-          alignItems: 'center',
-          justifyContent: 'center',
-          backgroundColor: isDark ? 'rgba(17,24,39,0.85)' : 'rgba(229,231,235,0.65)',
-        }}
-      >
-        <Ionicons name="add" size={22} color={isDark ? '#F9FAFB' : '#111827'} />
-      </Pressable>
+        <View
+          style={{
+            flex: 1,
+            flexDirection: 'row',
+            alignItems: 'center',
+            backgroundColor: isDark ? 'rgba(17,24,39,0.85)' : 'rgba(229,231,235,0.65)',
+            borderRadius: 16,
+            paddingHorizontal: 16,
+            paddingVertical: 12,
+            gap: 10,
+          }}
+        >
+          <Ionicons name="search-outline" size={20} color={colors.textSecondary} />
+          <TextInput
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholder="Search reminders..."
+            placeholderTextColor={colors.textTertiary}
+            style={{
+              flex: 1,
+              color: colors.textPrimary,
+              fontSize: 15,
+            }}
+          />
+          {searchQuery.length > 0 && (
+            <Pressable
+              onPress={() => setSearchQuery('')}
+              accessibilityRole="button"
+              accessibilityLabel="Clear search"
+            >
+              <Ionicons name="close-circle" size={20} color={colors.textSecondary} />
+            </Pressable>
+          )}
+        </View>
+        <Pressable
+          onPress={() => setShowAdvancedFilters(true)}
+          accessibilityRole="button"
+          accessibilityLabel="Advanced filters"
+          style={{
+            width: 48,
+            height: 48,
+            borderRadius: 16,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: isDark ? 'rgba(17,24,39,0.85)' : 'rgba(229,231,235,0.65)',
+            borderWidth: (advancedFilters.dateRange || advancedFilters.amountRange || (advancedFilters.categories && advancedFilters.categories.length > 0) || (advancedFilters.status && advancedFilters.status.length > 0)) ? 2 : 0,
+            borderColor: colors.primary,
+          }}
+        >
+          <Ionicons
+            name="options-outline"
+            size={22}
+            color={(advancedFilters.dateRange || advancedFilters.amountRange || (advancedFilters.categories && advancedFilters.categories.length > 0) || (advancedFilters.status && advancedFilters.status.length > 0)) ? colors.primary : (isDark ? '#F9FAFB' : '#111827')}
+          />
+        </Pressable>
+      </View>
     </View>
   );
 
@@ -658,6 +808,23 @@ const ReminderManager: React.FC<ReminderManagerProps> = ({
           }}
         />
       )}
+
+      <AdvancedFiltersModal
+        visible={showAdvancedFilters}
+        onClose={() => setShowAdvancedFilters(false)}
+        onApply={(filters) => {
+          setAdvancedFilters(filters);
+          setShowAdvancedFilters(false);
+        }}
+        initialFilters={advancedFilters}
+        availableCategories={['bill', 'emi', 'loan', 'subscription', 'insurance', 'savings', 'other']}
+        availableStatuses={['active', 'inactive']}
+        showDateRange={true}
+        showAmountRange={true}
+        showCategoryFilter={true}
+        showStatusFilter={true}
+        amountRangeLabel="Amount Range"
+      />
     </>
   );
 };

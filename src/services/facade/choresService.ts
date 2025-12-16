@@ -16,6 +16,9 @@ import {
   Timestamp,
   DocumentData,
   QueryConstraint,
+  QueryDocumentSnapshot,
+  limit,
+  startAfter,
 } from 'firebase/firestore';
 import type { Chore } from '../../types/chore';
 
@@ -150,6 +153,29 @@ const mergeChores = (...lists: Chore[][]) => {
 const fetchChores = async (constraints: QueryConstraint[]) => {
   const snapshot = await getDocs(query(choresCollection, ...constraints));
   return snapshot.docs.map(mapChore);
+};
+
+const fetchPaginatedChores = async ({
+  constraints,
+  pageSize = 20,
+  lastDocSnapshot,
+}: {
+  constraints: QueryConstraint[];
+  pageSize?: number;
+  lastDocSnapshot?: QueryDocumentSnapshot<DocumentData> | null;
+}) => {
+  const queryConstraints = [
+    ...constraints,
+    ...(lastDocSnapshot ? [startAfter(lastDocSnapshot)] : []),
+    limit(pageSize),
+  ];
+  const snapshot = await getDocs(query(choresCollection, ...queryConstraints));
+  const chores = snapshot.docs.map(mapChore);
+  return {
+    chores,
+    hasMore: snapshot.docs.length === pageSize,
+    lastDoc: snapshot.docs.at(-1) ?? null,
+  };
 };
 
 const subscribeAndMerge = (
@@ -309,10 +335,32 @@ export const choresService = {
       }
       return this.create(chore);
     },
-    async listByGroup(groupId: string) {
+    async listByGroup(
+      groupId: string,
+      options?: { pageSize?: number; lastDocSnapshot?: QueryDocumentSnapshot<DocumentData> | null }
+    ) {
+      if (options?.pageSize || options?.lastDocSnapshot !== undefined) {
+        return fetchPaginatedChores({
+          constraints: [where('groupId', '==', groupId), orderBy('createdAt', 'desc')],
+          pageSize: options.pageSize,
+          lastDocSnapshot: options.lastDocSnapshot,
+        });
+      }
       return fetchChores([where('groupId', '==', groupId), orderBy('createdAt', 'desc')]);
     },
-    async listByUser(userId: string) {
+    async listByUser(
+      userId: string,
+      options?: { pageSize?: number; lastDocSnapshot?: QueryDocumentSnapshot<DocumentData> | null }
+    ) {
+      if (options?.pageSize || options?.lastDocSnapshot !== undefined) {
+        // For pagination, we'll use a single query with OR conditions (simplified)
+        // Note: Firestore doesn't support OR directly, so we'll use the most common query
+        return fetchPaginatedChores({
+          constraints: [where('createdBy', '==', userId), orderBy('createdAt', 'desc')],
+          pageSize: options.pageSize,
+          lastDocSnapshot: options.lastDocSnapshot,
+        });
+      }
       const [assigned, created, participant] = await Promise.all([
         fetchChores([where('assignedTo', '==', userId)]),
         fetchChores([where('createdBy', '==', userId)]),

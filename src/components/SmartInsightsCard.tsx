@@ -320,7 +320,7 @@ export default function SmartInsightsCard() {
       ? { net: comprehensiveBalance.convertedTotal }
       : undefined;
 
-    const coachingInsights = aiService.generateCoachingInsights(
+    const coachingInsights = await aiService.generateCoachingInsights(
       personalExpenses,
       budgets,
       financialGoals,
@@ -485,7 +485,7 @@ export default function SmartInsightsCard() {
 
       {/* View All Insights */}
       <Pressable
-        onPress={() => navigation.navigate('SmartInsights')}
+        onPress={() => navigation.navigate('FinancialHealth')}
         style={{
           marginTop: 12,
           paddingVertical: 10,

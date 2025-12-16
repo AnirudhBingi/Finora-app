@@ -36,6 +36,7 @@ import { getCurrentUserId } from "../utils/authUtils";
 // Hooks and services
 import { useBillchopWizard } from "../hooks/useBillchopWizard";
 import { billchopService } from "../services/facade/billchopService";
+import { templatesService } from "../services/facade/templatesService";
 import { useNotificationService } from '../hooks/useNotificationService';
 import { devConsole } from '../utils/consoleCleanup';
 
@@ -243,21 +244,22 @@ export default function BillchopCreateScreen() {
         // Save as template if requested
         if (wizardState.saveAsTemplate && wizardState.title && userId) {
           try {
-            await billchopService.templates.create(userId, {
+            await templatesService.createTemplate({
+              type: 'expense',
+              userId,
               name: wizardState.title,
               description: wizardState.description || undefined,
-              splitMethod: wizardState.splitMethod as any,
-              participants: wizardState.selectedFriends,
-              participantNames: wizardState.selectedFriends.map(id => 
-                validatedFriends.find(f => f.id === id)?.name || 'Unknown'
-              ),
-              amounts: wizardState.splitMethod === 'custom' ? wizardState.splitAmounts : undefined,
-              percentages: wizardState.splitMethod === 'percentage' ? wizardState.splitPercentages : undefined,
               category: wizardState.category,
-              frequency: 'once',
+              splitMethod: wizardState.splitMethod,
+              participants: wizardState.selectedFriends,
+              splitPercentages: wizardState.splitMethod === 'percentage' ? wizardState.splitPercentages : undefined,
+              splitAmounts: wizardState.splitMethod === 'custom' ? wizardState.splitAmounts : undefined,
+              amount: totalAmount,
+              currency: 'USD',
               groupId: wizardState.splitType === 'group' ? wizardState.selectedGroup : undefined,
               isDefault: false,
             });
+            devConsole.log('✅ Template saved successfully');
           } catch (templateError: any) {
             const errorMessage = String(templateError?.code || templateError?.message || templateError);
             if (errorMessage.includes('permission') || errorMessage.includes('insufficient')) {
